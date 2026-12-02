@@ -52,7 +52,7 @@ namespace TaiAiAddin.Services
         private static bool IsValidAiTarget(string targetLayer)
         {
             if (string.IsNullOrEmpty(targetLayer)) return false;
-            return !targetLayer.StartsWith("--") && targetLayer.StartsWith("AI_XD_", StringComparison.OrdinalIgnoreCase);
+            return !targetLayer.StartsWith("--") && CadLayoutProcessorService.IsStandardAiLayer(targetLayer);
         }
 
         public static Dictionary<string, string> LoadLearnedMappings()
@@ -190,7 +190,7 @@ namespace TaiAiAddin.Services
                     if (ent == null || !IsEntityInsideBounds(ent, bounds)) continue;
                     string lay = (ent.Layer ?? "").Trim();
                     string up = lay.ToUpperInvariant();
-                    if (up.StartsWith("AI_XD_") || up.StartsWith("DUONG_BAO") || up == "DEFPOINTS") continue;
+                    if (CadLayoutProcessorService.IsStandardAiLayer(up) || up.StartsWith("DUONG_BAO") || up == "DEFPOINTS") continue;
 
                     totalNonAi++;
                     if (up == "0" || string.IsNullOrEmpty(up))

@@ -431,6 +431,11 @@ public partial class ElectricalPanelDialog : Window
 				{
 					cmbDefaultCableType.SelectedValue = _panel.DefaultCableType;
 				}
+				if (cboPanelPhaseSystem != null)
+				{
+					cboPanelPhaseSystem.SelectedIndex = _panel.IsSinglePhasePanel ? 1 : 0;
+				}
+				UpdateSinglePhaseUiState();
 				if (cboIncomer != null)
 				{
 					cboIncomer.SelectedIndex = (int)_panel.Incomer;
@@ -1878,6 +1883,14 @@ public partial class ElectricalPanelDialog : Window
 			{
 				chkIncludeLamps.IsChecked = _params.IncludeLamps;
 			}
+			if (chkIncludeFuse2 != null)
+			{
+				chkIncludeFuse2.IsChecked = _params.IncludeFuse2;
+			}
+			if (chkIncludeLamps2 != null)
+			{
+				chkIncludeLamps2.IsChecked = _params.IncludeLamps2;
+			}
 			if (chkIncludeRelay != null)
 			{
 				chkIncludeRelay.IsChecked = _params.IncludeRelay;
@@ -1941,6 +1954,11 @@ public partial class ElectricalPanelDialog : Window
 			if (txtDrawingScale != null)
 			{
 				txtDrawingScale.Text = _params.DrawingScale ?? "1:25";
+			}
+			if (txtCadDrawScale != null)
+			{
+				double cds = (_params.CadDrawScale > 0.0) ? _params.CadDrawScale : 55.0;
+				txtCadDrawScale.Text = cds.ToString("0.###", CultureInfo.InvariantCulture);
 			}
 			if (txtRevision != null)
 			{
@@ -2019,6 +2037,14 @@ public partial class ElectricalPanelDialog : Window
 				if (chkIncludeLamps != null)
 				{
 					_params.IncludeLamps = chkIncludeLamps.IsChecked == true;
+				}
+				if (chkIncludeFuse2 != null)
+				{
+					_params.IncludeFuse2 = chkIncludeFuse2.IsChecked == true;
+				}
+				if (chkIncludeLamps2 != null)
+				{
+					_params.IncludeLamps2 = chkIncludeLamps2.IsChecked == true;
 				}
 				if (chkIncludeRelay != null)
 				{
@@ -2363,6 +2389,65 @@ public partial class ElectricalPanelDialog : Window
 			DrawCanvasPreview();
 		}
 
+		private void UpdateSinglePhaseUiState()
+		{
+			bool is1P = (_panel != null && _panel.IsSinglePhasePanel);
+			if (btnAddRow3P != null) btnAddRow3P.IsEnabled = !is1P;
+			if (btnAddSpare3P != null) btnAddSpare3P.IsEnabled = !is1P;
+			if (chkHasCapacitor != null)
+			{
+				chkHasCapacitor.IsEnabled = !is1P;
+				if (is1P) chkHasCapacitor.IsChecked = false;
+			}
+		}
+
+		private void CboPanelPhaseSystem_SelectionChanged(object sender, SelectionChangedEventArgs e)
+		{
+			if (_isInitializing || _panel == null || cboPanelPhaseSystem == null) return;
+			bool toSinglePhase = (cboPanelPhaseSystem.SelectedIndex == 1);
+			if (toSinglePhase == _panel.IsSinglePhasePanel) return;
+
+			if (toSinglePhase && _panel.Loads != null && _panel.Loads.Any(l => l.Phase == PhaseType.ThreePhase))
+			{
+				MessageBoxResult ans = MessageBox.Show(
+					"Tủ điện hiện đang có phụ tải 3 Pha.\nChuyển sang Tủ 1 Pha (220V) sẽ tự động chuyển toàn bộ phụ tải nhánh về 1 Pha (220V) và tắt Tụ bù 3P.\n\nBạn có đồng ý tiếp tục?",
+					"Xác nhận chuyển Hệ Tủ 1 Pha (220V)",
+					MessageBoxButton.YesNo,
+					MessageBoxImage.Question);
+				if (ans != MessageBoxResult.Yes)
+				{
+					_isInitializing = true;
+					cboPanelPhaseSystem.SelectedIndex = 0;
+					_isInitializing = false;
+					return;
+				}
+			}
+
+			_panel.PanelPhaseSystem = toSinglePhase ? PhaseType.SinglePhase : PhaseType.ThreePhase;
+			_panel.VoltageV = toSinglePhase ? 220.0 : 380.0;
+			if (toSinglePhase)
+			{
+				_panel.HasCapacitorBank = false;
+				if (_panel.Loads != null)
+				{
+					foreach (ElectricalLoad ld in _panel.Loads)
+					{
+						ld.Phase = PhaseType.SinglePhase;
+						ld.AssignedPhase = "1P";
+					}
+				}
+			}
+
+			_calculator.CalculatePanel(_panel);
+			UpdateSinglePhaseUiState();
+			SafeRefreshDataGrid();
+			RefreshUi();
+			DrawCanvasPreview();
+			txtDialogStatus.Text = toSinglePhase
+				? "Đã chuyển sang Hệ Tủ 1 Pha (220V - 1P+N+PE)."
+				: "Đã chuyển sang Hệ Tủ 3 Pha (380V - 3P+N+PE).";
+		}
+
 		private void CboIncomer_SelectionChanged(object sender, SelectionChangedEventArgs e)
 		{
 			if (!_isInitializing && _panel != null && cboIncomer != null)
@@ -2452,6 +2537,7 @@ public partial class ElectricalPanelDialog : Window
 				{
 					_params.DrawingScale = txtDrawingScale.Text;
 				}
+				SyncCadDrawScaleFromUi();
 				if (txtRevision != null)
 				{
 					_params.Revision = txtRevision.Text;
@@ -2493,6 +2579,81 @@ public partial class ElectricalPanelDialog : Window
 			catch (Exception ex)
 			{
 				MessageBox.Show("Lỗi chọn file: " + ex.Message, "Thông báo", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+			}
+		}
+
+		private void BtnScanFromCad_Click(object sender, RoutedEventArgs e)
+		{
+			Document mdiActiveDocument = Autodesk.AutoCAD.ApplicationServices.Core.Application.DocumentManager.MdiActiveDocument;
+			if (mdiActiveDocument == null)
+			{
+				MessageBox.Show("Không tìm thấy bản vẽ AutoCAD nào đang mở!", "Thông báo", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+				return;
+			}
+			try
+			{
+				Editor editor = mdiActiveDocument.Editor;
+				ObjectId[] selectedIds = null;
+				using (editor.StartUserInteraction(this))
+				{
+					PromptSelectionOptions pso = new PromptSelectionOptions();
+					pso.MessageForAdding = "\n[NTT TOOLS] Quét chọn toàn bộ vùng Sơ đồ nguyên lý / Bảng phụ tải trên CAD cần đọc ngược: ";
+					PromptSelectionResult psr = editor.GetSelection(pso);
+					if (psr.Status == PromptStatus.OK && psr.Value != null && psr.Value.Count > 0)
+					{
+						selectedIds = psr.Value.GetObjectIds();
+					}
+				}
+				if (selectedIds == null || selectedIds.Length == 0)
+				{
+					txtDialogStatus.Text = "Đã hủy thao tác quét sơ đồ từ CAD.";
+					return;
+				}
+				ElectricalPanel scannedPanel = null;
+				using (mdiActiveDocument.LockDocument())
+				using (Transaction tr = mdiActiveDocument.Database.TransactionManager.StartTransaction())
+				{
+					string defName = (_panel != null && !string.IsNullOrEmpty(_panel.PanelName)) ? _panel.PanelName : "DB-SCAN-01";
+					scannedPanel = ElectricalDrawingService.ScanPanelFromCadSelection(selectedIds, tr, mdiActiveDocument.Database, defName);
+					tr.Commit();
+				}
+				if (scannedPanel == null || scannedPanel.Loads == null || scannedPanel.Loads.Count == 0)
+				{
+					MessageBox.Show("Không tìm thấy dữ liệu lộ phụ tải hợp lệ (CB, Cáp, Công suất, Tên tải) trong vùng vừa quét!\nVui lòng quét bao trọn phần bảng thông số của sơ đồ.", "Không nhận diện được SLD", MessageBoxButton.OK, MessageBoxImage.Warning);
+					return;
+				}
+				PanelStorageService.AddOrUpdatePanel(scannedPanel);
+				int existIdx = -1;
+				for (int i = 0; i < _panelsList.Count; i++)
+				{
+					if (string.Equals(_panelsList[i].PanelName, scannedPanel.PanelName, StringComparison.OrdinalIgnoreCase))
+					{
+						existIdx = i;
+						break;
+					}
+				}
+				if (existIdx >= 0)
+				{
+					_panelsList[existIdx] = scannedPanel;
+				}
+				else
+				{
+					_panelsList.Add(scannedPanel);
+				}
+				cboPanels.SelectedItem = scannedPanel;
+				SwitchToPanel(scannedPanel);
+				SyncParamsToUi();
+				SafeRefreshDataGrid();
+				RefreshUi();
+				DrawCanvasPreview();
+				UpdatePanelCounter();
+				string sysLabel = scannedPanel.IsSinglePhasePanel ? "1 Pha (220V)" : "3 Pha (380V)";
+				txtDialogStatus.Text = string.Format("Đã quét thành công tủ '{0}' [{1} - CB Tổng: {2} - {3} lộ phụ tải] từ bản vẽ CAD!", scannedPanel.PanelName, sysLabel, scannedPanel.MainBreakerSpec, scannedPanel.Loads.Count);
+				MessageBox.Show(string.Format("Đã quét ngược thành công sơ đồ tủ '{0}' từ AutoCAD!\n- Hệ Tủ: {1}\n- CB Tổng: {2}\n- Cáp Tổng: {3}\n- Số lộ phụ tải: {4} lộ\n- Ptt: {5:N2} kW (Kđt = {6:0.##} | Itt = {7:N1} A)\n\nKỹ sư có thể chỉnh sửa, Xuất Excel hoặc Vẽ lại theo chuẩn SLD của Tools ngay!", scannedPanel.PanelName, sysLabel, scannedPanel.MainBreakerSpec, scannedPanel.MainCableSpec, scannedPanel.Loads.Count, scannedPanel.TotalCalculatedPowerKW, scannedPanel.SimultaneousFactor, scannedPanel.TotalCurrentA), "Quét SLD Từ CAD Thành Công", MessageBoxButton.OK, MessageBoxImage.Information);
+			}
+			catch (Exception ex)
+			{
+				MessageBox.Show("Lỗi khi quét SLD từ CAD: " + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
 			}
 		}
 
@@ -4461,6 +4622,33 @@ public partial class ElectricalPanelDialog : Window
 			}
 		}
 
+		private void CadDrawScale_TextChanged(object sender, TextChangedEventArgs e)
+		{
+			if (!_isInitializing && _params != null)
+			{
+				SyncCadDrawScaleFromUi();
+			}
+		}
+
+		private void SyncCadDrawScaleFromUi()
+		{
+			if (_params == null)
+			{
+				return;
+			}
+			double parsed;
+			if (txtCadDrawScale != null &&
+				double.TryParse(txtCadDrawScale.Text.Trim().Replace(",", "."), NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) &&
+				parsed > 0.0)
+			{
+				_params.CadDrawScale = parsed;
+			}
+			else if (_params.CadDrawScale <= 0.0)
+			{
+				_params.CadDrawScale = 55.0;
+			}
+		}
+
 		private void BtnDrawToCad_Click(object sender, RoutedEventArgs e)
 		{
 			Document mdiActiveDocument = Autodesk.AutoCAD.ApplicationServices.Core.Application.DocumentManager.MdiActiveDocument;
@@ -4484,6 +4672,7 @@ public partial class ElectricalPanelDialog : Window
 						flag = true;
 					}
 				}
+				SyncCadDrawScaleFromUi();
 				if (flag)
 				{
 					if (_drawingService.DrawSingleLineDiagram(mdiActiveDocument, _panel, origin, _params))
@@ -4521,6 +4710,7 @@ public partial class ElectricalPanelDialog : Window
 			}
 			try
 			{
+				SyncCadDrawScaleFromUi();
 				bool flag = false;
 				Editor editor = mdiActiveDocument.Editor;
 				using (editor.StartUserInteraction(this))
@@ -5075,7 +5265,7 @@ public partial class ElectricalPanelDialog : Window
 			Border border2 = border;
 			border2.Child = new TextBlock
 			{
-				Text = "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN",
+				Text = panel.IsSinglePhasePanel ? "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN 1 PHA (220V)" : "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN",
 				FontWeight = FontWeights.Bold,
 				FontSize = 11.5,
 				Foreground = new SolidColorBrush(Color.FromRgb(0, 229, byte.MaxValue)),
@@ -5270,7 +5460,9 @@ public partial class ElectricalPanelDialog : Window
 					double num23 = orCreateCustomItem.BaseX + orCreateCustomItem.OffsetX;
 					double num24 = orCreateCustomItem.BaseY + orCreateCustomItem.OffsetY;
 					DrawOrthogonalWireH(num6, rowMidY, num23 - 14.0 * orCreateCustomItem.Scale, num24, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
-					DrawInteractiveSouthKnifeSwitch(canvas, orCreateCustomItem, false);
+					bool isBranchRcbo = (!string.IsNullOrEmpty(electricalLoad.BreakerType) && (electricalLoad.BreakerType.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || electricalLoad.BreakerType.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0))
+						|| (!string.IsNullOrEmpty(electricalLoad.BreakerSpec) && (electricalLoad.BreakerSpec.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || electricalLoad.BreakerSpec.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0));
+					DrawInteractiveSouthKnifeSwitch(canvas, orCreateCustomItem, false, isBranchRcbo);
 					DrawOrthogonalWireH(num23 + 14.0 * orCreateCustomItem.Scale, num24, tableX, rowMidY, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
 				}
 				string text5;
@@ -5737,7 +5929,7 @@ public partial class ElectricalPanelDialog : Window
 			System.Windows.Shapes.Line element38 = line10;
 			canvas.Children.Add(element38);
 			TextBlock textBlock21 = new TextBlock();
-			textBlock21.Text = "BUSBAR";
+			textBlock21.Text = panel.IsSinglePhasePanel ? "BUSBAR 1P+N" : "BUSBAR";
 			textBlock21.FontWeight = FontWeights.Bold;
 			textBlock21.FontSize = 9.0;
 			textBlock21.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
@@ -5821,72 +6013,23 @@ public partial class ElectricalPanelDialog : Window
 				canvas.Children.Add(element63);
 				curSumY += sRowH;
 			};
-			action3("ĐÈN BÁO PHA 3x2W", string.Format("{0:0}", num19), string.Format("{0:0}", num20), string.Format("{0:0}", num21), string.Format("{0:0}", num22), "TỔNG (W)", "");
-			action3("ĐỒNG HỒ PM", "", string.Format("{0:0}", num19 + num20 + num21), "", "", "CÔNG SUẤT THIẾT KẾ (W)", "");
+			bool showMctPrev = (p == null) || p.IncludeMct;
+			bool showFuse1Prev = (p == null) || p.IncludeFuse;
+			bool showLamps1Prev = (p == null) || p.IncludeLamps;
+			bool showFuse2Prev = (p != null) && p.IncludeFuse2;
+			bool showLamps2Prev = (p != null) && p.IncludeLamps2;
+			bool is1PPrev = (panel != null && panel.IsSinglePhasePanel);
+			action3((showLamps1Prev || showLamps2Prev) ? (is1PPrev ? "ĐÈN BÁO NGUỒN 220V" : "ĐÈN BÁO PHA 3x2W") : "", string.Format("{0:0}", num19), string.Format("{0:0}", num20), string.Format("{0:0}", num21), string.Format("{0:0}", num22), "TỔNG (W)", "");
+			action3(showMctPrev ? (is1PPrev ? "ĐỒNG HỒ PM 1P" : "ĐỒNG HỒ PM") : "", "", string.Format("{0:0}", num19 + num20 + num21), "", "", "CÔNG SUẤT THIẾT KẾ (W)", "");
 			double num46 = ((panel.SimultaneousFactor > 0.0) ? panel.SimultaneousFactor : 0.8);
-			action3("CT 50/5A", "", string.Format("{0:0.##}", num46), "", "", "HỆ SỐ ĐỒNG THỜI", "");
-			string arg5 = ((!string.IsNullOrEmpty(panel.MainBreakerSpec)) ? panel.MainBreakerSpec : "MCCB-3P-32A-18kA");
+			action3(showMctPrev ? (is1PPrev ? "1xCT 50/5A" : "CT 50/5A") : "", "", string.Format("{0:0.##}", num46), "", "", "HỆ SỐ ĐỒNG THỜI", "");
+			string arg5 = ((!string.IsNullOrEmpty(panel.MainBreakerSpec)) ? panel.MainBreakerSpec : (is1PPrev ? "MCB-2P-32A-10kA" : "MCCB-3P-32A-18kA"));
 			action3(arg5, "", string.Format("{0:0}", panel.TotalCalculatedPowerKW * 1000.0), "", "", string.Format("CÔNG SUẤT TÍNH TOÁN (W) [{0:0.#} A]", panel.TotalCurrentA), "ĐẦU VÀO");
 			double num47 = num42 + 77.0;
-			double num48 = tableX - 76.0;
-			double nodeX = tableX - 52.0;
-			double baseX = tableX - 26.0;
-			System.Windows.Shapes.Line line11 = new System.Windows.Shapes.Line();
-			line11.X1 = num6;
-			line11.Y1 = num47;
-			line11.X2 = nodeX;
-			line11.Y2 = num47;
-			line11.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line11.StrokeThickness = 1.5;
-			System.Windows.Shapes.Line element40 = line11;
-			canvas.Children.Add(element40);
-			System.Windows.Shapes.Ellipse ellipse2 = new System.Windows.Shapes.Ellipse();
-			ellipse2.Width = 6.0;
-			ellipse2.Height = 6.0;
-			ellipse2.Stroke = new SolidColorBrush(Color.FromRgb(180, 83, 9));
-			ellipse2.StrokeThickness = 1.2;
-			ellipse2.Fill = Brushes.White;
-			System.Windows.Shapes.Ellipse element41 = ellipse2;
-			Canvas.SetLeft(element41, num48 - 3.0);
-			Canvas.SetTop(element41, num47 - 3.0);
-			canvas.Children.Add(element41);
-			System.Windows.Shapes.Line line12 = new System.Windows.Shapes.Line();
-			line12.X1 = num48;
-			line12.Y1 = num47;
-			line12.X2 = num48;
-			line12.Y2 = num42 + 41.0;
-			line12.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line12.StrokeThickness = 1.2;
-			System.Windows.Shapes.Line element42 = line12;
-			canvas.Children.Add(element42);
-			Border border6 = new Border();
-			border6.Width = 18.0;
-			border6.Height = 16.0;
-			border6.Background = new SolidColorBrush(Color.FromRgb(254, 243, 199));
-			border6.BorderBrush = new SolidColorBrush(Color.FromRgb(217, 119, 6));
-			border6.BorderThickness = new Thickness(1.2);
-			border6.CornerRadius = new CornerRadius(2.0);
-			Border border7 = border6;
-			border7.Child = new TextBlock
-			{
-				Text = "PM",
-				FontWeight = FontWeights.Bold,
-				FontSize = 8.0,
-				Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9)),
-				HorizontalAlignment = HorizontalAlignment.Center,
-				VerticalAlignment = VerticalAlignment.Center
-			};
-			Canvas.SetLeft(border7, num48 - 9.0);
-			Canvas.SetTop(border7, num42 + 25.0);
-			canvas.Children.Add(border7);
-			System.Windows.Shapes.Ellipse ellipse3 = new System.Windows.Shapes.Ellipse();
-			ellipse3.Width = 4.0;
-			ellipse3.Height = 4.0;
-			ellipse3.Fill = new SolidColorBrush(Color.FromRgb(234, 179, 8));
-			System.Windows.Shapes.Ellipse element43 = ellipse3;
-			Canvas.SetLeft(element43, nodeX - 2.0);
-			Canvas.SetTop(element43, num47 - 2.0);
-			canvas.Children.Add(element43);
+			double node1X = tableX - 82.0;
+			double baseX = tableX - 56.0;
+			double num48 = tableX - 32.0;
+			double node2X = tableX - 12.0;
 			SldInteractiveItem orCreateCustomItem3 = p.GetOrCreateCustomItem("MAIN_BREAKER", "Dao Nguồn Tổng (" + panel.PanelName + ")", "MainBreaker", 36.0, 24.0);
 			orCreateCustomItem3.BaseX = baseX;
 			orCreateCustomItem3.BaseY = num47;
@@ -5894,9 +6037,13 @@ public partial class ElectricalPanelDialog : Window
 			{
 				double num49 = orCreateCustomItem3.BaseX + orCreateCustomItem3.OffsetX;
 				double num50 = orCreateCustomItem3.BaseY + orCreateCustomItem3.OffsetY;
-				DrawOrthogonalWireH(nodeX, num47, num49 - 14.0 * orCreateCustomItem3.Scale, num50, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
+				DrawOrthogonalWireH(num6, num47, num49 - 14.0 * orCreateCustomItem3.Scale, num50, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
 				DrawInteractiveSouthKnifeSwitch(canvas, orCreateCustomItem3, true);
 				DrawOrthogonalWireH(num49 + 14.0 * orCreateCustomItem3.Scale, num50, tableX, num47, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
+			}
+			else
+			{
+				DrawOrthogonalWireH(num6, num47, tableX, num47, new SolidColorBrush(Color.FromRgb(22, 163, 74)), 1.5);
 			}
 			Polygon polygon3 = new Polygon();
 			polygon3.Points = new PointCollection
@@ -5907,111 +6054,147 @@ public partial class ElectricalPanelDialog : Window
 			};
 			polygon3.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
 			polygon3.StrokeThickness = 1.2;
-			Polygon element44 = polygon3;
-			canvas.Children.Add(element44);
-			System.Windows.Shapes.Line line13 = new System.Windows.Shapes.Line();
-			line13.X1 = nodeX;
-			line13.Y1 = num47;
-			line13.X2 = nodeX;
-			line13.Y2 = num42 + 62.0;
-			line13.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line13.StrokeThickness = 1.5;
-			System.Windows.Shapes.Line element45 = line13;
-			canvas.Children.Add(element45);
-			Border border8 = new Border();
-			border8.Width = 7.0;
-			border8.Height = 14.0;
-			border8.Background = new SolidColorBrush(Color.FromRgb(254, 243, 199));
-			border8.BorderBrush = new SolidColorBrush(Color.FromRgb(217, 119, 6));
-			border8.BorderThickness = new Thickness(1.2);
-			Border element46 = border8;
-			Canvas.SetLeft(element46, nodeX - 3.5);
-			Canvas.SetTop(element46, num42 + 48.0);
-			canvas.Children.Add(element46);
-			TextBlock textBlock22 = new TextBlock();
-			textBlock22.Text = "FUSE";
-			textBlock22.FontSize = 6.5;
-			textBlock22.FontWeight = FontWeights.Bold;
-			textBlock22.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
-			textBlock22.LayoutTransform = new RotateTransform(-90.0);
-			TextBlock element47 = textBlock22;
-			Canvas.SetLeft(element47, nodeX - 12.0);
-			Canvas.SetTop(element47, num42 + 49.0);
-			canvas.Children.Add(element47);
-			System.Windows.Shapes.Line line14 = new System.Windows.Shapes.Line();
-			line14.X1 = nodeX;
-			line14.Y1 = num42 + 48.0;
-			line14.X2 = nodeX;
-			line14.Y2 = num42 + 37.0;
-			line14.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line14.StrokeThickness = 1.5;
-			System.Windows.Shapes.Line element48 = line14;
-			canvas.Children.Add(element48);
-			Action<double, Color, string> action4 = delegate(double yPos, Color clr, string lbl)
+			canvas.Children.Add(polygon3);
+			if (showMctPrev)
 			{
-				System.Windows.Shapes.Ellipse element56 = new System.Windows.Shapes.Ellipse
+				System.Windows.Shapes.Ellipse ellipse2 = new System.Windows.Shapes.Ellipse();
+				ellipse2.Width = 6.0;
+				ellipse2.Height = 6.0;
+				ellipse2.Stroke = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+				ellipse2.StrokeThickness = 1.2;
+				ellipse2.Fill = Brushes.White;
+				Canvas.SetLeft(ellipse2, num48 - 3.0);
+				Canvas.SetTop(ellipse2, num47 - 3.0);
+				canvas.Children.Add(ellipse2);
+				System.Windows.Shapes.Line line12 = new System.Windows.Shapes.Line();
+				line12.X1 = num48;
+				line12.Y1 = num47;
+				line12.X2 = num48;
+				line12.Y2 = num42 + 41.0;
+				line12.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+				line12.StrokeThickness = 1.2;
+				canvas.Children.Add(line12);
+				Border border7 = new Border();
+				border7.Width = 18.0;
+				border7.Height = 16.0;
+				border7.Background = new SolidColorBrush(Color.FromRgb(254, 243, 199));
+				border7.BorderBrush = new SolidColorBrush(Color.FromRgb(217, 119, 6));
+				border7.BorderThickness = new Thickness(1.2);
+				border7.CornerRadius = new CornerRadius(2.0);
+				border7.Child = new TextBlock
 				{
-					Width = 8.0,
-					Height = 8.0,
-					Stroke = new SolidColorBrush(clr),
-					StrokeThickness = 1.2,
-					Fill = new SolidColorBrush(Color.FromArgb(50, clr.R, clr.G, clr.B))
-				};
-				Canvas.SetLeft(element56, nodeX - 4.0);
-				Canvas.SetTop(element56, yPos - 4.0);
-				canvas.Children.Add(element56);
-				System.Windows.Shapes.Line element57 = new System.Windows.Shapes.Line
-				{
-					X1 = nodeX - 2.5,
-					Y1 = yPos - 2.5,
-					X2 = nodeX + 2.5,
-					Y2 = yPos + 2.5,
-					Stroke = new SolidColorBrush(clr),
-					StrokeThickness = 1.0
-				};
-				System.Windows.Shapes.Line element58 = new System.Windows.Shapes.Line
-				{
-					X1 = nodeX - 2.5,
-					Y1 = yPos + 2.5,
-					X2 = nodeX + 2.5,
-					Y2 = yPos - 2.5,
-					Stroke = new SolidColorBrush(clr),
-					StrokeThickness = 1.0
-				};
-				canvas.Children.Add(element57);
-				canvas.Children.Add(element58);
-				TextBlock element59 = new TextBlock
-				{
-					Text = lbl,
+					Text = "PM",
 					FontWeight = FontWeights.Bold,
-					FontSize = 7.5,
-					Foreground = new SolidColorBrush(clr)
+					FontSize = 8.0,
+					Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9)),
+					HorizontalAlignment = HorizontalAlignment.Center,
+					VerticalAlignment = VerticalAlignment.Center
 				};
-				Canvas.SetLeft(element59, nodeX - 11.0);
-				Canvas.SetTop(element59, yPos - 5.5);
-				canvas.Children.Add(element59);
+				Canvas.SetLeft(border7, num48 - 9.0);
+				Canvas.SetTop(border7, num42 + 25.0);
+				canvas.Children.Add(border7);
+			}
+			Action<double, bool, bool> drawPrevFuseLampBranch = delegate(double bNodeX, bool bFuse, bool bLamps)
+			{
+				if (!bFuse && !bLamps) return;
+				System.Windows.Shapes.Ellipse nodeDot = new System.Windows.Shapes.Ellipse
+				{
+					Width = 4.0,
+					Height = 4.0,
+					Fill = new SolidColorBrush(Color.FromRgb(234, 179, 8))
+				};
+				Canvas.SetLeft(nodeDot, bNodeX - 2.0);
+				Canvas.SetTop(nodeDot, num47 - 2.0);
+				canvas.Children.Add(nodeDot);
+				if (bFuse)
+				{
+					System.Windows.Shapes.Line lineF = new System.Windows.Shapes.Line
+					{
+						X1 = bNodeX, Y1 = num47, X2 = bNodeX, Y2 = num42 + 66.0,
+						Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74)),
+						StrokeThickness = 1.5
+					};
+					canvas.Children.Add(lineF);
+					Border boxF = new Border
+					{
+						Width = 6.0, Height = 12.0,
+						Background = new SolidColorBrush(Color.FromRgb(254, 243, 199)),
+						BorderBrush = new SolidColorBrush(Color.FromRgb(217, 119, 6)),
+						BorderThickness = new Thickness(1.2)
+					};
+					Canvas.SetLeft(boxF, bNodeX - 3.0);
+					Canvas.SetTop(boxF, num42 + 54.0);
+					canvas.Children.Add(boxF);
+					TextBlock txtF = new TextBlock
+					{
+						Text = "FUSE", FontSize = 6.0, FontWeight = FontWeights.Bold,
+						Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9)),
+						LayoutTransform = new RotateTransform(-90.0)
+					};
+					Canvas.SetLeft(txtF, bNodeX - 11.0);
+					Canvas.SetTop(txtF, num42 + 53.0);
+					canvas.Children.Add(txtF);
+				}
+				if (bLamps)
+				{
+					System.Windows.Shapes.Line lineL0 = new System.Windows.Shapes.Line
+					{
+						X1 = bNodeX, Y1 = bFuse ? (num42 + 54.0) : num47,
+						X2 = bNodeX, Y2 = num42 + 44.5,
+						Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74)),
+						StrokeThickness = 1.5
+					};
+					canvas.Children.Add(lineL0);
+					Action<double, Color, string> drawLamp = delegate(double yPos, Color clr, string lbl)
+					{
+						System.Windows.Shapes.Ellipse el = new System.Windows.Shapes.Ellipse
+						{
+							Width = 7.0, Height = 7.0,
+							Stroke = new SolidColorBrush(clr), StrokeThickness = 1.2,
+							Fill = new SolidColorBrush(Color.FromArgb(50, clr.R, clr.G, clr.B))
+						};
+						Canvas.SetLeft(el, bNodeX - 3.5);
+						Canvas.SetTop(el, yPos - 3.5);
+						canvas.Children.Add(el);
+						canvas.Children.Add(new System.Windows.Shapes.Line
+						{
+							X1 = bNodeX - 2.2, Y1 = yPos - 2.2, X2 = bNodeX + 2.2, Y2 = yPos + 2.2,
+							Stroke = new SolidColorBrush(clr), StrokeThickness = 1.0
+						});
+						canvas.Children.Add(new System.Windows.Shapes.Line
+						{
+							X1 = bNodeX - 2.2, Y1 = yPos + 2.2, X2 = bNodeX + 2.2, Y2 = yPos - 2.2,
+							Stroke = new SolidColorBrush(clr), StrokeThickness = 1.0
+						});
+						TextBlock tb = new TextBlock
+						{
+							Text = lbl, FontWeight = FontWeights.Bold, FontSize = 7.0,
+							Foreground = new SolidColorBrush(clr)
+						};
+						Canvas.SetLeft(tb, bNodeX - 10.5);
+						Canvas.SetTop(tb, yPos - 5.0);
+						canvas.Children.Add(tb);
+					};
+					drawLamp(num42 + 41.0, Color.FromRgb(220, 38, 38), is1PPrev ? "L" : "R");
+					if (!is1PPrev)
+					{
+						canvas.Children.Add(new System.Windows.Shapes.Line
+						{
+							X1 = bNodeX, Y1 = num42 + 37.5, X2 = bNodeX, Y2 = num42 + 29.5,
+							Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74)), StrokeThickness = 1.5
+						});
+						canvas.Children.Add(new System.Windows.Shapes.Line
+						{
+							X1 = bNodeX, Y1 = num42 + 22.5, X2 = bNodeX, Y2 = num42 + 14.5,
+							Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74)), StrokeThickness = 1.5
+						});
+						drawLamp(num42 + 26.0, Color.FromRgb(234, 179, 8), "Y");
+						drawLamp(num42 + 11.0, Color.FromRgb(37, 99, 235), "B");
+					}
+				}
 			};
-			System.Windows.Shapes.Line line15 = new System.Windows.Shapes.Line();
-			line15.X1 = nodeX;
-			line15.Y1 = num42 + 29.0;
-			line15.X2 = nodeX;
-			line15.Y2 = num42 + 15.0;
-			line15.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line15.StrokeThickness = 1.5;
-			System.Windows.Shapes.Line element49 = line15;
-			canvas.Children.Add(element49);
-			System.Windows.Shapes.Line line16 = new System.Windows.Shapes.Line();
-			line16.X1 = nodeX;
-			line16.Y1 = num42 + 7.0;
-			line16.X2 = nodeX;
-			line16.Y2 = num42 - 1.0;
-			line16.Stroke = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-			line16.StrokeThickness = 1.5;
-			System.Windows.Shapes.Line element50 = line16;
-			canvas.Children.Add(element50);
-			action4(num42 + 33.0, Color.FromRgb(220, 38, 38), "R");
-			action4(num42 + 11.0, Color.FromRgb(234, 179, 8), "Y");
-			action4(num42 - 5.0, Color.FromRgb(37, 99, 235), "B");
+			drawPrevFuseLampBranch(node1X, showFuse1Prev, showLamps1Prev);
+			drawPrevFuseLampBranch(node2X, showFuse2Prev, showLamps2Prev);
 			curSumY += 4.0;
 			System.Windows.Shapes.Line line17 = new System.Windows.Shapes.Line();
 			line17.X1 = colStarterX + 25.0;
@@ -6422,7 +6605,7 @@ public partial class ElectricalPanelDialog : Window
 			canvas.Children.Add(canvas2);
 		}
 
-		private void DrawInteractiveSouthKnifeSwitch(Canvas canvas, SldInteractiveItem item, bool flipped)
+		private void DrawInteractiveSouthKnifeSwitch(Canvas canvas, SldInteractiveItem item, bool flipped, bool isRcbo = false)
 		{
 			double num = 36.0;
 			double num2 = 24.0;
@@ -6476,6 +6659,30 @@ public partial class ElectricalPanelDialog : Window
 			if (item.IsSelected)
 			{
 				_selectedSldContainer = canvas2;
+			}
+			if (isRcbo)
+			{
+				System.Windows.Shapes.Ellipse rcboCoil = new System.Windows.Shapes.Ellipse
+				{
+					Width = 7.0,
+					Height = 11.0,
+					Stroke = new SolidColorBrush(Color.FromRgb(234, 88, 12)),
+					StrokeThickness = 1.3,
+					Fill = Brushes.Transparent
+				};
+				Canvas.SetLeft(rcboCoil, num3 + 6.5);
+				Canvas.SetTop(rcboCoil, num4 - 5.5);
+				canvas2.Children.Add(rcboCoil);
+				TextBlock rcboLbl = new TextBlock
+				{
+					Text = "RCBO",
+					FontSize = 6.2,
+					FontWeight = FontWeights.Bold,
+					Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12))
+				};
+				Canvas.SetLeft(rcboLbl, num3 - 8.5);
+				Canvas.SetTop(rcboLbl, num4 + 3.0);
+				canvas2.Children.Add(rcboLbl);
 			}
 			canvas.Children.Add(canvas2);
 		}

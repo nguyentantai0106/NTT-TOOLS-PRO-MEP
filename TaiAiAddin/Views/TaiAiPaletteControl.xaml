@@ -16,6 +16,12 @@
 
              Background="{DynamicResource BgPrimary}" Foreground="{DynamicResource TextPrimary}"
 
+             UseLayoutRounding="True" SnapsToDevicePixels="True"
+
+             TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+
+             RenderOptions.BitmapScalingMode="LowQuality"
+
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
 
 
@@ -43,7 +49,7 @@
         <SolidColorBrush x:Key="StatusWarning" Color="#FFD600"/>
         <SolidColorBrush x:Key="StatusDanger" Color="#FF5252"/>
 
-        <!-- 2. STYLE CARD TỰ ĐỘNG THAY ĐỔI MÀU THEO THEME & HÀO QUANG KHI HOVER -->
+        <!-- 2. STYLE CARD HIỆU NĂNG CAO (0 DropShadow CPU Blur, 0 Layout Reflow khi Hover) -->
         <Style x:Key="FluidCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgSurface}" />
             <Setter Property="CornerRadius" Value="10" />
@@ -52,22 +58,15 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="ClipToBounds" Value="False" />
-            <Setter Property="Effect" Value="{x:Null}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                    <Setter Property="BorderThickness" Value="1.2" />
-                    <Setter Property="Effect">
-                        <Setter.Value>
-                            <DropShadowEffect Color="#00E5FF" BlurRadius="22" ShadowDepth="0" Opacity="0.85"/>
-                        </Setter.Value>
-                    </Setter>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Style SubCard bên trong & Hào quang khi Hover -->
+        <!-- Style SubCard bên trong (Hover viền Neon tức thì 60-144 FPS) -->
         <Style x:Key="FluidSubCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BgSubCard}" />
             <Setter Property="CornerRadius" Value="8" />
@@ -76,22 +75,15 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="ClipToBounds" Value="False" />
-            <Setter Property="Effect" Value="{x:Null}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                    <Setter Property="BorderThickness" Value="1.2" />
-                    <Setter Property="Effect">
-                        <Setter.Value>
-                            <DropShadowEffect Color="#00E5FF" BlurRadius="18" ShadowDepth="0" Opacity="0.85"/>
-                        </Setter.Value>
-                    </Setter>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Style Header Border với Hào Quang khi Hover -->
+        <!-- Style Header Border (Giữ BorderThickness cố định chống giật layout khi hover) -->
         <Style x:Key="GlowHeaderBorderStyle" TargetType="Border">
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Background" Value="{DynamicResource BgSurface}" />
@@ -100,22 +92,15 @@
             <Setter Property="Padding" Value="12,10" />
             <Setter Property="Margin" Value="0,0,0,10" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="ClipToBounds" Value="False" />
-            <Setter Property="Effect" Value="{x:Null}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                    <Setter Property="BorderThickness" Value="1.5" />
-                    <Setter Property="Effect">
-                        <Setter.Value>
-                            <DropShadowEffect Color="#00E5FF" BlurRadius="25" ShadowDepth="0" Opacity="0.9"/>
-                        </Setter.Value>
-                    </Setter>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Style Expander Accordion Thu Gọn Thông Minh (Phong Cách HTOOLS) -->
+        <!-- Style Expander Accordion Thu Gọn Siêu Mượt (0 Software Blur, 0 Reflow khi rê chuột) -->
         <Style x:Key="FluidAccordionExpanderStyle" TargetType="Expander">
             <Setter Property="Background" Value="{DynamicResource BgSurface}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -123,14 +108,13 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Margin" Value="0,0,0,6" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="ClipToBounds" Value="False" />
-            <Setter Property="Effect" Value="{x:Null}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Expander">
                         <Border x:Name="ExpanderRootBorder" Background="{TemplateBinding Background}" 
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" 
-                                CornerRadius="6" ClipToBounds="False">
+                                CornerRadius="6" SnapsToDevicePixels="True">
                             <StackPanel HorizontalAlignment="Stretch">
                                 <ToggleButton x:Name="HeaderToggle" IsChecked="{Binding Path=IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                               Cursor="Hand" HorizontalAlignment="Stretch" Padding="8,8"
@@ -174,16 +158,9 @@
                             <Trigger Property="IsExpanded" Value="True">
                                 <Setter TargetName="ContentSite" Property="Visibility" Value="Visible" />
                                 <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                                <Setter TargetName="ExpanderRootBorder" Property="BorderThickness" Value="1.2" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                                <Setter TargetName="ExpanderRootBorder" Property="BorderThickness" Value="1.2" />
-                                <Setter TargetName="ExpanderRootBorder" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#00E5FF" BlurRadius="20" ShadowDepth="0" Opacity="0.85"/>
-                                    </Setter.Value>
-                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -240,12 +217,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                                <Setter TargetName="border" Property="BorderThickness" Value="1.2" />
-                                <Setter TargetName="border" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#00E5FF" BlurRadius="18" ShadowDepth="0" Opacity="0.85"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="border" Property="Background" Value="#252E42" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource BgSubCard}" />
@@ -306,12 +278,6 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource BgHover}" />
                                 <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                                <Setter TargetName="border" Property="BorderThickness" Value="1.2" />
-                                <Setter TargetName="border" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#00E5FF" BlurRadius="20" ShadowDepth="0" Opacity="0.85"/>
-                                    </Setter.Value>
-                                </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource BgSubCard}" />
@@ -366,19 +332,7 @@
 
                             <Trigger Property="IsMouseOver" Value="True">
 
-                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-
-                                <Setter TargetName="border" Property="BorderThickness" Value="1.2" />
-
-                                <Setter TargetName="border" Property="Effect">
-
-                                    <Setter.Value>
-
-                                        <DropShadowEffect Color="#00E5FF" BlurRadius="20" ShadowDepth="0" Opacity="0.9"/>
-
-                                    </Setter.Value>
-
-                                </Setter>
+                                <Setter TargetName="border" Property="Opacity" Value="0.88" />
 
                             </Trigger>
 
@@ -808,7 +762,7 @@
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
 
-                    <Button x:Name="btnReloadPalette" Content="🔄" ToolTip="Làm mới (Reload) toàn bộ giao diện Palette" 
+                    <Button x:Name="btnReloadPalette" Content="🔄" ToolTip="Tải lại giao diện &amp; mã nguồn mới nhất từ thư mục (NTTRELOAD)" 
 
                             Width="28" Height="28" Style="{StaticResource FluidConfigButtonStyle}" 
 
@@ -2917,6 +2871,38 @@
 
 
 
+                                <Grid Margin="0,0,0,6">
+
+                                    <Grid.ColumnDefinitions>
+
+                                        <ColumnDefinition Width="*"/>
+
+                                        <ColumnDefinition Width="6"/>
+
+                                        <ColumnDefinition Width="*"/>
+
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+
+                                        <TextBlock Text="Lọc theo Nhóm / Thư mục:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+
+                                        <ComboBox x:Name="cbHvacCategory" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbHvacCategory_SelectionChanged"/>
+
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+
+                                        <TextBlock Text="Tìm nhanh Block (từ khóa):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+
+                                        <TextBox x:Name="txtHvacSearch" Style="{StaticResource DarkTextBoxStyle}" TextChanged="TxtHvacSearch_TextChanged"
+
+                                                 ToolTip="Nhập từ khóa lọc nhanh (vd: VRV, FCU, VCD, CD3, Kruger...)"/>
+
+                                    </StackPanel>
+
+                                </Grid>
+
                                 <TextBlock Text="Chọn Block ĐHKK / Bộ chia gas cần chèn vào CAD:" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
 
                                 <ComboBox x:Name="cbHvacCatalog" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,0,8"/>
@@ -3305,17 +3291,27 @@
 
                                               Foreground="{DynamicResource TextSecondary}" FontSize="10" IsChecked="True" Margin="0,0,0,3"/>
 
+                                    <CheckBox x:Name="chkRefAutoFollowMove" Content="Tự động co dãn ống &amp; tính lại size khi MOVE / ERASE gốc" 
+                                              Foreground="{DynamicResource TextSecondary}" FontSize="10" IsChecked="True" Margin="0,0,0,3"
+                                              Checked="ChkRefAutoFollowMove_Changed" Unchecked="ChkRefAutoFollowMove_Changed"/>
+
                                 </StackPanel>
 
 
 
+                                <Button x:Name="btnAutoRouteRefrigerantClusters" Content="🤖 Tự Động Nối Ống Gas (Trục Đứng → Dàn Lạnh)" 
+                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnAutoRouteRefrigerantClusters_Click" Margin="0,0,0,6"/>
+
                                 <Button x:Name="btnDrawRefrigerantDirect" Content="✏️ Vẽ Ống Gas Trực Tiếp (Click Điểm &amp; Tự Chia)" 
 
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnDrawRefrigerantDirect_Click" Margin="0,0,0,6"/>
+                                        Style="{StaticResource FluidConfigButtonStyle}" Click="BtnDrawRefrigerantDirect_Click" Margin="0,0,0,6"/>
 
                                 <Button x:Name="btnRouteRefrigerantAlongPl" Content="🚀 Chọn Đường PL Mồi &amp; Vẽ Cụm Ống Gas" 
 
                                         Style="{StaticResource FluidConfigButtonStyle}" Click="BtnRouteRefrigerantAlongPl_Click"/>
+
+                                <Button x:Name="btnDragGasTrunk" Content="📐 Dời / Kéo Tuyến Chính Ống Gas (DTG)" 
+                                        Style="{StaticResource FluidConfigButtonStyle}" Click="BtnDragGasTrunk_Click" Margin="0,6,0,0"/>
 
                                 <Button x:Name="btnRecalcRefrigerantTree" Content="🔄 Tính Lại Size Toàn Mạng Ống Gas (Tree Auto-Size)" 
 
@@ -3441,7 +3437,15 @@
 
                                 <Button x:Name="btnRouteDrainAlongPl" Content="🚀 Chọn Đường PL &amp; Vẽ Ống Nước Ngưng + Độ Dốc" 
 
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnRouteDrainAlongPl_Click"/>
+                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnRouteDrainAlongPl_Click" Margin="0,0,0,5"/>
+
+                                <Button x:Name="btnCondensateIsoFromPlan" Content="📐 Dựng Sơ Đồ Isometric 30° Từ Mặt Bằng (ISONN)" 
+
+                                        Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCondensateIsoFromPlan_Click" Margin="0,0,0,5"/>
+
+                                <Button x:Name="btnCondensateIsoTypical" Content="📋 Vẽ Bộ Isometric Nước Ngưng Điển Hình (ISONNMAU)" 
+
+                                        Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCondensateIsoTypical_Click"/>
 
                             </StackPanel>
 
@@ -3688,6 +3692,46 @@
                                             Padding="6,6" FontSize="10" Click="BtnQuickPlaceFireDamper_Click"/>
 
                                 </Grid>
+
+                            </StackPanel>
+
+                        </Expander>
+
+
+
+                        <!-- NHÓM 7: MÔ PHỎNG LUỒNG GIÓ HVAC 3D (CFD - AEROJAX) -->
+
+                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
+
+                            <Expander.Header>
+
+                                <DockPanel HorizontalAlignment="Stretch">
+
+                                    <TextBlock Text="🌀 MÔ PHỎNG LUỒNG GIÓ HVAC 3D" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
+
+                                    <Border Background="#00E5FF" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
+
+                                        <TextBlock Text="CFD 3D" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+
+                                    </Border>
+
+                                </DockPanel>
+
+                            </Expander.Header>
+
+                            <StackPanel>
+
+                                <Button Content="📐 QUÉT PHÒNG &amp; MÔ PHỎNG HVAC 3D" Style="{StaticResource FluidConfigButtonStyle}"
+
+                                        Padding="8,8" FontSize="10.5" FontWeight="Bold" Foreground="#00E5FF" Margin="0,0,0,5"
+
+                                        Click="BtnScanAndSimulateHvac3d_Click"/>
+
+                                <Button Content="🚀 Mở phần mềm AeroJAX HVAC 3D" Style="{StaticResource FluidConfigButtonStyle}"
+
+                                        Padding="6,6" FontSize="10"
+
+                                        Click="BtnOpenAeroJaxHvac3d_Click"/>
 
                             </StackPanel>
 
@@ -5077,15 +5121,73 @@
 
                             </Grid>
 
+                            <!-- Cao độ lắp đặt TMC & Chiều dài 1 cây máng chuẩn theo spec điện -->
+
+                            <Grid Margin="0,0,0,8">
+
+                                <Grid.ColumnDefinitions>
+
+                                    <ColumnDefinition Width="*"/>
+
+                                    <ColumnDefinition Width="6"/>
+
+                                    <ColumnDefinition Width="*"/>
+
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+
+                                    <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+
+                                    <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                             ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
+
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+
+                                    <TextBlock Text="Chiều dài 1 cây (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+
+                                    <TextBox x:Name="txtTmcStandardLength" Style="{StaticResource DarkTextBoxStyle}" Text="2.5"
+                                             ToolTip="Chiều dài tiêu chuẩn 1 cây thang/máng theo spec điện (VD: 2.5m hoặc 3.0m) để chia số cây trong bảng BOQ"/>
+
+                                </StackPanel>
+
+                            </Grid>
 
 
-                            <CheckBox x:Name="chkTmcInsertSupports" Content="Tự động rải Block giá treo Unistrut (HTS-GIADO)" 
+
+                            <CheckBox x:Name="chkTmcInsertSupports" Content="Tự động rải Block giá treo Unistrut (NTT-GIADO)" 
 
                                       IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
 
-                            <CheckBox x:Name="chkTmcAddAnnotations" Content="Tự động đánh nhãn kích thước WxH tuyến máng" 
+                            <CheckBox x:Name="chkTmcAddAnnotations" Content="Tự động đánh nhãn kích thước WxH &amp; Cao độ" 
 
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,8"/>
+                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
+
+                            <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú TMC (áp dụng cho cả tuyến mới & nhãn đã vẽ) -->
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" x:Name="cbTmcDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbTmcDrawScale_SelectionChanged">
+                                        <ComboBoxItem Content="1/1 (Cỡ chữ 2.5mm)" Tag="2.5"/>
+                                        <ComboBoxItem Content="1/10 (Cỡ chữ 25mm)" Tag="25"/>
+                                        <ComboBoxItem Content="1/20 (Cỡ chữ 50mm)" Tag="50"/>
+                                        <ComboBoxItem Content="1/50 (Cỡ chữ 100mm)" Tag="100"/>
+                                        <ComboBoxItem Content="1/100 (Cỡ chữ 200mm - Chuẩn MB)" Tag="200" IsSelected="True"/>
+                                        <ComboBoxItem Content="1/150 (Cỡ chữ 300mm)" Tag="300"/>
+                                        <ComboBoxItem Content="1/200 (Cỡ chữ 400mm)" Tag="400"/>
+                                    </ComboBox>
+                                    <Button Grid.Column="2" x:Name="btnApplyTmcTextScale" Content="🔄" Width="32"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyTmcTextScale_Click"
+                                            ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ TMC vừa chọn"/>
+                                </Grid>
+                            </StackPanel>
 
 
 
@@ -5119,13 +5221,13 @@
 
                                         Padding="2,7"
 
-                                        ToolTip="Vẽ Khay Cáp (Perforated Cable Tray) kéo dãn Live Jig thời gian thực (Lệnh NTTTMC)">
+                                        ToolTip="Vẽ Khay Cáp (Perforated Cable Tray) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: KC / NTTTMCTRAY)">
 
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
 
                                         <TextBlock Text="📐" FontSize="13" HorizontalAlignment="Center"/>
 
-                                        <TextBlock Text="Khay Cáp" FontWeight="Bold" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        <TextBlock Text="Khay Cáp [KC]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
 
                                     </StackPanel>
 
@@ -5143,13 +5245,13 @@
 
                                         Padding="2,7"
 
-                                        ToolTip="Vẽ Máng Cáp (Cable Trunking) kín trơn kéo dãn Live Jig thời gian thực (Lệnh NTTTMC)">
+                                        ToolTip="Vẽ Máng Cáp (Cable Trunking) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: TK / NTTTMCTRUNKING)">
 
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
 
                                         <TextBlock Text="⚡" FontSize="13" HorizontalAlignment="Center"/>
 
-                                        <TextBlock Text="Trunking" FontWeight="Bold" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        <TextBlock Text="Trunking [TK]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
 
                                     </StackPanel>
 
@@ -5167,13 +5269,13 @@
 
                                         Padding="2,7"
 
-                                        ToolTip="Vẽ Thang Điện (Cable Ladder) bậc thang 250mm kéo dãn Live Jig thời gian thực (Lệnh NTTTMC)">
+                                        ToolTip="Vẽ Thang Điện (Cable Ladder) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: TC / NTTTMCLADDER)">
 
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
 
                                         <TextBlock Text="🚀" FontSize="13" HorizontalAlignment="Center"/>
 
-                                        <TextBlock Text="Thang Điện" FontWeight="Bold" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        <TextBlock Text="Thang [TC]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
 
                                     </StackPanel>
 
@@ -5509,6 +5611,182 @@
 
                         </StackPanel>
 
+                    </Expander>
+
+                    <!-- Nhóm 3: Thiết Kế & Vẽ Ống Điện Cứng uPVC & Ống Ruột Gà (D16-D40 - Chuẩn SINO-VANLOCK) -->
+                    <Expander x:Name="expElectricalConduit" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
+                        <Expander.Header>
+                            <DockPanel HorizontalAlignment="Stretch">
+                                <TextBlock Text="🔌 THIẾT KẾ &amp; VẼ ỐNG ĐIỆN &amp; RUỘT GÀ (D16–D40)" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentCyan}"/>
+                                <Border Background="#FF9100" CornerRadius="4" Padding="5,1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock Text="107 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                </Border>
+                            </DockPanel>
+                        </Expander.Header>
+
+                        <StackPanel HorizontalAlignment="Stretch">
+                            <!-- Hàng 1: Đường kính & Chế độ góc/nhánh -->
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="0.75*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="1.25*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Đường kính ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="cbConduitDiam" Style="{StaticResource DarkComboBoxStyle}">
+                                        <ComboBoxItem Content="D16 (Ø16mm)"/>
+                                        <ComboBoxItem Content="D20 (Ø20mm)" IsSelected="True"/>
+                                        <ComboBoxItem Content="D25 (Ø25mm)"/>
+                                        <ComboBoxItem Content="D32 (Ø32mm)"/>
+                                        <ComboBoxItem Content="D40 (Ø40mm)"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Góc cua &amp; Rẽ nhánh:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="cbConduitJunctionMode" Style="{StaticResource DarkComboBoxStyle}">
+                                        <ComboBoxItem Content="Uốn/Co góc + Rẽ nhánh Box V240" IsSelected="True"/>
+                                        <ComboBoxItem Content="Toàn bộ Hộp chia ngả V240 (2L/3)"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Hàng 2: Loại kẹp & Cao độ -->
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.15*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="0.85*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Loại kẹp giữ ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="cbConduitClampKind" Style="{StaticResource DarkComboBoxStyle}">
+                                        <ComboBoxItem Content="Kẹp chữ C đế vít (V280)" IsSelected="True"/>
+                                        <ComboBoxItem Content="Kẹp Omega 2 tai"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Cao độ (EL):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="txtConduitElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                             ToolTip="Cao độ tuyến ống điện (mặc định +3.20m khớp với TMC) — chỉ đấu nối &amp; chèn đầu răng TMC khi cùng cao độ"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Hàng 3: Bước kẹp & Chiều dài 1 cây ống -->
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Bước rải kẹp (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="txtConduitClampSpacing" Style="{StaticResource DarkTextBoxStyle}" Text="1.2"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Dài 1 cây ống (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="txtConduitStickLen" Style="{StaticResource DarkTextBoxStyle}" Text="2.92"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Tùy chọn tự động rải phụ kiện -->
+                            <CheckBox x:Name="chkConduitCouplings" Content="Tự động rải Măng sông nối trơn (E242) mỗi cây"
+                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="chkConduitClamps" Content="Tự động rải Kẹp giữ ống (Ống cứng &amp; Ruột gà)"
+                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="chkConduitAnnot" Content="Tự động đánh nhãn gọn (PVC Ø / FLEX Ø)"
+                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
+
+                            <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú Ống Điện (áp dụng cho cả tuyến mới & nhãn đã vẽ) -->
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú (Ø/Ø):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" x:Name="cbConduitDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbConduitDrawScale_SelectionChanged">
+                                        <ComboBoxItem Content="1/1 (Cỡ chữ 2.5mm)" Tag="2.5"/>
+                                        <ComboBoxItem Content="1/10 (Cỡ chữ 25mm)" Tag="25"/>
+                                        <ComboBoxItem Content="1/20 (Cỡ chữ 50mm)" Tag="50"/>
+                                        <ComboBoxItem Content="1/50 (Cỡ chữ 100mm)" Tag="100"/>
+                                        <ComboBoxItem Content="1/100 (Cỡ chữ 200mm - Chuẩn MB)" Tag="200" IsSelected="True"/>
+                                        <ComboBoxItem Content="1/150 (Cỡ chữ 300mm)" Tag="300"/>
+                                        <ComboBoxItem Content="1/200 (Cỡ chữ 400mm)" Tag="400"/>
+                                    </ComboBox>
+                                    <Button Grid.Column="2" x:Name="btnApplyConduitTextScale" Content="🔄" Width="32"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyConduitTextScale_Click"
+                                            ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ Ống Điện vừa chọn"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- 2 Nút vẽ Live độc lập: Ống Cứng [OD] & Ống Ruột Gà [RG] -->
+                            <Grid Margin="0,0,0,6" HorizontalAlignment="Stretch">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" x:Name="btnDrawConduitRigid"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnDrawConduitRigid_Click" Padding="4,8"
+                                        ToolTip="Vẽ Ống Điện Cứng uPVC Live (Tự chèn Đầu nối ren E258 khi nối mép TMC, Enter chọn Polyline — Lệnh tắt: OD)">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="📏" FontSize="13" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Ống Cứng [OD]" FontWeight="Bold" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="2" x:Name="btnDrawConduitFlex"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnDrawConduitFlex_Click" Padding="4,8"
+                                        ToolTip="Vẽ Ống Ruột Gà Live (Tự chèn Đầu nối ruột gà khi nối mép TMC hoặc Khớp nối cứng-ruột gà — Lệnh tắt: RG)">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="〰️" FontSize="13" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Ruột Gà [RG]" FontWeight="Bold" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <!-- Hàng 4 nút chèn nhanh phụ kiện rời (2x2) -->
+                            <Grid Margin="0,0,0,6" HorizontalAlignment="Stretch">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="5"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="5"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Button Grid.Row="0" Grid.Column="0" x:Name="btnConduitConn"
+                                        Content="🔩 Đầu Răng [DNR]" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnConduitConn_Click" Padding="4,5" FontSize="10.5"
+                                        ToolTip="Chèn nhanh Đầu nối ren hộp/TMC E258 hoặc Đầu nối ruột gà (Lệnh tắt: DNR)"/>
+                                <Button Grid.Row="0" Grid.Column="2" x:Name="btnConduitBox"
+                                        Content="⭕ Box V240/Vuông [BV]" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnConduitBox_Click" Padding="4,5" FontSize="10"
+                                        ToolTip="Chèn nhanh Hộp chia ngả V240 (1/2/2L/3/4 ngả), Nắp V240LS hoặc 12 cỡ Box Vuông/Chữ nhật/Đế âm (Lệnh tắt: BV)"/>
+                                <Button Grid.Row="2" Grid.Column="0" x:Name="btnConduitFlexS"
+                                        Content="🌀 Ruột Gà S [RGS]" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnConduitFlexS_Click" Padding="4,5" FontSize="10.5"
+                                        ToolTip="Chèn nhanh đoạn Ống ruột gà cong S nối đèn/thiết bị (Lệnh tắt: RGS)"/>
+                                <Button Grid.Row="2" Grid.Column="2" x:Name="btnConduitJoin"
+                                        Content="🔗 Cứng↔RG [CRG]" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnConduitJoin_Click" Padding="4,5" FontSize="10.5"
+                                        ToolTip="Chèn nhanh Khớp nối Ống cứng ↔ Ống ruột gà (Lệnh tắt: CRG)"/>
+                            </Grid>
+
+                            <!-- Nút Xuất BOQ & Mở Thư Viện -->
+                            <Button x:Name="btnConduitBoq" Content="📋 Xuất Bảng BOQ Ống Điện Vào CAD [BQOD]"
+                                    Style="{StaticResource FluidConfigButtonStyle}"
+                                    Click="BtnConduitBoq_Click" Margin="0,0,0,6"
+                                    ToolTip="Thống kê tự động toàn bộ mét ống, cây ống và phụ kiện E242/E246/E258/V240/V280/LSB ra bảng CAD (Lệnh tắt: BQOD)"/>
+                            <Button x:Name="btnOpenConduitLib" Content="📂 Mở Thư Viện 95 Block Ống Điện"
+                                    Style="{StaticResource FluidConfigButtonStyle}"
+                                    Click="BtnOpenConduitLib_Click" Margin="0,0,0,2"/>
+                        </StackPanel>
                     </Expander>
 
                 </StackPanel>

@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using TaiAiAddin.Services;
 
 namespace TaiAiAddin.Views
 {
@@ -31,7 +32,7 @@ namespace TaiAiAddin.Views
         {
             InitializeComponent();
 
-            InitCategories();
+            InitCategories(defaultLayer);
             InitTargetLayers(defaultLayer);
 
             double w = initialWidth > 0 ? Math.Round(initialWidth) : 1000;
@@ -39,37 +40,56 @@ namespace TaiAiAddin.Views
 
             txtWidth.Text = w.ToString("0");
             txtDepth.Text = d.ToString("0");
-            txtHeight.Text = "2200";
+            if (string.Equals(defaultLayer, "AI_XD_DEN", StringComparison.OrdinalIgnoreCase))
+            {
+                txtHeight.Text = "2800";
+            }
+            else
+            {
+                txtHeight.Text = "2200";
+            }
 
             UpdateBlockNamePreview();
         }
 
-        private void InitCategories()
+        private void InitCategories(string defaultLayer)
         {
             var categories = new List<ComboItem>
             {
-                new ComboItem { Display = "🚪 Cửa (CUA)", Code = "CUA", DefaultLayer = "AI_XD_CUA" },
-                new ComboItem { Display = "🛋️ Nội Thất (NOITHAT)", Code = "NOITHAT", DefaultLayer = "AI_XD_NOI_THAT" },
-                new ComboItem { Display = "🚽 Thiết Bị Vệ Sinh (THIETBI_VS)", Code = "THIETBI_VS", DefaultLayer = "AI_XD_NOI_THAT" },
-                new ComboItem { Display = "🏛️ Kết Cấu / Cột (KETCAU)", Code = "KETCAU", DefaultLayer = "AI_XD_COT" },
+                new ComboItem { Display = "🚪 Cửa (CUA)", Code = "CUA", DefaultLayer = CadLayoutProcessorService.LayerCua },
+                new ComboItem { Display = "💡 Đèn Chiếu Sáng (DEN)", Code = "DEN", DefaultLayer = CadLayoutProcessorService.LayerElDen },
+                new ComboItem { Display = "⚡ Thiết Bị Điện (DIEN)", Code = "DIEN", DefaultLayer = CadLayoutProcessorService.LayerElOcam },
+                new ComboItem { Display = "❄️ Điều Hòa Không Khí (DHKK)", Code = "DHKK", DefaultLayer = CadLayoutProcessorService.LayerDhkkThietBi },
+                new ComboItem { Display = "💧 Cấp Thoát Nước (CTN)", Code = "CTN", DefaultLayer = CadLayoutProcessorService.LayerCtnThietBiVs },
+                new ComboItem { Display = "🔥 Phòng Cháy Chữa Cháy (PCCC)", Code = "PCCC", DefaultLayer = CadLayoutProcessorService.LayerPcccDauPhun },
+                new ComboItem { Display = "🛋️ Nội Thất (NOITHAT)", Code = "NOITHAT", DefaultLayer = CadLayoutProcessorService.LayerNoiThat },
+                new ComboItem { Display = "🚽 Thiết Bị Vệ Sinh (THIETBI_VS)", Code = "THIETBI_VS", DefaultLayer = CadLayoutProcessorService.LayerNoiThat },
+                new ComboItem { Display = "🏛️ Kết Cấu / Cột (KETCAU)", Code = "KETCAU", DefaultLayer = CadLayoutProcessorService.LayerCot },
                 new ComboItem { Display = "📦 Tùy Chọn Khác (KHAC)", Code = "KHAC", DefaultLayer = "0" }
             };
 
             cboCategory.ItemsSource = categories;
-            cboCategory.SelectedIndex = 0;
+            int selIdx = 0;
+            string up = (defaultLayer ?? "").Trim().ToUpperInvariant();
+            if (up == CadLayoutProcessorService.LayerDen || up == CadLayoutProcessorService.LayerElDen) selIdx = 1;
+            else if (up.StartsWith("AI_EL_")) selIdx = 2;
+            else if (up.StartsWith("AI_DHKK_")) selIdx = 3;
+            else if (up.StartsWith("AI_CTN_")) selIdx = 4;
+            else if (up.StartsWith("AI_PCCC_")) selIdx = 5;
+            else if (up == CadLayoutProcessorService.LayerNoiThat) selIdx = 6;
+            else if (up == CadLayoutProcessorService.LayerCot) selIdx = 8;
+            cboCategory.SelectedIndex = selIdx;
         }
 
         private void InitTargetLayers(string defaultLayer)
         {
-            var layers = new List<string>
+            var layers = CadLayoutProcessorService.GetTargetLayersByDiscipline(
+                CadLayoutProcessorService.DisciplineAll, false, false);
+            if (!layers.Contains("0")) layers.Add("0");
+            if (!string.IsNullOrEmpty(defaultLayer) && !layers.Contains(defaultLayer))
             {
-                "AI_XD_CUA",
-                "AI_XD_NOI_THAT",
-                "AI_XD_COT",
-                "AI_XD_VACH_KINH",
-                "AI_XD_TUONG",
-                "0"
-            };
+                layers.Insert(0, defaultLayer);
+            }
 
             cboTargetLayer.ItemsSource = layers;
             int idx = layers.IndexOf(defaultLayer);
@@ -95,6 +115,33 @@ namespace TaiAiAddin.Views
                 case "CUA":
                     subcats.Add(new ComboItem { Display = "🚪 Cửa đi (CUADI)", Code = "CUADI", DefaultHeight = 2200 });
                     subcats.Add(new ComboItem { Display = "🪟 Cửa sổ (CUASO)", Code = "CUASO", DefaultHeight = 1400 });
+                    break;
+                case "DEN":
+                    subcats.Add(new ComboItem { Display = "💡 Đèn Tuýp Đôi (TUYP_DOI)", Code = "TUYP_DOI", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "💡 Đèn Tuýp Đơn (TUYP_DON)", Code = "TUYP_DON", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "🔆 Đèn Downlight (DOWNLIGHT)", Code = "DOWNLIGHT", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "💡 Đèn Ốp Trần (OPTRAN)", Code = "OPTRAN", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "⬜ Đèn Panel (PANEL)", Code = "PANEL", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "🚨 Đèn Sự Cố / Exit (SUCO)", Code = "SUCO", DefaultHeight = 2600 });
+                    break;
+                case "DIEN":
+                    subcats.Add(new ComboItem { Display = "🔌 Ổ Cắm Điện (OCAM)", Code = "OCAM", DefaultHeight = 300 });
+                    subcats.Add(new ComboItem { Display = "🎚️ Công Tắc / Cảm Biến (CONGTAC)", Code = "CONGTAC", DefaultHeight = 1200 });
+                    subcats.Add(new ComboItem { Display = "⚡ Tủ Điện / DB (TUDIEN)", Code = "TUDIEN", DefaultHeight = 1600 });
+                    break;
+                case "DHKK":
+                    subcats.Add(new ComboItem { Display = "💨 Miệng Gió (MIENGGIO)", Code = "MIENGGIO", DefaultHeight = 2800 });
+                    subcats.Add(new ComboItem { Display = "❄️ Dàn Lạnh FCU/VRV (DANLANH)", Code = "DANLANH", DefaultHeight = 2900 });
+                    subcats.Add(new ComboItem { Display = "🌀 Quạt Thông Gió (QUAT)", Code = "QUAT", DefaultHeight = 2800 });
+                    break;
+                case "CTN":
+                    subcats.Add(new ComboItem { Display = "🚰 Thiết Bị Vệ Sinh (TBVS)", Code = "TBVS", DefaultHeight = 800 });
+                    subcats.Add(new ComboItem { Display = "🔧 Van / Đồng Hồ Nước (VAN_NUOC)", Code = "VAN_NUOC", DefaultHeight = 1200 });
+                    break;
+                case "PCCC":
+                    subcats.Add(new ComboItem { Display = "💦 Đầu Phun Sprinkler (SPRINKLER)", Code = "SPRINKLER", DefaultHeight = 2900 });
+                    subcats.Add(new ComboItem { Display = "🧯 Hộp / Trụ Chữa Cháy (HOP_CC)", Code = "HOP_CC", DefaultHeight = 1200 });
+                    subcats.Add(new ComboItem { Display = "🔔 Đầu Báo Cháy / Nút Nhấn (BAO_CHAY)", Code = "BAO_CHAY", DefaultHeight = 2900 });
                     break;
                 case "NOITHAT":
                     subcats.Add(new ComboItem { Display = "🛏️ Giường (GIUONG)", Code = "GIUONG", DefaultHeight = 900 });
@@ -162,6 +209,13 @@ namespace TaiAiAddin.Views
                 details.Add(new ComboItem { Display = "Treo tường (TREOTUONG)", Code = "TREOTUONG" });
                 details.Add(new ComboItem { Display = "Âm bàn (AMBAN)", Code = "AMBAN" });
             }
+            else if (catCode == "DEN")
+            {
+                details.Add(new ComboItem { Display = "Gắn trần / Lắp nổi (NOI)", Code = "NOI" });
+                details.Add(new ComboItem { Display = "Âm trần (AMTRAN)", Code = "AMTRAN" });
+                details.Add(new ComboItem { Display = "Gắn tường (TUONG)", Code = "TUONG" });
+                details.Add(new ComboItem { Display = "Sự cố / Lưu điện (EM)", Code = "EM" });
+            }
             else if (catCode == "KETCAU")
             {
                 details.Add(new ComboItem { Display = "Tiêu chuẩn (STANDARD)", Code = "STANDARD" });
@@ -213,8 +267,11 @@ namespace TaiAiAddin.Views
 
         private void BtnConfirm_Click(object sender, RoutedEventArgs e)
         {
-            UpdateBlockNamePreview();
-            FinalBlockName = txtPreviewBlockName.Text;
+            if (string.IsNullOrWhiteSpace(txtPreviewBlockName.Text))
+            {
+                UpdateBlockNamePreview();
+            }
+            FinalBlockName = txtPreviewBlockName.Text.Trim();
             FinalTargetLayer = cboTargetLayer.SelectedItem as string ?? "AI_XD_CUA";
 
             double w = 1000, h = 2200, d = 100;

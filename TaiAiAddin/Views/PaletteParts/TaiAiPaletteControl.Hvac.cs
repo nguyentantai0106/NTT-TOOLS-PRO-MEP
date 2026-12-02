@@ -23,7 +23,8 @@ namespace TaiAiAddin.Views
 
         #region Nghiệp Vụ Phân Hệ Điều Hòa Không Khí (ĐHKK & Thông Gió)
 
-
+        private List<HvacBlockItem> _allHvacCatalog = new List<HvacBlockItem>();
+        private bool _isUpdatingHvacFilter = false;
 
         private void BtnOpenHvacFolder_Click(object sender, RoutedEventArgs e)
         {
@@ -37,38 +38,137 @@ namespace TaiAiAddin.Views
                 string libPath = HvacService.GetPrimaryLibraryPath();
                 if (txtHvacLibPath != null) txtHvacLibPath.Text = libPath;
 
-                List<HvacBlockItem> catalog = HvacService.GetCatalog();
+                _allHvacCatalog = HvacService.GetCatalog() ?? new List<HvacBlockItem>();
 
-                if (cbHvacCatalog != null)
+                _isUpdatingHvacFilter = true;
+                try
                 {
-                    cbHvacCatalog.Items.Clear();
-                    foreach (var item in catalog)
+                    if (cbHvacCategory != null)
                     {
-                        ComboBoxItem cbi = new ComboBoxItem();
-                        cbi.Content = string.Format("[{0}] {1}", item.Category, item.FileName);
-                        cbi.Tag = item;
-                        cbHvacCatalog.Items.Add(cbi);
+                        string prevCat = "";
+                        ComboBoxItem prevCbi = cbHvacCategory.SelectedItem as ComboBoxItem;
+                        if (prevCbi != null && prevCbi.Tag != null) prevCat = prevCbi.Tag.ToString();
+
+                        cbHvacCategory.Items.Clear();
+
+                        ComboBoxItem allItem = new ComboBoxItem();
+                        allItem.Content = string.Format("Tất cả ({0})", _allHvacCatalog.Count);
+                        allItem.Tag = "";
+                        cbHvacCategory.Items.Add(allItem);
+
+                        Dictionary<string, int> catCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        foreach (HvacBlockItem item in _allHvacCatalog)
+                        {
+                            string cat = string.IsNullOrEmpty(item.Category) ? "ĐHKK" : item.Category;
+                            if (!catCounts.ContainsKey(cat)) catCounts[cat] = 0;
+                            catCounts[cat]++;
+                        }
+
+                        List<string> sortedCats = catCounts.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+                        int selCatIdx = 0;
+                        for (int i = 0; i < sortedCats.Count; i++)
+                        {
+                            string cat = sortedCats[i];
+                            ComboBoxItem cbi = new ComboBoxItem();
+                            cbi.Content = string.Format("{0} ({1})", cat, catCounts[cat]);
+                            cbi.Tag = cat;
+                            cbHvacCategory.Items.Add(cbi);
+                            if (!string.IsNullOrEmpty(prevCat) && cat.Equals(prevCat, StringComparison.OrdinalIgnoreCase))
+                            {
+                                selCatIdx = i + 1;
+                            }
+                        }
+
+                        cbHvacCategory.SelectedIndex = selCatIdx;
                     }
-                    if (cbHvacCatalog.Items.Count > 0)
-                    {
-                        cbHvacCatalog.SelectedIndex = 0;
-                    }
+                }
+                finally
+                {
+                    _isUpdatingHvacFilter = false;
                 }
 
-                if (badgeHvacBlockCount != null)
-                {
-                    badgeHvacBlockCount.Text = string.Format("{0} BLOCKS", catalog.Count);
-                }
-
-                if (txtStatus != null)
-                {
-                    txtStatus.Text = string.Format("✓ Đã nạp thành công {0} Block ĐHKK từ thư viện!", catalog.Count);
-                }
+                ApplyHvacCatalogFilter(true);
             }
             catch (Exception ex)
             {
                 if (txtStatus != null) txtStatus.Text = string.Format("Lỗi nạp thư viện ĐHKK: {0}", ex.Message);
             }
+        }
+
+        private void ApplyHvacCatalogFilter(bool announceStatus)
+        {
+            if (_allHvacCatalog == null) _allHvacCatalog = new List<HvacBlockItem>();
+
+            string selectedCat = "";
+            if (cbHvacCategory != null)
+            {
+                ComboBoxItem catCbi = cbHvacCategory.SelectedItem as ComboBoxItem;
+                if (catCbi != null && catCbi.Tag != null) selectedCat = catCbi.Tag.ToString();
+            }
+
+            string keyword = txtHvacSearch != null && txtHvacSearch.Text != null
+                ? txtHvacSearch.Text.Trim()
+                : "";
+
+            List<HvacBlockItem> filtered = new List<HvacBlockItem>();
+            foreach (HvacBlockItem item in _allHvacCatalog)
+            {
+                if (!string.IsNullOrEmpty(selectedCat) &&
+                    !string.Equals(item.Category, selectedCat, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(keyword))
+                {
+                    bool match = (!string.IsNullOrEmpty(item.FileName) && item.FileName.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                              || (!string.IsNullOrEmpty(item.Name) && item.Name.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                              || (!string.IsNullOrEmpty(item.Category) && item.Category.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!match) continue;
+                }
+
+                filtered.Add(item);
+            }
+
+            if (cbHvacCatalog != null)
+            {
+                cbHvacCatalog.Items.Clear();
+                foreach (HvacBlockItem item in filtered)
+                {
+                    ComboBoxItem cbi = new ComboBoxItem();
+                    cbi.Content = string.Format("[{0}] {1}", item.Category, item.FileName);
+                    cbi.Tag = item;
+                    cbHvacCatalog.Items.Add(cbi);
+                }
+                if (cbHvacCatalog.Items.Count > 0)
+                {
+                    cbHvacCatalog.SelectedIndex = 0;
+                }
+            }
+
+            if (badgeHvacBlockCount != null)
+            {
+                badgeHvacBlockCount.Text = filtered.Count == _allHvacCatalog.Count
+                    ? string.Format("{0} BLOCKS", _allHvacCatalog.Count)
+                    : string.Format("{0}/{1} BLOCKS", filtered.Count, _allHvacCatalog.Count);
+            }
+
+            if (announceStatus && txtStatus != null)
+            {
+                txtStatus.Text = string.Format("✓ Đã nạp thành công {0} Block ĐHKK từ thư viện!", _allHvacCatalog.Count);
+            }
+        }
+
+        private void CbHvacCategory_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isUpdatingHvacFilter || !IsLoaded) return;
+            ApplyHvacCatalogFilter(false);
+        }
+
+        private void TxtHvacSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_isUpdatingHvacFilter || !IsLoaded) return;
+            ApplyHvacCatalogFilter(false);
         }
 
         private void BtnReloadHvacCatalog_Click(object sender, RoutedEventArgs e)
@@ -272,7 +372,7 @@ namespace TaiAiAddin.Views
             return h;
         }
 
-        private RefrigerantRoutingParams GetRefParamsFromUi()
+        public RefrigerantRoutingParams GetRefParamsFromUi()
         {
             double kw = 28.0, spacing = 60.0;
             double.TryParse(txtRefCoolingKw != null ? txtRefCoolingKw.Text : "28.0", NumberStyles.Any, CultureInfo.InvariantCulture, out kw);
@@ -353,7 +453,42 @@ namespace TaiAiAddin.Views
                 }
 
                 RefrigerantRoutingParams p = GetRefParamsFromUi();
+                List<KeyValuePair<string, int>> existingClusters = HvacService.GetExistingGuideClusters(doc.Database);
+                string suggestedCluster = string.Format("CUM{0}", existingClusters.Count + 1);
+
+                GasGuideClusterDialog dlg = new GasGuideClusterDialog(suggestedCluster, existingClusters, false);
+                bool? dlgRes = Application.ShowModalWindow(dlg);
+                if (dlgRes != true || dlg.SelectedAction == GasGuideDialogAction.Cancel) return;
+
                 Application.MainWindow.Focus();
+
+                if (dlg.SelectedAction == GasGuideDialogAction.DrawGuide)
+                {
+                    string activeCluster = HvacService.StartNativeGuidePlineForCluster(doc, dlg.ClusterName);
+                    if (txtStatus != null)
+                    {
+                        txtStatus.Text = string.Format(
+                            "✓ Đang vẽ PLINE gốc trên layer MEP_HVAC_PL_MOI_{0}. Vẽ xong gõ [VG] + Enter để tự nối ống gas!",
+                            activeCluster);
+                    }
+                    return;
+                }
+
+                if (dlg.SelectedAction == GasGuideDialogAction.RouteAll)
+                {
+                    int routedClusters, routedSegments;
+                    bool ok = HvacService.RouteAllClusterGuidePolylines(doc, p, out routedClusters, out routedSegments);
+                    if (txtStatus != null)
+                    {
+                        txtStatus.Text = ok
+                            ? string.Format(
+                                CultureInfo.InvariantCulture,
+                                "✓ Đã chuyển đổi {0} cụm ({1} tuyến PL mồi) sang Ống Gas LWPOLYLINE & xóa sạch PL mồi!",
+                                routedClusters, routedSegments)
+                            : "Không tìm thấy đường PL mồi (MEP_HVAC_PL_MOI_*) nào trên bản vẽ!";
+                    }
+                    return;
+                }
 
                 using (DocumentLock docLock = doc.LockDocument())
                 {
@@ -379,7 +514,7 @@ namespace TaiAiAddin.Views
                         DaikinRefnetSpec spec = HvacService.GetDaikinRefnetByCapacity(p.TotalCoolingKw);
                         txtStatus.Text = string.Format(
                             CultureInfo.InvariantCulture,
-                            "✓ Đã vẽ Ống Gas (Ø{0:0.##}/Ø{1:0.##}, Cỡ chữ {2:F0}mm), NTT-BOCHIAGA (R=50) & Bo cua R=100!",
+                            "✓ Đã vẽ Ống Gas (Ø{0:0.##}/Ø{1:0.##}, Cỡ chữ {2:F0}mm), NTT-BOCHIAGA (R=100) & 1 Text/nhánh!",
                             spec.GasDiaMm, spec.LiqDiaMm, p.TextHeight);
                     }
                 }
@@ -387,6 +522,126 @@ namespace TaiAiAddin.Views
             catch (Exception ex)
             {
                 if (txtStatus != null) txtStatus.Text = string.Format("Lỗi vẽ ống đồng: {0}", ex.Message);
+            }
+        }
+
+        public double GetCurrentRefTextHeight()
+        {
+            return GetSelectedRefTextHeight();
+        }
+
+        private void ChkRefAutoFollowMove_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isSettingsLoaded) return;
+            try
+            {
+                bool enabled = chkRefAutoFollowMove != null && chkRefAutoFollowMove.IsChecked == true;
+                GasTrunkDragService.SetAutoFollowEnabled(enabled);
+                SavePaletteSettings();
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = enabled
+                        ? "✓ Đã BẬT tự động co dãn nhánh ống gas khi dùng lệnh MOVE / STRETCH gốc!"
+                        : "Đã TẮT chế độ tự động theo lệnh MOVE / STRETCH gốc (vẫn dùng lệnh DTG bình thường).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi bật AutoFollow: {0}", ex.Message);
+            }
+        }
+
+        private void BtnDragGasTrunk_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có bản vẽ nào đang mở!";
+                    return;
+                }
+
+                Application.MainWindow.Focus();
+                doc.SendStringToExecute("DTG ", true, false, true);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = "▶ Đã kích hoạt lệnh DTG (nhấn Enter/Space để lặp lại sau khi xong).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi dời tuyến chính ống gas: {0}", ex.Message);
+            }
+        }
+
+        private void BtnCondensateIsoFromPlan_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có bản vẽ nào đang mở!";
+                    return;
+                }
+                Application.MainWindow.Focus();
+                doc.SendStringToExecute("ISONN ", true, false, true);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = "▶ Đã kích hoạt lệnh ISONN (dựng Isometric 30° nước ngưng từ mặt bằng).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi dựng Isometric nước ngưng: {0}", ex.Message);
+            }
+        }
+
+        private void BtnCondensateIsoTypical_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có bản vẽ nào đang mở!";
+                    return;
+                }
+                Application.MainWindow.Focus();
+                doc.SendStringToExecute("ISONNMAU ", true, false, true);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = "▶ Đã kích hoạt lệnh ISONNMAU (vẽ bộ Isometric nước ngưng điển hình).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi vẽ Isometric nước ngưng điển hình: {0}", ex.Message);
+            }
+        }
+
+        private void BtnAutoRouteRefrigerantClusters_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có bản vẽ nào đang mở!";
+                    return;
+                }
+
+                Application.MainWindow.Focus();
+                doc.SendStringToExecute("NTTAUTOGAS ", true, false, true);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = "▶ Đã kích hoạt lệnh NTTAUTOGAS (nhấn Enter/Space để lặp lại sau khi xong).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi tự động nối ống gas: {0}", ex.Message);
             }
         }
 
@@ -570,6 +825,12 @@ namespace TaiAiAddin.Views
                 string blkName = "Mieng_Gio_Khuech_Tan_Vuong";
                 string dwgFile = "Mieng_Gio_Khuech_Tan_Vuong.dwg";
 
+                if (cbHvacCatalog != null && cbHvacCatalog.Items.Count == 0)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có Block nào phù hợp với từ khóa / nhóm đang lọc!";
+                    return;
+                }
+
                 ComboBoxItem selCbi = cbHvacCatalog != null ? cbHvacCatalog.SelectedItem as ComboBoxItem : null;
                 HvacBlockItem tagItem = selCbi != null ? selCbi.Tag as HvacBlockItem : null;
                 if (tagItem != null)
@@ -580,11 +841,10 @@ namespace TaiAiAddin.Views
                 else
                 {
                     int selIndex = cbHvacCatalog != null ? cbHvacCatalog.SelectedIndex : 0;
-                    List<HvacBlockItem> catalog = HvacService.GetCatalog();
-                    if (selIndex >= 0 && selIndex < catalog.Count)
+                    if (selIndex >= 0 && selIndex < _allHvacCatalog.Count)
                     {
-                        blkName = catalog[selIndex].Name;
-                        dwgFile = !string.IsNullOrEmpty(catalog[selIndex].FullPath) ? catalog[selIndex].FullPath : catalog[selIndex].FileName;
+                        blkName = _allHvacCatalog[selIndex].Name;
+                        dwgFile = !string.IsNullOrEmpty(_allHvacCatalog[selIndex].FullPath) ? _allHvacCatalog[selIndex].FullPath : _allHvacCatalog[selIndex].FileName;
                     }
                 }
 
@@ -958,6 +1218,261 @@ namespace TaiAiAddin.Views
 
             }
 
+        }
+
+
+
+        private const string AeroJaxDir = @"D:\01. NGUYEN TAN TAI\CODING AI\15. air flow\AeroJAX";
+        private const string AeroJaxExportJson = @"D:\01. NGUYEN TAN TAI\CODING AI\15. air flow\AeroJAX\hvac_demo\autocad_addin_export.json";
+
+        private static string EscapeJsonStr(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ");
+        }
+
+        private static bool IsStudioServerRunning()
+        {
+            try
+            {
+                using (System.Net.Sockets.TcpClient tc = new System.Net.Sockets.TcpClient())
+                {
+                    IAsyncResult ar = tc.BeginConnect("127.0.0.1", 8050, null, null);
+                    bool ok = ar.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(350));
+                    if (ok && tc.Connected)
+                    {
+                        tc.EndConnect(ar);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private void LaunchAeroJaxHvac3dIfNeeded()
+        {
+            try
+            {
+                bool alreadyRunning = IsStudioServerRunning();
+                if (!alreadyRunning)
+                {
+                    string pyExe = Path.Combine(AeroJaxDir, @".venv\Scripts\pythonw.exe");
+                    if (!File.Exists(pyExe)) pyExe = Path.Combine(AeroJaxDir, @".venv\Scripts\python.exe");
+                    string srvPy = Path.Combine(AeroJaxDir, @"hvac_demo\web_server.py");
+                    if (File.Exists(pyExe) && File.Exists(srvPy))
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo
+                        {
+                            FileName = pyExe,
+                            Arguments = string.Format("\"{0}\"", srvPy),
+                            WorkingDirectory = AeroJaxDir,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        Process.Start(psi);
+                        for (int i = 0; i < 20; i++)
+                        {
+                            System.Threading.Thread.Sleep(200);
+                            if (IsStudioServerRunning()) break;
+                        }
+                    }
+                }
+
+                // Open Studio directly in browser (if already open, WebSocket auto-updates live!)
+                if (!alreadyRunning)
+                {
+                    Process.Start(new ProcessStartInfo("http://localhost:8050") { UseShellExecute = true });
+                }
+            }
+            catch { }
+        }
+
+        private void BtnOpenAeroJaxHvac3d_Click(object sender, RoutedEventArgs e)
+        {
+            LaunchAeroJaxHvac3dIfNeeded();
+            try { Process.Start(new ProcessStartInfo("http://localhost:8050") { UseShellExecute = true }); } catch { }
+            if (txtStatus != null) txtStatus.Text = "✓ Đã mở AeroJAX HVAC 3D Web Studio (http://localhost:8050)!";
+        }
+
+        private void BtnScanAndSimulateHvac3d_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    if (txtStatus != null) txtStatus.Text = "Không có bản vẽ AutoCAD nào đang mở!";
+                    return;
+                }
+
+                Application.MainWindow.Focus();
+                using (DocumentLock docLock = doc.LockDocument())
+                {
+                    Editor ed = doc.Editor;
+                    PromptSelectionOptions pso = new PromptSelectionOptions();
+                    pso.MessageForAdding = "\n[NTT HVAC 3D] Quét chọn vùng phòng ĐHKK (FCU, Ống gió, Miệng cấp/hồi, Text kích thước): ";
+                    PromptSelectionResult psr = ed.GetSelection(pso);
+                    if (psr.Status != PromptStatus.OK || psr.Value == null || psr.Value.Count == 0)
+                    {
+                        if (txtStatus != null) txtStatus.Text = "Đã hủy quét mô phỏng HVAC 3D.";
+                        return;
+                    }
+
+                    Database db = doc.Database;
+                    StringBuilder sb = new StringBuilder();
+                    sb.Append("{\n");
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "  \"doc_name\": \"{0}\",\n", EscapeJsonStr(Path.GetFileName(doc.Name)));
+                    sb.Append("  \"entities\": [\n");
+
+                    int exported = 0;
+                    using (Transaction tr = db.TransactionManager.StartTransaction())
+                    {
+                        LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                        foreach (SelectedObject so in psr.Value)
+                        {
+                            if (so == null || so.ObjectId.IsNull) continue;
+                            Entity ent = tr.GetObject(so.ObjectId, OpenMode.ForRead) as Entity;
+                            if (ent == null) continue;
+
+                            string etype = ent.GetType().Name;
+                            string layer = ent.Layer ?? "0";
+                            int aci = ent.ColorIndex;
+                            if (aci == 256 && lt.Has(layer))
+                            {
+                                LayerTableRecord ltr = tr.GetObject(lt[layer], OpenMode.ForRead) as LayerTableRecord;
+                                if (ltr != null) aci = ltr.Color.ColorIndex;
+                            }
+
+                            string bname = "";
+                            string textVal = "";
+                            BlockReference br = ent as BlockReference;
+                            DBText dbt = ent as DBText;
+                            MText mt = ent as MText;
+                            if (br != null)
+                            {
+                                BlockTableRecord btr = tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                                bname = btr != null ? btr.Name : br.Name;
+                            }
+                            else if (dbt != null)
+                            {
+                                textVal = dbt.TextString ?? "";
+                            }
+                            else if (mt != null)
+                            {
+                                textVal = mt.Text ?? "";
+                            }
+
+                            double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                            bool hasBox = false;
+                            try
+                            {
+                                Extents3d ext = ent.GeometricExtents;
+                                x0 = ext.MinPoint.X; y0 = ext.MinPoint.Y;
+                                x1 = ext.MaxPoint.X; y1 = ext.MaxPoint.Y;
+                                hasBox = true;
+                            }
+                            catch { }
+
+                            if (!hasBox && string.IsNullOrEmpty(textVal)) continue;
+
+                            // Export exact 2D vertices for Polyline boxes/reducers (3..16 vertices)
+                            // OR smoothed 10-point centerline ("flex_pts") for corrugated flex duct Polylines (>16 vertices) & Splines!
+                            string ptsJson = "";
+                            Polyline plEnt = ent as Polyline;
+                            Spline spEnt = ent as Spline;
+                            if (plEnt != null && plEnt.NumberOfVertices >= 3 && plEnt.NumberOfVertices <= 16)
+                            {
+                                StringBuilder psb = new StringBuilder();
+                                psb.Append(",\"pts\":[");
+                                for (int vi = 0; vi < plEnt.NumberOfVertices; vi++)
+                                {
+                                    Point2d pv = plEnt.GetPoint2dAt(vi);
+                                    if (vi > 0) psb.Append(",");
+                                    psb.AppendFormat(CultureInfo.InvariantCulture, "[{0:F3},{1:F3}]", pv.X, pv.Y);
+                                }
+                                psb.Append("]");
+                                ptsJson = psb.ToString();
+                            }
+                            else if (plEnt != null && plEnt.NumberOfVertices > 16)
+                            {
+                                // Moving-average bin centerline cancels corrugated rib zig-zags and extracts exact L/U/S flex curve!
+                                int nVerts = plEnt.NumberOfVertices;
+                                int bins = 10;
+                                StringBuilder psb = new StringBuilder();
+                                psb.Append(",\"flex_pts\":[");
+                                for (int bi = 0; bi < bins; bi++)
+                                {
+                                    int i0 = (bi * nVerts) / bins;
+                                    int i1 = ((bi + 1) * nVerts) / bins;
+                                    if (i1 <= i0) i1 = Math.Min(nVerts, i0 + 1);
+                                    double sx = 0, sy = 0;
+                                    int cnt = 0;
+                                    for (int vi = i0; vi < i1; vi++)
+                                    {
+                                        Point2d pv = plEnt.GetPoint2dAt(vi);
+                                        sx += pv.X; sy += pv.Y; cnt++;
+                                    }
+                                    if (cnt > 0)
+                                    {
+                                        if (bi > 0) psb.Append(",");
+                                        psb.AppendFormat(CultureInfo.InvariantCulture, "[{0:F3},{1:F3}]", sx / cnt, sy / cnt);
+                                    }
+                                }
+                                psb.Append("]");
+                                ptsJson = psb.ToString();
+                            }
+                            else if (spEnt != null)
+                            {
+                                try
+                                {
+                                    double p0 = spEnt.StartParam;
+                                    double p1 = spEnt.EndParam;
+                                    int samples = 10;
+                                    StringBuilder psb = new StringBuilder();
+                                    psb.Append(",\"flex_pts\":[");
+                                    for (int si = 0; si < samples; si++)
+                                    {
+                                        double prm = p0 + (p1 - p0) * si / (samples - 1);
+                                        Point3d pt = spEnt.GetPointAtParameter(prm);
+                                        if (si > 0) psb.Append(",");
+                                        psb.AppendFormat(CultureInfo.InvariantCulture, "[{0:F3},{1:F3}]", pt.X, pt.Y);
+                                    }
+                                    psb.Append("]");
+                                    ptsJson = psb.ToString();
+                                }
+                                catch { }
+                            }
+
+                            if (exported > 0) sb.Append(",\n");
+                            sb.AppendFormat(
+                                CultureInfo.InvariantCulture,
+                                "    {{\"type\":\"{0}\",\"layer\":\"{1}\",\"color\":{2},\"block\":\"{3}\",\"text\":\"{4}\",\"bbox\":[{5:F3},{6:F3},{7:F3},{8:F3}]{9}}}",
+                                EscapeJsonStr(etype), EscapeJsonStr(layer), aci, EscapeJsonStr(bname), EscapeJsonStr(textVal),
+                                x0, y0, x1, y1, ptsJson
+                            );
+                            exported++;
+                        }
+                        tr.Commit();
+                    }
+
+                    sb.Append("\n  ]\n}\n");
+
+                    string outDir = Path.GetDirectoryName(AeroJaxExportJson);
+                    if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+                    File.WriteAllText(AeroJaxExportJson, sb.ToString(), new UTF8Encoding(false));
+
+                    ed.WriteMessage(string.Format("\n[NTT HVAC 3D] Đã xuất {0} đối tượng sang AeroJAX HVAC 3D!\n", exported));
+                    if (txtStatus != null)
+                        txtStatus.Text = string.Format("✓ Đã quét {0} đối tượng ĐHKK → Đang mô phỏng trên AeroJAX 3D!", exported);
+
+                    LaunchAeroJaxHvac3dIfNeeded();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi quét mô phỏng HVAC 3D: {0}", ex.Message);
+            }
         }
 
 

@@ -1535,7 +1535,10 @@ namespace TaiAiAddin.Models
             return !string.IsNullOrEmpty(PanelName) ? PanelName : "Tủ điện";
         }
 
-        public double VoltageV { get; set; } // 380V
+        public PhaseType PanelPhaseSystem { get; set; } // ThreePhase (380V) hoặc SinglePhase (220V)
+        public bool IsSinglePhasePanel { get { return PanelPhaseSystem == PhaseType.SinglePhase; } }
+
+        public double VoltageV { get; set; } // 380V hoặc 220V
 
         public double PowerFactor { get; set; } // cos(phi) = 0.85
 
@@ -1597,6 +1600,10 @@ namespace TaiAiAddin.Models
 
         public double EstimatedDepth { get; set; }
 
+        public double LastOriginX { get; set; }
+        public double LastOriginY { get; set; }
+        public bool HasLastOrigin { get; set; }
+
         public DrawingParameters DrawingParams { get; set; }
 
         public System.Collections.Generic.List<ElectricalLoad> Loads { get; set; }
@@ -1609,6 +1616,7 @@ namespace TaiAiAddin.Models
 
             DefaultCableType = "Cu/XLPE/PVC";
 
+            PanelPhaseSystem = PhaseType.ThreePhase;
             VoltageV = 380;
 
             PowerFactor = 0.85;

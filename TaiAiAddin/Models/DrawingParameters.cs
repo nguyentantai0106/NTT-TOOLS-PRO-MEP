@@ -100,11 +100,10 @@ public SldDiagramType DiagramType { get; set; }
 
 
 
-        public bool IncludeFuse { get; set; }          // Cầu chì bảo vệ đo lường (Mặc định: true)
-
-
-
-        public bool IncludeLamps { get; set; }         // Đèn báo pha R-Y-B (Mặc định: true)
+        public bool IncludeFuse { get; set; }          // Cầu chì 1 - Sau CB (Mặc định: true)
+        public bool IncludeLamps { get; set; }         // Đèn báo pha 1 - Sau CB (Mặc định: true)
+        public bool IncludeFuse2 { get; set; }         // Cầu chì 2 - Trước CB (Mặc định: true)
+        public bool IncludeLamps2 { get; set; }        // Đèn báo pha 2 - Trước CB (Mặc định: true)
 
 
 
@@ -213,6 +212,8 @@ public SldDiagramType DiagramType { get; set; }
 
 
         public string DrawingScale { get; set; }       // Tỷ lệ bản vẽ (vd: "1:25")
+
+        public double CadDrawScale { get; set; }       // Hệ số tỷ lệ phóng SLD khi vẽ vào AutoCAD (Mặc định: 55.0)
 
 
 
@@ -364,11 +365,10 @@ DiagramType = SldDiagramType.TreeSinglePanel;
 
 
 
-IncludeFuse = true;
-
-
-
+            IncludeFuse = true;
             IncludeLamps = true;
+            IncludeFuse2 = true;
+            IncludeLamps2 = true;
 
 
 
@@ -465,6 +465,8 @@ IncludeFuse = true;
 
 
             DrawingScale = "1:25";
+
+            CadDrawScale = 55.0;
 
 
 

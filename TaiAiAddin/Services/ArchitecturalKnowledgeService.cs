@@ -1530,7 +1530,7 @@ namespace TaiAiAddin.Services
 
                 return new LiveSelectionDiagnosis
                 {
-                    SuggestedLayer = curLayDisplay.StartsWith("AI_XD_") ? curLayDisplay : CadLayoutProcessorService.LayerNoiThat,
+                    SuggestedLayer = CadLayoutProcessorService.IsStandardAiLayer(curLayDisplay) ? curLayDisplay : CadLayoutProcessorService.LayerNoiThat,
                     EntityType = string.Format("Hỗn hợp ({0} đối tượng)", ents.Count),
                     Reason = "Nhóm đối tượng tổng hợp (Kiểm tra thuộc tính trên Live Preview)",
                     CurrentLayer = curLayDisplay,

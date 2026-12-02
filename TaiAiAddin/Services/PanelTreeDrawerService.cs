@@ -30,21 +30,43 @@ namespace TaiAiAddin.Services
 
         // Danh sách ID đối tượng vừa vẽ để phục vụ đóng gói Group và gắn XData cho Double-Click
         private static readonly List<ObjectId> _currentDrawnEntities = new List<ObjectId>();
+        private static readonly Dictionary<ObjectId, string> _currentRoleTags = new Dictionary<ObjectId, string>();
+
+        private static void TagEntityRole(Transaction tr, ObjectId id, string roleId)
+        {
+            if (tr == null || string.IsNullOrEmpty(roleId) || !id.IsValid || id.IsNull || id.IsErased) return;
+            try
+            {
+                Entity ent = tr.GetObject(id, OpenMode.ForRead, false, true) as Entity;
+                if (ent != null)
+                {
+                    Point3d pt = PanelStorageService.GetEntityAnchorPoint(ent);
+                    _currentRoleTags[id] = string.Format(System.Globalization.CultureInfo.InvariantCulture, "ROLE:{0}|{1:0.###}|{2:0.###}", roleId, pt.X, pt.Y);
+                }
+            }
+            catch { }
+        }
 
         public static bool DrawTreeDiagram(Document doc, ElectricalPanel panel, Point3d origin, DrawingParameters p)
         {
             if (doc == null || panel == null) return false;
             if (p == null) p = new DrawingParameters();
+            panel.LastOriginX = origin.X;
+            panel.LastOriginY = origin.Y;
+            panel.HasLastOrigin = true;
+            panel.DrawingParams = p.Clone();
 
             Database db = doc.Database;
             using (doc.LockDocument())
             {
                 _currentDrawnEntities.Clear();
+                _currentRoleTags.Clear();
 
                 // BƯỚC 1: Trích xuất Style 100% (Database phụ đọc ngầm bản vẽ mẫu)
                 // và nạp toàn bộ Block từ thư mục BLOCK SDNL MIEN NAM
                 ExtractAndSyncTemplate(db, p.ReferenceTemplateDwgPath);
                 PreloadSldV2Blocks(db);
+                GetOrLoadRcboBlock(db);
 
                 using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
@@ -85,45 +107,15 @@ namespace TaiAiAddin.Services
                             tr.AddNewlyCreatedDBObject(ratr, true);
                         }
 
-                        // Gắn dữ liệu cấu hình đầy đủ của tủ vào thực thể đầu tiên
+                        // Áp dụng tỷ lệ xuất CAD (mặc định 55x) quanh origin trước khi đóng dấu ANCHOR/XData và Group
+                        double cadScale = (p.CadDrawScale > 0.0) ? p.CadDrawScale : 55.0;
+                        PanelStorageService.ScaleEntitiesUniformly(tr, _currentDrawnEntities, origin, cadScale);
+
+                        // Gắn XData (ANCHOR + ROLE tags) cho toàn bộ thực thể của tủ
                         ResultBuffer fullRb = PanelStorageService.SerializePanelToXData(panel, origin, p);
-                        if (_currentDrawnEntities.Count > 0)
-                        {
-                            try
-                            {
-                                DBObject mainEnt = tr.GetObject(_currentDrawnEntities[0], OpenMode.ForWrite);
-                                if (mainEnt != null)
-                                {
-                                    mainEnt.XData = fullRb;
-                                }
-                            }
-                            catch { }
-                        }
+                        PanelStorageService.AttachAnchorAndRoleXData(tr, panel.PanelName, fullRb, _currentDrawnEntities, _currentRoleTags);
 
-                        // Gắn XData nhận diện panelName lên tất cả các đối tượng đã vẽ (bắt đầu từ index 1 để không đè index 0)
-                        ResultBuffer idRb = new ResultBuffer(
-                            new TypedValue((int)DxfCode.ExtendedDataRegAppName, PanelStorageService.RegAppName),
-                            new TypedValue((int)DxfCode.ExtendedDataAsciiString, panel.PanelName)
-                        );
-
-                        for (int i = 1; i < _currentDrawnEntities.Count; i++)
-                        {
-                            ObjectId id = _currentDrawnEntities[i];
-                            if (id.IsValid && !id.IsNull && !id.IsErased)
-                            {
-                                try
-                                {
-                                    DBObject obj = tr.GetObject(id, OpenMode.ForWrite);
-                                    if (obj != null && !(obj is AttributeReference))
-                                    {
-                                        obj.XData = idRb;
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-
-                        // Gom các đối tượng vào Group TAIAI_PANEL_<panelName>
+                        // Quản lý danh sách đối tượng trong Group với Selectable = false (để Kỹ sư tự do MOVE/ROTATE từng đối tượng rời trên CAD)
                         DBDictionary groupDict = (DBDictionary)tr.GetObject(db.GroupDictionaryId, OpenMode.ForWrite);
                         string cleanName = "TAIAI_PANEL_" + panel.PanelName.Replace("-", "_").Replace(" ", "_");
                         if (groupDict.Contains(cleanName))
@@ -131,7 +123,7 @@ namespace TaiAiAddin.Services
                             Group oldG = tr.GetObject(groupDict.GetAt(cleanName), OpenMode.ForWrite) as Group;
                             if (oldG != null) oldG.Erase();
                         }
-                        Group newG = new Group("Tủ điện " + panel.PanelName, true);
+                        Group newG = new Group("Tủ điện " + panel.PanelName, false);
                         foreach (ObjectId id in _currentDrawnEntities)
                         {
                             if (id.IsValid && !id.IsNull && !id.IsErased)
@@ -397,6 +389,75 @@ namespace TaiAiAddin.Services
             return ObjectId.Null;
         }
 
+        private static bool IsRcboLoad(ElectricalLoad load)
+        {
+            if (load == null) return false;
+            return (!string.IsNullOrEmpty(load.BreakerType) && (load.BreakerType.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerType.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0))
+                || (!string.IsNullOrEmpty(load.BreakerSpec) && (load.BreakerSpec.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerSpec.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        private static BlockReference InsertRcboBlock(BlockTableRecord btr, Transaction tr, Database db, Point3d insertPt, double targetLen, double userScale, double userRotRad, bool isHorizontal)
+        {
+            try
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                if (!bt.Has("RCBO")) return null;
+
+                ObjectId btrId = bt["RCBO"];
+                BlockTableRecord blockDef = (BlockTableRecord)tr.GetObject(btrId, OpenMode.ForRead);
+
+                double finalScale = (1.0 / 150.0) * userScale;
+                double finalRot = userRotRad;
+                Point3d finalPt = insertPt;
+
+                try
+                {
+                    Extents3d? ext = GetBlockRecordExtents(blockDef, tr);
+                    if (ext.HasValue)
+                    {
+                        double w = Math.Abs(ext.Value.MaxPoint.X - ext.Value.MinPoint.X);
+                        double h = Math.Abs(ext.Value.MaxPoint.Y - ext.Value.MinPoint.Y);
+                        double maxDim = Math.Max(w, h);
+                        if (maxDim > 0.01 && targetLen > 0.01)
+                        {
+                            finalScale = (targetLen / maxDim) * userScale;
+                        }
+
+                        double baseRot = 0.0;
+                        if (isHorizontal && h > w * 1.15) baseRot = Math.PI / 2.0;
+                        else if (!isHorizontal && w > h * 1.15) baseRot = -Math.PI / 2.0;
+                        finalRot = baseRot + userRotRad;
+
+                        double geomCenterX = (ext.Value.MinPoint.X + ext.Value.MaxPoint.X) / 2.0;
+                        double geomCenterY = (ext.Value.MinPoint.Y + ext.Value.MaxPoint.Y) / 2.0;
+                        double rotCos = Math.Cos(finalRot);
+                        double rotSin = Math.Sin(finalRot);
+                        double rotCenterX = geomCenterX * rotCos - geomCenterY * rotSin;
+                        double rotCenterY = geomCenterX * rotSin + geomCenterY * rotCos;
+                        finalPt = new Point3d(
+                            insertPt.X - rotCenterX * finalScale,
+                            insertPt.Y - rotCenterY * finalScale,
+                            insertPt.Z
+                        );
+                    }
+                }
+                catch { }
+
+                BlockReference br = new BlockReference(finalPt, btrId);
+                br.ScaleFactors = new Scale3d(finalScale, finalScale, finalScale);
+                br.Rotation = finalRot;
+                br.Layer = LayerDevice;
+                btr.AppendEntity(br);
+                tr.AddNewlyCreatedDBObject(br, true);
+                _currentDrawnEntities.Add(br.ObjectId);
+                return br;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static ObjectId ImportBlockFromDwg(Database targetDb, string blockName, string dwgPath)
         {
             if (targetDb == null || string.IsNullOrEmpty(dwgPath) || !File.Exists(dwgPath)) return ObjectId.Null;
@@ -416,6 +477,40 @@ namespace TaiAiAddin.Services
                 using (Database sourceDb = new Database(false, true))
                 {
                     sourceDb.ReadDwgFile(dwgPath, FileOpenMode.OpenForReadAndAllShare, true, "");
+
+                    // Kiểm tra nếu file DWG đã chứa sẵn Block trùng tên (VD: RCBO.dwg chứa sẵn BLK: RCBO trong ModelSpace)
+                    // -> Phải dùng WblockCloneObjects để tránh lỗi tự tham chiếu vòng eSelfReference khi gọi targetDb.Insert
+                    ObjectId existingSrcBlockId = ObjectId.Null;
+                    using (Transaction trSrc = sourceDb.TransactionManager.StartTransaction())
+                    {
+                        BlockTable btSrc = (BlockTable)trSrc.GetObject(sourceDb.BlockTableId, OpenMode.ForRead);
+                        if (btSrc.Has(blockName))
+                        {
+                            existingSrcBlockId = btSrc[blockName];
+                        }
+                        trSrc.Commit();
+                    }
+
+                    if (existingSrcBlockId != ObjectId.Null)
+                    {
+                        ObjectIdCollection ids = new ObjectIdCollection();
+                        ids.Add(existingSrcBlockId);
+                        IdMapping mapping = new IdMapping();
+                        sourceDb.WblockCloneObjects(ids, targetDb.BlockTableId, mapping, DuplicateRecordCloning.Ignore, false);
+
+                        using (Transaction trChk = targetDb.TransactionManager.StartTransaction())
+                        {
+                            BlockTable btTgt = (BlockTable)trChk.GetObject(targetDb.BlockTableId, OpenMode.ForRead);
+                            if (btTgt.Has(blockName))
+                            {
+                                ObjectId resId = btTgt[blockName];
+                                trChk.Commit();
+                                return resId;
+                            }
+                            trChk.Commit();
+                        }
+                    }
+
                     return targetDb.Insert(blockName, sourceDb, true);
                 }
             }
@@ -523,23 +618,24 @@ namespace TaiAiAddin.Services
                 }
             }
 
-            if (isSouth)
+            if (isSouth && (p.IncludeFuse || p.IncludeMct || p.IncludeLamps))
             {
-                // Cụm đo đếm & Đèn báo pha
+                // Cụm đo đếm & Đèn báo pha (bật/tắt theo Khối thiết bị)
                 double meterX = origin.X + 40.0;
-                DrawLine(btr, tr, new Point3d(meterX, busbarY, 0), new Point3d(meterX, busbarY + 65.0, 0), LayerWire, 4);
+                double maxMeterTopY = busbarY + (p.IncludeLamps ? 65.0 : (p.IncludeMct ? 45.0 : 25.0));
+                DrawLine(btr, tr, new Point3d(meterX, busbarY, 0), new Point3d(meterX, maxMeterTopY, 0), LayerWire, 4);
                 DrawLine(btr, tr, new Point3d(meterX, busbarY, 0), new Point3d(startX - 15.0, busbarY, 0), LayerWire, 4);
 
                 Point3d fusePt = new Point3d(meterX, busbarY + 20.0, 0);
-                InsertBlockReference(btr, tr, db, "fuse", fusePt, 1.0, 0.0);
+                if (p.IncludeFuse) InsertBlockReference(btr, tr, db, "fuse", fusePt, 1.0, 0.0);
 
                 Point3d pmPt = new Point3d(meterX, busbarY + 42.0, 0);
-                InsertBlockReference(btr, tr, db, "PM", pmPt, 1.0, 0.0);
+                if (p.IncludeMct) InsertBlockReference(btr, tr, db, "PM", pmPt, 1.0, 0.0);
 
                 Point3d lampPt = new Point3d(meterX, busbarY + 62.0, 0);
-                InsertBlockReference(btr, tr, db, "ĐÈN BÁO", lampPt, 1.0, 0.0);
+                if (p.IncludeLamps) InsertBlockReference(btr, tr, db, "ĐÈN BÁO", lampPt, 1.0, 0.0);
 
-                DrawMText(btr, tr, db, "ĐO LƯỜNG\n& BÁO PHA", new Point3d(meterX - 10.0, busbarY + 45.0, 0), 1.8, AttachmentPoint.MiddleRight, LayerText);
+                DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "ĐO LƯỜNG\n& BÁO NGUỒN" : "ĐO LƯỜNG\n& BÁO PHA", new Point3d(meterX - 10.0, busbarY + 45.0, 0), 1.8, AttachmentPoint.MiddleRight, LayerText);
             }
 
 
@@ -547,7 +643,7 @@ namespace TaiAiAddin.Services
             DrawBusbar(btr, tr, new Point3d(startX - 20.0, busbarY, 0), new Point3d(endX + 20.0, busbarY, 0), LayerBusbar);
             double busbarCurrent = Math.Ceiling(panel.TotalCurrentA * 1.25 / 10.0) * 10;
             if (busbarCurrent < 63) busbarCurrent = 63;
-            DrawMText(btr, tr, db, string.Format("THANH CÁI BUSBAR CHÍNH 3P+N: {0}A", busbarCurrent),
+            DrawMText(btr, tr, db, string.Format("THANH CÁI BUSBAR CHÍNH {0}: {1}A", panel.IsSinglePhasePanel ? "1P+N (220V)" : "3P+N", busbarCurrent),
                 new Point3d(startX - 20.0, busbarY + 5.0, 0), 2.2, AttachmentPoint.BottomLeft, LayerText);
 
             // Các nhánh rẽ xuống
@@ -577,17 +673,21 @@ namespace TaiAiAddin.Services
                     AddOrthogonalWire(btr, tr, new Point3d(branchX, busbarY, 0), new Point3d(actualCbPt.X, actualCbPt.Y + 12.0 * bScale, 0), LayerWire, 4);
                     AddOrthogonalWire(btr, tr, new Point3d(actualCbPt.X, actualCbPt.Y - 12.0 * bScale, 0), new Point3d(branchX, branchBottomY, 0), LayerWire, 4);
 
-                    if (isSouth)
+                    BlockReference brRcboV = IsRcboLoad(load) ? InsertRcboBlock(btr, tr, db, actualCbPt, 14.0, bScale, bRot, false) : null;
+                    if (brRcboV == null)
                     {
-                        BlockReference brBranch = InsertBlockReference(btr, tr, db, "MCB-MCCB-CB", actualCbPt, bScale, bRot);
-                        if (brBranch == null)
+                        if (isSouth)
                         {
-                            DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.South_Iec, false, bScale);
+                            BlockReference brBranch = InsertBlockReference(btr, tr, db, "MCB-MCCB-CB", actualCbPt, bScale, bRot);
+                            if (brBranch == null)
+                            {
+                                DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.South_Iec, false, bScale);
+                            }
                         }
-                    }
-                    else
-                    {
-                        DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.North_Tcvn, false, bScale);
+                        else
+                        {
+                            DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.North_Tcvn, false, bScale);
+                        }
                     }
                 }
 
@@ -750,7 +850,8 @@ namespace TaiAiAddin.Services
                 if (brkCustom == null || !brkCustom.IsDeleted)
                 {
                     AddOrthogonalWireH(btr, tr, new Point3d(busbarX, branchY, 0), new Point3d(actualCbPt.X - 12.0 * bScale, actualCbPt.Y, 0), LayerWire, 4);
-                    DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.North_Tcvn, true, bScale);
+                    BlockReference brRcboH = IsRcboLoad(load) ? InsertRcboBlock(btr, tr, db, actualCbPt, 15.0, bScale, bRot, true) : null;
+                    if (brRcboH == null) DrawBreakerSymbolVector(btr, tr, db, actualCbPt, false, phases, SymbolRegion.North_Tcvn, true, bScale);
                     AddOrthogonalWireH(btr, tr, new Point3d(actualCbPt.X + 12.0 * bScale, actualCbPt.Y, 0), new Point3d(branchRightX, branchY, 0), LayerWire, 4);
                 }
 
@@ -869,7 +970,7 @@ namespace TaiAiAddin.Services
 
             // 2. TEXT NỘI DUNG TIÊU ĐỀ (HEADER TEXTS)
             // Hàng 1: SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN (Căn trái chuẩn 100% bản vẽ mẫu)
-            DrawMText(btr, tr, db, "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN", new Point3d(tableStartX + 2.0, tableTopY - 4.0, 0), 2.3, AttachmentPoint.MiddleLeft, LayerText);
+            DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN 1 PHA (220V)" : "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN", new Point3d(tableStartX + 2.0, tableTopY - 4.0, 0), 2.3, AttachmentPoint.MiddleLeft, LayerText);
 
             // Hàng 2: TÊN TỦ ĐIỆN / VỊ TRÍ ĐẶT TỦ
             DrawMText(btr, tr, db, "TÊN TỦ ĐIỆN:", new Point3d(tableStartX + 2.0, tableTopY - 12.0, 0), 2.0, AttachmentPoint.MiddleLeft, LayerText);
@@ -928,27 +1029,19 @@ namespace TaiAiAddin.Services
 
                 if (brkCustom == null || !brkCustom.IsDeleted)
                 {
-                    bool isRcbo = (!string.IsNullOrEmpty(load.BreakerType) && (load.BreakerType.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerType.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0))
-                        || (!string.IsNullOrEmpty(load.BreakerSpec) && (load.BreakerSpec.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerSpec.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0));
-
-                    ObjectId rcboBlockId = isRcbo ? GetOrLoadRcboBlock(db) : ObjectId.Null;
+                    bool isRcbo = IsRcboLoad(load);
 
                     AddOrthogonalWireH(btr, tr, new Point3d(busbarX, rowY, 0), new Point3d(actualSwPt.X - 6.25 * bScale, actualSwPt.Y, 0), LayerWire, 3);
 
-                    if (isRcbo && rcboBlockId != ObjectId.Null && !rcboBlockId.IsErased)
-                    {
-                        // Chèn thẳng Block RCBO nguyên khối từ thư viện, không phân rã, luôn giữ hướng ngang
-                        BlockReference blkRcbo = new BlockReference(new Point3d(actualSwPt.X - 6.25 * bScale, actualSwPt.Y, 0), rcboBlockId);
-                        double scaleVal = (1.0 / 150.0) * bScale;
-                        blkRcbo.ScaleFactors = new Scale3d(scaleVal, scaleVal, 1.0);
-                        blkRcbo.Rotation = 0.0;
-                        blkRcbo.Layer = LayerDevice;
-                        btr.AppendEntity(blkRcbo);
-                        tr.AddNewlyCreatedDBObject(blkRcbo, true);
-                    }
-                    else
+                    int prevCnt = _currentDrawnEntities.Count;
+                    BlockReference blkRcbo = isRcbo ? InsertRcboBlock(btr, tr, db, actualSwPt, 12.5, bScale, bRot, true) : null;
+                    if (blkRcbo == null)
                     {
                         DrawSouthBranchSwitch(btr, tr, actualSwPt, LayerDevice, false, bScale);
+                    }
+                    if (_currentDrawnEntities.Count > prevCnt)
+                    {
+                        TagEntityRole(tr, _currentDrawnEntities[prevCnt], "LOAD_CB_" + i);
                     }
 
                     AddOrthogonalWireH(btr, tr, new Point3d(actualSwPt.X + 6.25 * bScale, actualSwPt.Y, 0), new Point3d(tableStartX, rowY, 0), LayerWire, 3);
@@ -1185,7 +1278,7 @@ namespace TaiAiAddin.Services
 
             // Hàng 1: ĐÈN BÁO PHA / TỔNG CÔNG SUẤT THEO PHA
             DrawLine(btr, tr, new Point3d(tableStartX, curSumY - sRowH, 0), new Point3d(tableEndX, curSumY - sRowH, 0), LayerFrame, 2);
-            DrawMText(btr, tr, db, "ĐÈN BÁO PHA 3x2W", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
+            if (p.IncludeLamps || p.IncludeLamps2) DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "ĐÈN BÁO NGUỒN 220V" : "ĐÈN BÁO PHA 3x2W", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
             DrawMText(btr, tr, db, string.Format("{0:0}", sumA), new Point3d(colPhaseAX + colPhaseAW / 2.0, curSumY - sRowH / 2.0, 0), 1.8, AttachmentPoint.MiddleCenter, LayerText);
             DrawMText(btr, tr, db, string.Format("{0:0}", sumB), new Point3d(colPhaseBX + colPhaseBW / 2.0, curSumY - sRowH / 2.0, 0), 1.8, AttachmentPoint.MiddleCenter, LayerText);
             DrawMText(btr, tr, db, string.Format("{0:0}", sumC), new Point3d(colPhaseCX + colPhaseCW / 2.0, curSumY - sRowH / 2.0, 0), 1.8, AttachmentPoint.MiddleCenter, LayerText);
@@ -1195,14 +1288,14 @@ namespace TaiAiAddin.Services
 
             // Hàng 2: ĐỒNG HỒ PM / CÔNG SUẤT THIẾT KẾ
             DrawLine(btr, tr, new Point3d(tableStartX, curSumY - sRowH, 0), new Point3d(tableEndX, curSumY - sRowH, 0), LayerFrame, 2);
-            DrawMText(btr, tr, db, "ĐỒNG HỒ PM", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
+            if (p.IncludeMct) DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "ĐỒNG HỒ PM 1P" : "ĐỒNG HỒ PM", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
             DrawMText(btr, tr, db, string.Format("{0:0}", sumA + sumB + sumC), new Point3d(colPhaseAX + colPhaseGroupW / 2.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleCenter, LayerText);
             DrawMText(btr, tr, db, "CÔNG SUẤT THIẾT KẾ (W)", new Point3d(colDescX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
             curSumY -= sRowH;
 
             // Hàng 3: BIẾN DÒNG CT / HỆ SỐ ĐỒNG THỜI
             DrawLine(btr, tr, new Point3d(tableStartX, curSumY - sRowH, 0), new Point3d(tableEndX, curSumY - sRowH, 0), LayerFrame, 2);
-            DrawMText(btr, tr, db, "CT 50/5A", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
+            if (p.IncludeMct) DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "1xCT 50/5A" : "CT 50/5A", new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
             double kdt = panel.SimultaneousFactor > 0 ? panel.SimultaneousFactor : 0.8;
             DrawMText(btr, tr, db, string.Format("{0:0.##}", kdt), new Point3d(colPhaseAX + colPhaseGroupW / 2.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleCenter, LayerText);
             DrawMText(btr, tr, db, "HỆ SỐ ĐỒNG THỜI", new Point3d(colDescX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
@@ -1210,7 +1303,7 @@ namespace TaiAiAddin.Services
 
             // Hàng 4: MCCB NGUỒN TỔNG / CÔNG SUẤT TÍNH TOÁN
             DrawLine(btr, tr, new Point3d(tableStartX, curSumY - sRowH, 0), new Point3d(tableEndX, curSumY - sRowH, 0), LayerFrame, 2);
-            string mainBreaker = !string.IsNullOrEmpty(panel.MainBreakerSpec) ? panel.MainBreakerSpec : "MCCB-3P-32A-18kA";
+            string mainBreaker = !string.IsNullOrEmpty(panel.MainBreakerSpec) ? panel.MainBreakerSpec : (panel.IsSinglePhasePanel ? "MCB-2P-32A-10kA" : "MCCB-3P-32A-18kA");
             DrawMText(btr, tr, db, mainBreaker, new Point3d(colProtectX + 3.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleLeft, LayerText);
             DrawMText(btr, tr, db, "ĐẦU VÀO", new Point3d(colStarterX + colStarterW / 2.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleCenter, LayerText);
             DrawMText(btr, tr, db, string.Format("{0:0}", panel.TotalCalculatedPowerKW * 1000.0), new Point3d(colPhaseAX + colPhaseGroupW / 2.0, curSumY - sRowH / 2.0, 0), 1.9, AttachmentPoint.MiddleCenter, LayerText);
@@ -1241,10 +1334,10 @@ namespace TaiAiAddin.Services
             double busbarTopY = topBranchY;
             double busbarBottomY = bottomBranchY - 28.0; // Đi thẳng xuống gặp dây nguồn hàng MCCB
             DrawBusbar(btr, tr, new Point3d(busbarX, busbarTopY, 0), new Point3d(busbarX, busbarBottomY, 0), LayerBusbar);
-            DrawMText(btr, tr, db, "BUSBAR", new Point3d(busbarX - 4.0, busbarTopY + 3.0, 0), 2.0, AttachmentPoint.BottomLeft, LayerText);
+            DrawMText(btr, tr, db, panel.IsSinglePhasePanel ? "BUSBAR 1P+N (220V)" : "BUSBAR", new Point3d(busbarX - 4.0, busbarTopY + 3.0, 0), 2.0, AttachmentPoint.BottomLeft, LayerText);
 
             // 8. CỤM ĐO ĐẾM VÀ ĐÈN BÁO PHA CHUẨN 100% THEO RULE (media_1793512457503_f49c574b.png)
-            DrawSouthMeteringCluster(btr, tr, db, busbarX, tableStartX, bottomBranchY, tableBottomY, p);
+            DrawSouthMeteringCluster(btr, tr, db, busbarX, tableStartX, bottomBranchY, tableBottomY, p, panel.IsSinglePhasePanel);
 
             // 9. KÝ HIỆU TIẾP ĐỊA PE DƯỚI ĐÁY BẢNG
             Point3d pePos = new Point3d(colStarterX + 5.0, tableBottomY, 0);
@@ -1263,102 +1356,123 @@ namespace TaiAiAddin.Services
             DrawCopiedItemsInCad(btr, tr, db, origin, p, true);
         }
 
-        private static void DrawSouthMeteringCluster(BlockTableRecord btr, Transaction tr, Database db, double busbarX, double tableStartX, double bottomBranchY, double tableBottomY, DrawingParameters p)
+        private static void DrawVerticalFuseLampBranch(BlockTableRecord btr, Transaction tr, Database db, double nodeX, double yIncomer, bool showFuse, bool showLamps, bool isSinglePhase)
         {
-            double X0 = tableStartX;
-            double yIncomer = bottomBranchY - 28.0; // Tâm hàng MCCB Nguồn tổng
-            double yRow3 = bottomBranchY - 20.0;    // Tâm hàng CT 50/5A
-            double yRow2 = bottomBranchY - 12.0;    // Tâm hàng ĐỒNG HỒ PM
-            double yRow1 = bottomBranchY - 4.0;     // Tâm hàng ĐÈN BÁO PHA 3x2W
-
-            // Tọa độ X chuẩn theo Rule & đóng cắt Incomer đặt trước Đèn báo (khi dòng điện đi từ ĐẦU VÀO vào tủ):
-            // Busbar (X0 - 50.0) -> PM (X0 - 38.0) -> Nút giao Đèn & FUSE (X0 - 26.0) -> Dao Incomer (X0 - 13.0) -> Mép bảng ĐẦU VÀO (X0)
-            double pmX = X0 - 38.0;
-            double nodeX = X0 - 26.0;
-            double switchX = X0 - 13.0;
-            double arrowX = X0 - 2.84;
-
-            // 1. DÂY NGUỒN ĐẦU VÀO NẰM NGANG TẠI TÂM HÀNG MCCB (Y = yIncomer)
-            // Đoạn 1: Từ Busbar đến Nút giao đèn (chạy ngang qua biến dòng PM tại pmX)
-            DrawLine(btr, tr, new Point3d(busbarX, yIncomer, 0), new Point3d(nodeX, yIncomer, 0), LayerWire, 4);
-
-            // Ký hiệu CT biến dòng & Hộp đồng hồ PM tại pmX:
-            // Biến dòng CT ôm dây tại pmX:
-            DrawCircle(btr, tr, new Point3d(pmX, yIncomer, 0), 0.75, LayerDevice, 3);
-            // Dây tín hiệu đứng đi từ CT lên hộp đồng hồ PM tại tâm hàng ĐỒNG HỒ PM (yRow2):
-            DrawLine(btr, tr, new Point3d(pmX, yIncomer, 0), new Point3d(pmX, yRow2 - 2.8, 0), LayerWire, 4);
-            // Hộp đồng hồ PM (4.6 x 5.6) tại hàng ĐỒNG HỒ PM:
-            DrawRectangle(btr, tr, new Point3d(pmX - 2.3, yRow2 - 2.8, 0), 4.6, 5.6, LayerDevice, 3);
-            DrawMText(btr, tr, db, "PM", new Point3d(pmX, yRow2, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText);
+            if (!showFuse && !showLamps) return;
 
             // Nút giao tròn tại (nodeX, yIncomer)
             DrawCircle(btr, tr, new Point3d(nodeX, yIncomer, 0), 0.53, LayerWire, 2);
 
+            double yFuseBottom = yIncomer + 3.0;
+            double yFuseTop = yIncomer + 7.0;
+            double lampR = 1.65;
+            double lampCross = 1.16;
+            double yLampR = yIncomer + 12.3;
+            double yLampY = yIncomer + 17.8;
+            double yLampB = yIncomer + 23.3;
+
+            if (showFuse)
+            {
+                DrawLine(btr, tr, new Point3d(nodeX, yIncomer, 0), new Point3d(nodeX, yFuseBottom, 0), LayerWire, 4);
+                DrawRectangle(btr, tr, new Point3d(nodeX - 0.6, yFuseBottom, 0), 1.2, 4.0, LayerDevice, 2);
+                DrawLine(btr, tr, new Point3d(nodeX, yFuseBottom, 0), new Point3d(nodeX, yFuseTop, 0), LayerDevice, 2);
+                DrawMText(btr, tr, db, "FUSE", new Point3d(nodeX - 2.8, (yFuseBottom + yFuseTop) / 2.0, 0), 1.6, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
+            }
+
+            if (showLamps)
+            {
+                double wireStartY = showFuse ? yFuseTop : yIncomer;
+                DrawLine(btr, tr, new Point3d(nodeX, wireStartY, 0), new Point3d(nodeX, yLampR - lampR, 0), LayerWire, 4);
+
+                // Đèn 1: Pha R (3P) hoặc Đèn báo nguồn 220V (1P)
+                DrawCircle(btr, tr, new Point3d(nodeX, yLampR, 0), lampR, LayerDevice, 1);
+                DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampR - lampCross, 0), new Point3d(nodeX + lampCross, yLampR + lampCross, 0), LayerDevice, 1);
+                DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampR + lampCross, 0), new Point3d(nodeX + lampCross, yLampR - lampCross, 0), LayerDevice, 1);
+                DrawMText(btr, tr, db, isSinglePhase ? "L" : "R", new Point3d(nodeX - 2.9, yLampR, 0), 1.6, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
+
+                if (!isSinglePhase)
+                {
+                    DrawLine(btr, tr, new Point3d(nodeX, yLampR + lampR, 0), new Point3d(nodeX, yLampY - lampR, 0), LayerWire, 4);
+                    DrawCircle(btr, tr, new Point3d(nodeX, yLampY, 0), lampR, LayerDevice, 2);
+                    DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampY - lampCross, 0), new Point3d(nodeX + lampCross, yLampY + lampCross, 0), LayerDevice, 2);
+                    DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampY + lampCross, 0), new Point3d(nodeX + lampCross, yLampY - lampCross, 0), LayerDevice, 2);
+                    DrawMText(btr, tr, db, "Y", new Point3d(nodeX - 2.9, yLampY, 0), 1.6, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
+
+                    DrawLine(btr, tr, new Point3d(nodeX, yLampY + lampR, 0), new Point3d(nodeX, yLampB - lampR, 0), LayerWire, 4);
+                    DrawCircle(btr, tr, new Point3d(nodeX, yLampB, 0), lampR, LayerDevice, 3);
+                    DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampB - lampCross, 0), new Point3d(nodeX + lampCross, yLampB + lampCross, 0), LayerDevice, 3);
+                    DrawLine(btr, tr, new Point3d(nodeX - lampCross, yLampB + lampCross, 0), new Point3d(nodeX + lampCross, yLampB - lampCross, 0), LayerDevice, 3);
+                    DrawMText(btr, tr, db, "B", new Point3d(nodeX - 2.9, yLampB, 0), 1.6, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
+                }
+            }
+        }
+
+        private static void DrawSouthMeteringCluster(BlockTableRecord btr, Transaction tr, Database db, double busbarX, double tableStartX, double bottomBranchY, double tableBottomY, DrawingParameters p, bool isSinglePhase = false)
+        {
+            double X0 = tableStartX;
+            double yIncomer = bottomBranchY - 28.0; // Tâm hàng MCCB Nguồn tổng
+            double yRow2 = bottomBranchY - 12.0;    // Tâm hàng ĐỒNG HỒ PM
+
+            bool showMct = (p == null) || p.IncludeMct;
+            bool showFuse1 = (p == null) || p.IncludeFuse;
+            bool showLamps1 = (p == null) || p.IncludeLamps;
+            bool showFuse2 = (p != null) && p.IncludeFuse2;
+            bool showLamps2 = (p != null) && p.IncludeLamps2;
+
+            // Thứ tự chuẩn từ trái qua phải theo sơ đồ Kỹ sư chỉ định:
+            // BUSBAR (X0 - 50.0) -> Đèn 1/FUSE 1 (X0 - 41.0) -> Dao CB Tổng (X0 - 28.0, thẳng trục CB nhánh) -> Đồng hồ PM & CT (X0 - 16.0) -> Đèn 2/FUSE 2 (X0 - 6.0) -> Mũi tên ĐẦU VÀO (X0)
+            double node1X = X0 - 41.0;
+            double switchX = X0 - 28.0;
+            double pmX = X0 - 16.0;
+            double node2X = X0 - 6.0;
+            double arrowX = X0 - 2.84;
+
             Point3d swPt = new Point3d(switchX, yIncomer, 0);
             SldInteractiveItem mainCustom = (p != null) ? p.FindCustomItem("MAIN_BREAKER") : null;
-            double mainCadOffX = 0, mainCadOffY = 0, mainCadRot = 0, mainCadScale = 1.0;
+            double mainCadOffX = 0, mainCadOffY = 0, mainCadScale = 1.0;
             if (mainCustom != null && !mainCustom.IsDeleted)
             {
                 mainCadOffX = mainCustom.OffsetX / 2.8;
                 mainCadOffY = -mainCustom.OffsetY / 2.8;
-                mainCadRot = mainCustom.RotationAngle * Math.PI / 180.0;
                 mainCadScale = mainCustom.Scale;
             }
             Point3d actualSwPt = new Point3d(swPt.X + mainCadOffX, swPt.Y + mainCadOffY, 0);
 
+            // 1. DÂY NGUỒN & DAO CB TỔNG (nằm tại switchX = X0 - 28.0, thẳng trục dọc với dàn CB nhánh)
             if (mainCustom == null || !mainCustom.IsDeleted)
             {
-                AddOrthogonalWireH(btr, tr, new Point3d(nodeX, yIncomer, 0), new Point3d(actualSwPt.X - 6.25 * mainCadScale, actualSwPt.Y, 0), LayerWire, 4);
+                AddOrthogonalWireH(btr, tr, new Point3d(busbarX, yIncomer, 0), new Point3d(actualSwPt.X - 6.25 * mainCadScale, actualSwPt.Y, 0), LayerWire, 4);
+                int prevMainCnt = _currentDrawnEntities.Count;
                 DrawSouthBranchSwitch(btr, tr, actualSwPt, LayerDevice, flipped: true, scale: mainCadScale);
+                if (_currentDrawnEntities.Count > prevMainCnt)
+                {
+                    TagEntityRole(tr, _currentDrawnEntities[prevMainCnt], "MAIN_BREAKER");
+                }
                 AddOrthogonalWireH(btr, tr, new Point3d(actualSwPt.X + 6.25 * mainCadScale, actualSwPt.Y, 0), new Point3d(arrowX, yIncomer, 0), LayerWire, 4);
             }
+            else
+            {
+                DrawLine(btr, tr, new Point3d(busbarX, yIncomer, 0), new Point3d(arrowX, yIncomer, 0), LayerWire, 4);
+            }
+
             // Mũi tên đầu vào tại mép bảng
             DrawLine(btr, tr, new Point3d(X0, yIncomer - 1.4, 0), new Point3d(arrowX, yIncomer, 0), LayerWire, 4);
             DrawLine(btr, tr, new Point3d(X0, yIncomer + 1.4, 0), new Point3d(arrowX, yIncomer, 0), LayerWire, 4);
 
-            // 2. NHÁNH ĐỨNG CẦU CHÌ FUSE VÀ 3 ĐÈN BÁO PHA R - Y - B (TỪ NÚT GIAO LÊN CÁC HÀNG)
-            // Tọa độ Y chính xác của các đèn và cầu chì theo rule:
-            double yFuseBottom = yIncomer + 5.63;
-            double yFuseTop = yIncomer + 10.12;
-            double yLampR = yIncomer + 17.01;
-            double yLampY = yIncomer + 23.74;
-            double yLampB = yIncomer + 30.20;
+            // 2. NHÁNH 1: FUSE 1 + ĐÈN BÁO 1 (SAU CB TỔNG - PHÍA BUSBAR tại node1X = X0 - 41.0)
+            DrawVerticalFuseLampBranch(btr, tr, db, node1X, yIncomer, showFuse1, showLamps1, isSinglePhase);
 
-            // Dây từ Nút giao lên chân Cầu chì FUSE
-            DrawLine(btr, tr, new Point3d(nodeX, yIncomer, 0), new Point3d(nodeX, yFuseBottom, 0), LayerWire, 4);
+            // 3. ĐỒNG HỒ PM & BIẾN DÒNG CT (VỊ TRÍ MỚI TRƯỚC CB TỔNG tại pmX = X0 - 16.0)
+            if (showMct)
+            {
+                DrawCircle(btr, tr, new Point3d(pmX, yIncomer, 0), 0.75, LayerDevice, 3);
+                DrawLine(btr, tr, new Point3d(pmX, yIncomer, 0), new Point3d(pmX, yRow2 - 2.8, 0), LayerWire, 4);
+                DrawRectangle(btr, tr, new Point3d(pmX - 2.3, yRow2 - 2.8, 0), 4.6, 5.6, LayerDevice, 3);
+                DrawMText(btr, tr, db, "PM", new Point3d(pmX, yRow2, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText);
+            }
 
-            // Hộp Cầu chì FUSE đứng (Rộng 1.35mm, Cao 4.49mm) tại hàng CT 50/5A
-            DrawRectangle(btr, tr, new Point3d(nodeX - 0.675, yFuseBottom, 0), 1.35, 4.49, LayerDevice, 2);
-            DrawLine(btr, tr, new Point3d(nodeX, yFuseBottom, 0), new Point3d(nodeX, yFuseTop, 0), LayerDevice, 2);
-            // Chữ FUSE xoay dọc 90 độ đặt bên trái cầu chì
-            DrawMText(btr, tr, db, "FUSE", new Point3d(nodeX - 3.4, (yFuseBottom + yFuseTop) / 2.0, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
-
-            // Dây từ Cầu chì lên Đèn R
-            DrawLine(btr, tr, new Point3d(nodeX, yFuseTop, 0), new Point3d(nodeX, yLampR - 2.14, 0), LayerWire, 4);
-
-            // Đèn R (Màu đỏ - Color 1)
-            DrawCircle(btr, tr, new Point3d(nodeX, yLampR, 0), 2.14, LayerDevice, 1);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampR - 1.51, 0), new Point3d(nodeX + 1.51, yLampR + 1.51, 0), LayerDevice, 1);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampR + 1.51, 0), new Point3d(nodeX + 1.51, yLampR - 1.51, 0), LayerDevice, 1);
-            DrawMText(btr, tr, db, "R", new Point3d(nodeX - 3.7, yLampR, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
-
-            // Dây từ Đèn R lên Đèn Y
-            DrawLine(btr, tr, new Point3d(nodeX, yLampR + 2.14, 0), new Point3d(nodeX, yLampY - 2.14, 0), LayerWire, 4);
-
-            // Đèn Y (Màu vàng - Color 2)
-            DrawCircle(btr, tr, new Point3d(nodeX, yLampY, 0), 2.14, LayerDevice, 2);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampY - 1.51, 0), new Point3d(nodeX + 1.51, yLampY + 1.51, 0), LayerDevice, 2);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampY + 1.51, 0), new Point3d(nodeX + 1.51, yLampY - 1.51, 0), LayerDevice, 2);
-            DrawMText(btr, tr, db, "Y", new Point3d(nodeX - 3.7, yLampY, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
-
-            // Dây từ Đèn Y lên Đèn B
-            DrawLine(btr, tr, new Point3d(nodeX, yLampY + 2.14, 0), new Point3d(nodeX, yLampB - 2.14, 0), LayerWire, 4);
-
-            // Đèn B (Màu xanh dương - Color 3 hoặc 5)
-            DrawCircle(btr, tr, new Point3d(nodeX, yLampB, 0), 2.14, LayerDevice, 3);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampB - 1.51, 0), new Point3d(nodeX + 1.51, yLampB + 1.51, 0), LayerDevice, 3);
-            DrawLine(btr, tr, new Point3d(nodeX - 1.51, yLampB + 1.51, 0), new Point3d(nodeX + 1.51, yLampB - 1.51, 0), LayerDevice, 3);
-            DrawMText(btr, tr, db, "B", new Point3d(nodeX - 3.7, yLampB, 0), 2.0, AttachmentPoint.MiddleCenter, LayerText, Math.PI / 2.0);
+            // 4. NHÁNH 2: FUSE 2 + ĐÈN BÁO 2 (TRƯỚC CB TỔNG - PHÍA ĐẦU VÀO tại node2X = X0 - 6.0)
+            DrawVerticalFuseLampBranch(btr, tr, db, node2X, yIncomer, showFuse2, showLamps2, isSinglePhase);
         }
         #endregion
         #endregion

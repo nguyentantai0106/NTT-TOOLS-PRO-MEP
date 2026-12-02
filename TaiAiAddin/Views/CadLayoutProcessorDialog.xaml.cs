@@ -28,6 +28,8 @@ namespace TaiAiAddin.Views
         private List<ObjectId> _currentLiveSelectedIds = new List<ObjectId>();
         private LiveSelectionData _lastSelectionData = null;
         private TextFormatConfig _textConfig = new TextFormatConfig();
+        private string _currentDisciplineCode = CadLayoutProcessorService.DisciplineAll;
+        private bool _isSyncingDiscipline = false;
 
         public CadLayoutProcessorDialog()
         {
@@ -40,43 +42,12 @@ namespace TaiAiAddin.Views
                 dgAiRoomResults.ItemsSource = _roomItems;
             }
 
-            cboQuickBatchLayer.ItemsSource = new List<string>
-            {
-                "AI_XD_TUONG",
-                "AI_XD_COT",
-                "AI_XD_CUA",
-                "AI_XD_VACH_KINH",
-                "AI_XD_NOI_THAT",
-                "AI_XD_DIM_TEXT",
-                "AI_XD_GRID",
-                "AI_XD_RAC",
-                "-- Bỏ Qua (Không Đổi) --"
-            };
-            cboQuickBatchLayer.SelectedIndex = 0;
+            InitDisciplineCombo(cboGlobalDiscipline);
+            InitDisciplineCombo(cboLiveDiscipline);
+            InitDisciplineCombo(cboAiLiveDiscipline);
+            InitDisciplineCombo(cboBatchDiscipline);
 
-            var targetLayers = new List<string>
-            {
-                "AI_XD_CUA",
-                "AI_XD_TUONG",
-                "AI_XD_COT",
-                "AI_XD_VACH_KINH",
-                "AI_XD_NOI_THAT",
-                "AI_XD_DIM_TEXT",
-                "AI_XD_GRID",
-                "AI_XD_RAC"
-            };
-
-            if (cboLiveTargetLayer != null)
-            {
-                cboLiveTargetLayer.ItemsSource = targetLayers;
-                cboLiveTargetLayer.SelectedIndex = 0;
-            }
-
-            if (cboAiLiveTargetLayer != null)
-            {
-                cboAiLiveTargetLayer.ItemsSource = targetLayers;
-                cboAiLiveTargetLayer.SelectedIndex = 0;
-            }
+            ApplyDisciplineFilter(CadLayoutProcessorService.DisciplineAll);
 
             // Sync 2 combobox giữa Tab 1 và Tab 4
             if (cboLiveTargetLayer != null && cboAiLiveTargetLayer != null)
@@ -133,6 +104,126 @@ namespace TaiAiAddin.Views
             RegisterSelectionEvent();
         }
 
+        private void InitDisciplineCombo(ComboBox cbo)
+        {
+            if (cbo == null) return;
+            cbo.ItemsSource = CadLayoutProcessorService.GetDisciplineOptions();
+            cbo.SelectedIndex = 0;
+            cbo.SelectionChanged += delegate(object s, SelectionChangedEventArgs e)
+            {
+                if (_isSyncingDiscipline) return;
+                var opt = cbo.SelectedItem as CadLayoutProcessorService.DisciplineOption;
+                if (opt != null)
+                {
+                    ApplyDisciplineFilter(opt.Code);
+                }
+            };
+        }
+
+        private static void SelectComboByDiscipline(ComboBox cbo, string disciplineCode)
+        {
+            if (cbo == null) return;
+            var opts = cbo.ItemsSource as List<CadLayoutProcessorService.DisciplineOption>;
+            if (opts == null) return;
+            for (int i = 0; i < opts.Count; i++)
+            {
+                if (string.Equals(opts[i].Code, disciplineCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    cbo.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
+        private void ApplyDisciplineFilter(string disciplineCode)
+        {
+            _currentDisciplineCode = string.IsNullOrEmpty(disciplineCode)
+                ? CadLayoutProcessorService.DisciplineAll
+                : disciplineCode;
+
+            _isSyncingDiscipline = true;
+            try
+            {
+                SelectComboByDiscipline(cboGlobalDiscipline, _currentDisciplineCode);
+                SelectComboByDiscipline(cboLiveDiscipline, _currentDisciplineCode);
+                SelectComboByDiscipline(cboAiLiveDiscipline, _currentDisciplineCode);
+                SelectComboByDiscipline(cboBatchDiscipline, _currentDisciplineCode);
+            }
+            finally
+            {
+                _isSyncingDiscipline = false;
+            }
+
+            string prevBatch = cboQuickBatchLayer != null ? cboQuickBatchLayer.SelectedItem as string : null;
+            List<string> batchLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(_currentDisciplineCode, false, true);
+            if (cboQuickBatchLayer != null)
+            {
+                cboQuickBatchLayer.ItemsSource = batchLayers;
+                if (!string.IsNullOrEmpty(prevBatch) && batchLayers.Contains(prevBatch))
+                {
+                    cboQuickBatchLayer.SelectedItem = prevBatch;
+                }
+                else if (batchLayers.Count > 0)
+                {
+                    cboQuickBatchLayer.SelectedIndex = 0;
+                }
+            }
+
+            string prevLive = cboLiveTargetLayer != null ? cboLiveTargetLayer.SelectedItem as string : null;
+            List<string> liveLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(_currentDisciplineCode, false, false);
+            if (cboLiveTargetLayer != null)
+            {
+                cboLiveTargetLayer.ItemsSource = liveLayers;
+                if (!string.IsNullOrEmpty(prevLive) && liveLayers.Contains(prevLive))
+                {
+                    cboLiveTargetLayer.SelectedItem = prevLive;
+                }
+                else if (liveLayers.Count > 0)
+                {
+                    cboLiveTargetLayer.SelectedIndex = 0;
+                }
+            }
+            if (cboAiLiveTargetLayer != null)
+            {
+                cboAiLiveTargetLayer.ItemsSource = liveLayers;
+                if (cboLiveTargetLayer != null && cboLiveTargetLayer.SelectedIndex >= 0)
+                {
+                    cboAiLiveTargetLayer.SelectedIndex = cboLiveTargetLayer.SelectedIndex;
+                }
+                else if (liveLayers.Count > 0)
+                {
+                    cboAiLiveTargetLayer.SelectedIndex = 0;
+                }
+            }
+
+            RefreshGridDisciplineLists();
+        }
+
+        private void RefreshGridDisciplineLists()
+        {
+            List<string> baseMapLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(_currentDisciplineCode, true, true);
+            foreach (var item in _layerMappings)
+            {
+                List<string> rowList = new List<string>(baseMapLayers);
+                if (!string.IsNullOrEmpty(item.TargetLayer) && !rowList.Contains(item.TargetLayer))
+                {
+                    rowList.Insert(0, item.TargetLayer);
+                }
+                item.AvailableTargetLayers = rowList;
+            }
+
+            List<string> baseSusLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(_currentDisciplineCode, false, true);
+            foreach (var sItem in _suspiciousItems)
+            {
+                List<string> rowList = new List<string>(baseSusLayers);
+                if (!string.IsNullOrEmpty(sItem.SuggestedLayer) && !rowList.Contains(sItem.SuggestedLayer))
+                {
+                    rowList.Insert(0, sItem.SuggestedLayer);
+                }
+                sItem.AvailableTargetLayers = rowList;
+            }
+        }
+
         private void ReloadLayers()
         {
             Document doc = Application.DocumentManager.MdiActiveDocument;
@@ -155,6 +246,7 @@ namespace TaiAiAddin.Views
                 {
                     _layerMappings.Add(item);
                 }
+                RefreshGridDisciplineLists();
 
                 if (_currentBounds.HasValue)
                 {
@@ -1191,6 +1283,193 @@ namespace TaiAiAddin.Views
             catch (Exception ex)
             {
                 MessageBox.Show("Lỗi đóng gói block: " + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BtnLiveBatchPackageSimilar_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            Editor ed = doc.Editor;
+
+            // 1. Tự động nhận diện Khung Bao nếu đã có; nếu chưa có -> cho phép quét tự do toàn mặt bằng (không chặn cứng)
+            if (!_currentBounds.HasValue)
+            {
+                _currentBounds = CadLayoutProcessorService.DetectExistingKhungBao(doc);
+                if (_currentBounds.HasValue)
+                {
+                    ReloadLayers();
+                }
+            }
+            string scopeDesc = _currentBounds.HasValue
+                ? "Trong Khung Bao (AI_XD_KHUNG_BAO)"
+                : "Toàn mặt bằng ModelSpace (chưa giới hạn Khung Bao)";
+
+            // 2. Lấy đối tượng mẫu (từ Live Selection hoặc cho quét chọn 1 đèn / nhiều đèn trên CAD)
+            List<ObjectId> sampleIds = new List<ObjectId>();
+            if (_currentLiveSelectedIds != null)
+            {
+                foreach (ObjectId id in _currentLiveSelectedIds)
+                {
+                    if (!id.IsNull && !id.IsErased) sampleIds.Add(id);
+                }
+            }
+
+            if (sampleIds.Count == 0)
+            {
+                this.Hide();
+                try
+                {
+                    PromptSelectionOptions pso = new PromptSelectionOptions();
+                    pso.MessageForAdding = "\n[AI Đèn] Quét chọn 1 ĐÈN MẪU (hoặc vùng chứa nhiều đèn) trên CAD rồi nhấn Enter: ";
+                    PromptSelectionResult psr = ed.GetSelection(pso);
+                    if (psr.Status == PromptStatus.OK && psr.Value != null && psr.Value.Count > 0)
+                    {
+                        foreach (SelectedObject so in psr.Value)
+                        {
+                            if (so != null && !so.ObjectId.IsNull && !so.ObjectId.IsErased)
+                            {
+                                sampleIds.Add(so.ObjectId);
+                            }
+                        }
+                    }
+                }
+                catch (Exception exPick)
+                {
+                    ed.WriteMessage("\n[AI Lỗi Chọn Mẫu] " + exPick.Message);
+                }
+                finally
+                {
+                    this.Show();
+                    this.Activate();
+                }
+
+                if (sampleIds.Count == 0) return;
+
+                _currentLiveSelectedIds = new List<ObjectId>(sampleIds);
+                ed.SetImpliedSelection(sampleIds.ToArray());
+                var previewData = ExtractLiveSelectionData(doc, _currentLiveSelectedIds);
+                _lastSelectionData = previewData;
+                RenderLiveSelectionPreview(previewData);
+            }
+
+            // 3. Phân tích mẫu (hỗ trợ cả nét rời + Block nhỏ lọt lòng; nếu quét nhiều đèn sẽ tự tách cụm đại diện)
+            SampleFixtureProfile sampleProfile = null;
+            try
+            {
+                sampleProfile = BatchBlockPackagingService.BuildSampleProfile(doc, sampleIds);
+            }
+            catch (Exception exProf)
+            {
+                MessageBox.Show("Lỗi phân tích đèn mẫu: " + exProf.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (sampleProfile == null)
+            {
+                MessageBox.Show(
+                    "Không thể trích xuất hình học đèn mẫu từ vùng đang chọn.\nVui lòng chọn đúng đèn mẫu (Block hoặc cụm Line/Polyline/Arc/Circle).",
+                    "Mẫu Không Hợp Lệ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            // 4. Mở hộp thoại siêu gọn đặt Tên Block (gợi ý đúng kích thước thực DEN_740x96) & Layer đích (AI_XD_DEN)
+            string suggestedName = string.Format("DEN_{0:F0}x{1:F0}", sampleProfile.MajorSpan, sampleProfile.MinorSpan);
+            string splitNote = sampleProfile.DetectedSelectionClusters > 1
+                ? string.Format("Đã tách {0} đèn trong vùng chọn → lấy mẫu đại diện | ", sampleProfile.DetectedSelectionClusters)
+                : "";
+            string hybridNote = sampleProfile.IsSingleBlockReference && !string.IsNullOrEmpty(sampleProfile.SampleBlockName)
+                ? string.Format("Block '{0}'", sampleProfile.SampleBlockName)
+                : (sampleProfile.EmbeddedBlockCount > 0
+                    ? string.Format("{0} nét + {1} Block nhỏ lọt lòng", sampleProfile.SegCount, sampleProfile.EmbeddedBlockCount)
+                    : string.Format("{0} nét ({1} cung, {2} tròn)", sampleProfile.SegCount, sampleProfile.ArcCount, sampleProfile.CircleCount));
+            string quickSummary = string.Format("{0}Kích thước thực: {1:F0} × {2:F0} mm ({3})\nPhạm vi quét: {4}",
+                splitNote, sampleProfile.MajorSpan, sampleProfile.MinorSpan, hybridNote, scopeDesc);
+
+            QuickBatchBlockDialog dlg = new QuickBatchBlockDialog(suggestedName, quickSummary, CadLayoutProcessorService.LayerDen);
+            dlg.Owner = this;
+            if (dlg.ShowDialog() != true) return;
+
+            string requestedBlockName = dlg.FinalBlockName;
+            string chosenLayer = dlg.FinalTargetLayer;
+
+            // 5. Quét tìm tất cả đèn giống mẫu (cụm lai nét rời + mini-block + block độc lập)
+            txtDialogStatus.Text = string.Format("🔍 Đang quét tìm đèn giống mẫu ({0})...", scopeDesc);
+            List<MatchedFixtureInstance> matches = null;
+            try
+            {
+                matches = BatchBlockPackagingService.FindSimilarFixturesInPlan(doc, sampleProfile, _currentBounds);
+            }
+            catch (Exception exFind)
+            {
+                MessageBox.Show("Lỗi quét tìm đèn tương tự: " + exFind.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (matches == null || matches.Count == 0)
+            {
+                txtDialogStatus.Text = "⚠️ Không tìm thấy đèn tương tự nào khớp mẫu.";
+                MessageBox.Show(
+                    string.Format("Không tìm thấy đèn hoặc cụm tương tự nào khớp kích thước {0:F0} × {1:F0} mm!\nPhạm vi đã quét: {2}",
+                        sampleProfile.MajorSpan, sampleProfile.MinorSpan, scopeDesc),
+                    "Không Có Kết Quả", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            int blockMatchCount = 0;
+            int clusterMatchCount = 0;
+            for (int i = 0; i < matches.Count; i++)
+            {
+                if (matches[i].IsBlockReference) blockMatchCount++;
+                else clusterMatchCount++;
+            }
+
+            string confirmMsg = string.Format(
+                "Phạm vi quét: {0}\n" +
+                "• Mẫu chuẩn: {1:F0} × {2:F0} mm ({3})\n" +
+                "• Tìm thấy: {4} đèn giống mẫu ({5} Block cũ + {6} cụm nét/lai)\n" +
+                "• Tên Block mới: {7}\n" +
+                "• Layer đích: {8}\n\n" +
+                "Đóng gói riêng TỪNG ĐÈN MỘT thành {4} Block độc lập?\n(Hỗ trợ Ctrl+Z hoàn tác 1 bước)",
+                scopeDesc, sampleProfile.MajorSpan, sampleProfile.MinorSpan, hybridNote,
+                matches.Count, blockMatchCount, clusterMatchCount,
+                requestedBlockName, chosenLayer);
+
+            MessageBoxResult confirm = MessageBox.Show(confirmMsg, "Xác Nhận Đóng Gói Từng Đèn 1", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes)
+            {
+                txtDialogStatus.Text = "Đã hủy thao tác đóng gói hàng loạt.";
+                return;
+            }
+
+            // 6. Thực thi đóng gói riêng từng đèn 1 thành Block độc lập
+            try
+            {
+                string finalBlockName;
+                int createdCount = BatchBlockPackagingService.PackageSimilarFixturesIndividually(
+                    doc, sampleProfile, matches, requestedBlockName, chosenLayer, out finalBlockName);
+
+                _currentLiveSelectedIds.Clear();
+                _lastSelectionData = null;
+                ed.SetImpliedSelection(new ObjectId[0]);
+                ClearLiveSelectionUI();
+
+                ReloadLayers();
+                NavigateToLayer(chosenLayer);
+                ed.UpdateScreen();
+
+                txtDialogStatus.Text = string.Format("💡 Đã đóng gói {0} Block '{1}' (từng đèn 1) trên layer {2}!", createdCount, finalBlockName, chosenLayer);
+                ed.WriteMessage(string.Format("\n[AI Đèn] 💡 Đã đóng gói {0} Block '{1}' độc lập (từng đèn 1) trên layer '{2}' ({3}).\n",
+                    createdCount, finalBlockName, chosenLayer, scopeDesc));
+
+                MessageBox.Show(
+                    string.Format("Hoàn tất!\nĐã đóng gói thành công {0} đèn độc lập (từng đèn 1):\n• Block: {1}\n• Layer: {2}\n• Phạm vi: {3}",
+                        createdCount, finalBlockName, chosenLayer, scopeDesc),
+                    "Đóng Gói Thành Công", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception exPkg)
+            {
+                MessageBox.Show("Lỗi khi đóng gói hàng loạt từng đèn: " + exPkg.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

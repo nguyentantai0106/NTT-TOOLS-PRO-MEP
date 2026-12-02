@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using Autodesk.AutoCAD.Geometry;
+using TaiAiAddin.Services;
 
 namespace TaiAiAddin.Models
 {
@@ -40,7 +41,19 @@ namespace TaiAiAddin.Models
             }
         }
 
-        public List<string> AvailableTargetLayers { get; set; }
+        private List<string> _availableTargetLayers;
+        public List<string> AvailableTargetLayers
+        {
+            get { return _availableTargetLayers; }
+            set
+            {
+                if (_availableTargetLayers != value)
+                {
+                    _availableTargetLayers = value;
+                    OnPropertyChanged("AvailableTargetLayers");
+                }
+            }
+        }
 
         public string StatusNote { get; set; }
         public double Confidence { get; set; }
@@ -50,19 +63,8 @@ namespace TaiAiAddin.Models
         public LayerMappingItem()
         {
             Confidence = 0.0;
-            AvailableTargetLayers = new List<string>
-            {
-                "AI_XD_TUONG",
-                "AI_XD_COT",
-                "AI_XD_CUA",
-                "AI_XD_VACH_KINH",
-                "AI_XD_NOI_THAT",
-                "AI_XD_DIM_TEXT",
-                "AI_XD_GRID",
-                "AI_XD_RAC",
-                "-- Phân loại chi tiết (Hỗn hợp) --",
-                "-- Bỏ Qua (Không Đổi) --"
-            };
+            _availableTargetLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(
+                CadLayoutProcessorService.DisciplineAll, true, true);
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -110,7 +112,19 @@ namespace TaiAiAddin.Models
             }
         }
 
-        public List<string> AvailableTargetLayers { get; set; }
+        private List<string> _availableTargetLayers;
+        public List<string> AvailableTargetLayers
+        {
+            get { return _availableTargetLayers; }
+            set
+            {
+                if (_availableTargetLayers != value)
+                {
+                    _availableTargetLayers = value;
+                    OnPropertyChanged("AvailableTargetLayers");
+                }
+            }
+        }
 
         public string Reason { get; set; }
         public Point3d CenterPoint { get; set; }
@@ -133,18 +147,8 @@ namespace TaiAiAddin.Models
         public SuspiciousEntityItem()
         {
             Confidence = 0.95;
-            AvailableTargetLayers = new List<string>
-            {
-                "AI_XD_TUONG",
-                "AI_XD_COT",
-                "AI_XD_CUA",
-                "AI_XD_VACH_KINH",
-                "AI_XD_NOI_THAT",
-                "AI_XD_DIM_TEXT",
-                "AI_XD_GRID",
-                "AI_XD_RAC",
-                "-- Bỏ Qua (Không Đổi) --"
-            };
+            _availableTargetLayers = CadLayoutProcessorService.GetTargetLayersByDiscipline(
+                CadLayoutProcessorService.DisciplineAll, false, true);
         }
 
         public event PropertyChangedEventHandler PropertyChanged;

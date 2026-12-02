@@ -338,6 +338,9 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Bộ môn AI:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <ComboBox x:Name="cboGlobalDiscipline" Style="{StaticResource DarkComboBoxStyle}" Width="168" Height="26" Margin="0,0,8,0"
+                              ToolTip="Lọc nhanh bộ layer chuẩn AI theo Bộ môn (Tất cả / Kiến trúc / Điện / ĐHKK / CTN / PCCC)"/>
                     <Button x:Name="btnPickKhungBao" Content="📐 Quét Khung Mặt Bằng (CAD Pick)" Style="{StaticResource PrimaryCyanBtnStyle}" 
                             Click="BtnPickKhungBao_Click" Margin="0,0,6,0" ToolTip="Pick 2 điểm chéo góc trên AutoCAD để vẽ khung bao và khóa phạm vi"/>
                     <Button x:Name="btnClearKhungBao" Content="🧹 Xóa Khung Bao" Style="{StaticResource DarkBtnStyle}" 
@@ -506,7 +509,9 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Dropdown chọn layer & Nút đổi layer -->
+                                <!-- Bộ lọc Bộ môn & Dropdown chọn layer -->
+                                <ComboBox x:Name="cboLiveDiscipline" Style="{StaticResource DarkComboBoxStyle}" Height="24" Margin="0,0,0,4"
+                                          ToolTip="Lọc danh sách layer theo Bộ môn (Kiến trúc / Điện / ĐHKK / CTN / PCCC)"/>
                                 <DockPanel Margin="0,0,0,6">
                                     <ComboBox x:Name="cboLiveTargetLayer" Style="{StaticResource DarkComboBoxStyle}" Width="150" Height="26" Margin="0,0,6,0"/>
                                     <Button x:Name="btnLiveChangeLayer" Content="⚡ Đổi Layer" Style="{StaticResource AmberBtnStyle}" 
@@ -520,6 +525,9 @@
                                 <Button x:Name="btnLivePackageCustomBlock" Content="📦 Đóng Gói Block Tùy Chọn" Style="{StaticResource DarkBtnStyle}" 
                                         Click="BtnLivePackageCustomBlock_Click" Margin="0,0,0,4" Padding="8,5"
                                         ToolTip="Gom toàn bộ đối tượng đang chọn thành Block với layer đã chọn ở trên"/>
+                                <Button x:Name="btnLiveBatchPackageSimilar" Content="💡 Đóng Gói Từng Đèn (Hàng Loạt)" Style="{StaticResource PrimaryCyanBtnStyle}" 
+                                        Click="BtnLiveBatchPackageSimilar_Click" Margin="0,0,0,4" Padding="8,5"
+                                        ToolTip="Chọn 1 đèn mẫu hoặc quét nhiều đèn, tự tách &amp; nhận diện cả nét rời + block nhỏ lọt lòng để đóng gói từng đèn 1 thành Block độc lập"/>
                                 <Button x:Name="btnLiveLearnShapePattern" Content="🎓 Học Mẫu Phòng / Cụm → Quét Khung Bao" Style="{StaticResource PrimaryCyanBtnStyle}" 
                                         Click="BtnLiveLearnShapePattern_Click" Margin="0,0,0,4" Padding="8,5"
                                         ToolTip="Học mẫu từ cụm đang chọn hoặc quét 1 phòng mẫu, sau đó tự tìm toàn bộ các cụm giống hệt (kể cả xoay/đối xứng) trong Khung Bao"/>
@@ -569,8 +577,10 @@
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="btnSelectAllSuspicious" Content="☑ Chọn / Bỏ Chọn Tất Cả" Style="{StaticResource DarkBtnStyle}" Click="BtnSelectAllSuspicious_Click" Margin="0,0,10,0"/>
-                                    <TextBlock Text="✏️ Đổi Layer mục tiêu cho các dòng đã chọn:" Foreground="#F8FAFC" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                    <ComboBox x:Name="cboQuickBatchLayer" Width="170" Height="26" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="✏️ Đổi Layer mục tiêu:" Foreground="#F8FAFC" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <ComboBox x:Name="cboBatchDiscipline" Width="155" Height="26" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,6,0"
+                                              ToolTip="Lọc layer mục tiêu theo Bộ môn"/>
+                                    <ComboBox x:Name="cboQuickBatchLayer" Width="180" Height="26" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,6,0"/>
                                     <Button x:Name="btnApplyQuickBatch" Content="⚡ Gán Nhanh Cho Dòng Đã Chọn" Style="{StaticResource DarkBtnStyle}" Click="BtnApplyQuickBatch_Click" ToolTip="Gán ngay Layer này cho tất cả các dòng đang được tích chọn"/>
                                 </StackPanel>
                                 <TextBlock Text="💡 Hoặc bấm vào cột 'Layer Đổi Sang' của từng dòng để chọn Layer riêng lẻ" 
@@ -971,7 +981,9 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Dropdown chọn layer & Nút đổi layer -->
+                                <!-- Bộ lọc Bộ môn & Dropdown chọn layer -->
+                                <ComboBox x:Name="cboAiLiveDiscipline" Style="{StaticResource DarkComboBoxStyle}" Height="24" Margin="0,0,0,4"
+                                          ToolTip="Lọc danh sách layer theo Bộ môn (Kiến trúc / Điện / ĐHKK / CTN / PCCC)"/>
                                 <DockPanel Margin="0,0,0,6">
                                     <ComboBox x:Name="cboAiLiveTargetLayer" Style="{StaticResource DarkComboBoxStyle}" Width="150" Height="26" Margin="0,0,6,0"/>
                                     <Button x:Name="btnAiLiveChangeLayer" Content="⚡ Đổi Layer" Style="{StaticResource AmberBtnStyle}" 
@@ -985,6 +997,9 @@
                                 <Button x:Name="btnAiLivePackageCustomBlock" Content="📦 Đóng Gói Block Tùy Chọn" Style="{StaticResource DarkBtnStyle}" 
                                         Click="BtnLivePackageCustomBlock_Click" Margin="0,0,0,4" Padding="8,5"
                                         ToolTip="Gom toàn bộ đối tượng đang chọn thành Block với layer đã chọn ở trên"/>
+                                <Button x:Name="btnAiLiveBatchPackageSimilar" Content="💡 Đóng Gói Từng Đèn (Hàng Loạt)" Style="{StaticResource PrimaryCyanBtnStyle}" 
+                                        Click="BtnLiveBatchPackageSimilar_Click" Margin="0,0,0,4" Padding="8,5"
+                                        ToolTip="Chọn 1 đèn mẫu hoặc quét nhiều đèn, tự tách &amp; nhận diện cả nét rời + block nhỏ lọt lòng để đóng gói từng đèn 1 thành Block độc lập"/>
                                 <Button x:Name="btnAiLiveLearnShapePattern" Content="🎓 Học Mẫu Phòng / Cụm → Quét Khung Bao" Style="{StaticResource PrimaryCyanBtnStyle}" 
                                         Click="BtnLiveLearnShapePattern_Click" Margin="0,0,0,4" Padding="8,5"
                                         ToolTip="Học mẫu từ cụm đang chọn hoặc quét 1 phòng mẫu, sau đó tự tìm toàn bộ các cụm giống hệt (kể cả xoay/đối xứng) trong Khung Bao"/>

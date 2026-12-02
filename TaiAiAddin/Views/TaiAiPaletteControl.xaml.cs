@@ -88,6 +88,90 @@ namespace TaiAiAddin.Views
         private string _activePanelName = "pnlModuleElectrical";
 
         private bool _isSettingsLoaded = false;
+        private bool _suppressSaveOnUnload = false;
+        private System.Windows.Threading.DispatcherTimer _saveDebounceTimer = null;
+        private const string ExpanderStateSlot = "TAIAI_EXPANDER_STATES_V3";
+
+        private void ScheduleSavePaletteSettings()
+        {
+            if (!_isSettingsLoaded) return;
+            try
+            {
+                if (_saveDebounceTimer == null)
+                {
+                    _saveDebounceTimer = new System.Windows.Threading.DispatcherTimer();
+                    _saveDebounceTimer.Interval = TimeSpan.FromMilliseconds(450);
+                    _saveDebounceTimer.Tick += (s, e) =>
+                    {
+                        _saveDebounceTimer.Stop();
+                        SavePaletteSettings(false);
+                    };
+                }
+                _saveDebounceTimer.Stop();
+                _saveDebounceTimer.Start();
+            }
+            catch { }
+        }
+
+        public void SuppressSaveOnUnload()
+        {
+            _suppressSaveOnUnload = true;
+        }
+
+        private void SavePaletteStateForHotReload()
+        {
+            SavePaletteSettings();
+            try
+            {
+                List<string> states = new List<string>();
+                CollectExpanderStates(this, states);
+                AppDomain.CurrentDomain.SetData(ExpanderStateSlot, string.Join("|", states.ToArray()));
+            }
+            catch { }
+        }
+
+        private void RestoreExpanderStatesFromHotReload()
+        {
+            try
+            {
+                string raw = AppDomain.CurrentDomain.GetData(ExpanderStateSlot) as string;
+                if (string.IsNullOrEmpty(raw)) return;
+                string[] parts = raw.Split('|');
+                int idx = 0;
+                ApplyExpanderStates(this, parts, ref idx);
+            }
+            catch { }
+        }
+
+        private static void CollectExpanderStates(DependencyObject parent, List<string> states)
+        {
+            if (parent == null) return;
+            foreach (object child in LogicalTreeHelper.GetChildren(parent))
+            {
+                DependencyObject dep = child as DependencyObject;
+                if (dep == null) continue;
+                Expander exp = dep as Expander;
+                if (exp != null) states.Add(exp.IsExpanded ? "1" : "0");
+                CollectExpanderStates(dep, states);
+            }
+        }
+
+        private static void ApplyExpanderStates(DependencyObject parent, string[] parts, ref int idx)
+        {
+            if (parent == null || idx >= parts.Length) return;
+            foreach (object child in LogicalTreeHelper.GetChildren(parent))
+            {
+                DependencyObject dep = child as DependencyObject;
+                if (dep == null) continue;
+                Expander exp = dep as Expander;
+                if (exp != null && idx < parts.Length)
+                {
+                    exp.IsExpanded = (parts[idx] == "1");
+                    idx++;
+                }
+                ApplyExpanderStates(dep, parts, ref idx);
+            }
+        }
 
 
 
@@ -99,10 +183,12 @@ namespace TaiAiAddin.Views
                 {
                     if (e == null || string.IsNullOrEmpty(e.Name)) return null;
                     if (e.Name.IndexOf(".resources", StringComparison.OrdinalIgnoreCase) >= 0) return null;
-                    System.Reflection.AssemblyName an = new System.Reflection.AssemblyName(e.Name);
-                    if (string.Equals(an.Name, "TaiAiAddin", StringComparison.OrdinalIgnoreCase))
+                    System.Reflection.Assembly myAsm = typeof(TaiAiPaletteControl).Assembly;
+                    System.Reflection.AssemblyName myAn = myAsm.GetName();
+                    System.Reflection.AssemblyName reqAn = new System.Reflection.AssemblyName(e.Name);
+                    if (string.Equals(reqAn.Name, myAn.Name, StringComparison.OrdinalIgnoreCase))
                     {
-                        return typeof(TaiAiPaletteControl).Assembly;
+                        return myAsm;
                     }
                 }
                 catch { }
@@ -110,10 +196,80 @@ namespace TaiAiAddin.Views
             };
         }
 
+        public void SetReloadStatusMessage(string message)
+        {
+            try
+            {
+                if (txtStatus != null && !string.IsNullOrEmpty(message))
+                {
+                    txtStatus.Text = message;
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Nạp BAML trực tiếp từ ManifestResourceStream của chính Assembly hiện tại khi Hot-Reload
+        /// để vượt qua cơ chế cache pack://application:,,, của WPF khi 2 assembly cùng tên TaiAiAddin.
+        /// </summary>
+        private void InitializeComponentFromCurrentAssembly()
+        {
+            Assembly asm = typeof(TaiAiPaletteControl).Assembly;
+            if (!string.IsNullOrEmpty(asm.Location))
+            {
+                InitializeComponent();
+                return;
+            }
+
+            try
+            {
+                string resName = asm.GetName().Name + ".g.resources";
+                using (Stream resStream = asm.GetManifestResourceStream(resName))
+                {
+                    if (resStream != null)
+                    {
+                        using (System.Resources.ResourceReader reader = new System.Resources.ResourceReader(resStream))
+                        {
+                            System.Collections.IDictionaryEnumerator en = reader.GetEnumerator();
+                            while (en.MoveNext())
+                            {
+                                string key = en.Key as string;
+                                if (string.Equals(key, "views/taiaipalettecontrol.baml", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    Stream bamlStream = en.Value as Stream;
+                                    if (bamlStream != null)
+                                    {
+                                        System.Xaml.XamlReaderSettings bamlSettings = new System.Xaml.XamlReaderSettings();
+                                        bamlSettings.LocalAssembly = asm;
+
+                                        using (System.Windows.Baml2006.Baml2006Reader bamlReader = new System.Windows.Baml2006.Baml2006Reader(bamlStream, bamlSettings))
+                                        {
+                                            System.Xaml.XamlObjectWriterSettings writerSettings = new System.Xaml.XamlObjectWriterSettings();
+                                            writerSettings.RootObjectInstance = this;
+                                            writerSettings.IgnoreCanConvert = true;
+
+                                            using (System.Xaml.XamlObjectWriter writer = new System.Xaml.XamlObjectWriter(bamlReader.SchemaContext, writerSettings))
+                                            {
+                                                System.Xaml.XamlServices.Transform(bamlReader, writer, false);
+                                            }
+                                        }
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            InitializeComponent();
+        }
+
         public TaiAiPaletteControl()
         {
             Instance = this;
-            InitializeComponent();
+            InitializeComponentFromCurrentAssembly();
 
             _calculatorService = new LengthCalculatorService();
 
@@ -186,6 +342,27 @@ namespace TaiAiAddin.Views
 
             // 5. Đăng ký tự động ghi nhớ thao tác khi người dùng thay đổi dữ liệu
             HookSettingsPersistence();
+
+            // 6. Đăng ký callback lưu trạng thái nhanh trên AppDomain cho Hot-Reload V3
+            try
+            {
+                AppDomain.CurrentDomain.SetData("TAIAI_SAVE_UI_STATE_CB_V2", new Action(SavePaletteStateForHotReload));
+                RestoreExpanderStatesFromHotReload();
+
+                string afState = AppDomain.CurrentDomain.GetData(GasTrunkDragService.AutoFollowAppDomainSlot) as string;
+                bool wantAutoFollow = (afState != "0");
+                if (chkRefAutoFollowMove != null)
+                {
+                    chkRefAutoFollowMove.IsChecked = wantAutoFollow;
+                }
+                GasTrunkDragService.SetAutoFollowEnabled(wantAutoFollow);
+                if (txtStatus != null)
+                {
+                    string asmName = typeof(TaiAiPaletteControl).Assembly.GetName().Name;
+                    txtStatus.Text = string.Format("✓ Đã nạp [{0}] — AutoFollow: {1}", asmName, wantAutoFollow ? "BẬT" : "TẮT");
+                }
+            }
+            catch { }
 
             Loaded += (s, e) => {
                 try { InitMcpStatusListener(); } catch { }
@@ -464,24 +641,9 @@ namespace TaiAiAddin.Views
             {
 
                 Color color = (Color)ColorConverter.ConvertFromString(hexColor);
-
-                if (this.Resources.Contains(key))
-
-                {
-
-                    SolidColorBrush brush = this.Resources[key] as SolidColorBrush;
-
-                    if (brush != null && !brush.IsFrozen)
-
-                    {
-
-                        brush.Color = color;
-
-                    }
-
-                }
-
-                this.Resources[key] = new SolidColorBrush(color);
+                SolidColorBrush frozenBrush = new SolidColorBrush(color);
+                if (frozenBrush.CanFreeze) frozenBrush.Freeze();
+                this.Resources[key] = frozenBrush;
 
             }
 
@@ -710,62 +872,12 @@ namespace TaiAiAddin.Views
         {
             try
             {
-                if (themeIndex == 9)
-                {
-                    // Hào quang Neon Blue phong cách Gemini Dark Mode
-                    this.Resources["CardGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = (Color)ColorConverter.ConvertFromString("#1D4ED8"),
-                        BlurRadius = 18,
-                        Direction = 270,
-                        ShadowDepth = 3.5,
-                        Opacity = 0.65
-                    };
-                    this.Resources["HeaderGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = (Color)ColorConverter.ConvertFromString("#1D4ED8"),
-                        BlurRadius = 22,
-                        Direction = 270,
-                        ShadowDepth = 4,
-                        Opacity = 0.75
-                    };
-                    this.Resources["FocusedGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = (Color)ColorConverter.ConvertFromString("#00E5FF"),
-                        BlurRadius = 16,
-                        Direction = 0,
-                        ShadowDepth = 0,
-                        Opacity = 0.75
-                    };
-                }
-                else
-                {
-                    // Đổ bóng nhẹ tiêu chuẩn cho các theme khác
-                    this.Resources["CardGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = Colors.Black,
-                        BlurRadius = 6,
-                        Direction = 270,
-                        ShadowDepth = 2,
-                        Opacity = 0.25
-                    };
-                    this.Resources["HeaderGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = Colors.Black,
-                        BlurRadius = 6,
-                        Direction = 270,
-                        ShadowDepth = 2,
-                        Opacity = 0.25
-                    };
-                    this.Resources["FocusedGlowEffect"] = new DropShadowEffect
-                    {
-                        Color = (Color)ColorConverter.ConvertFromString("#00E5FF"),
-                        BlurRadius = 8,
-                        Direction = 0,
-                        ShadowDepth = 0,
-                        Opacity = 0.4
-                    };
-                }
+                // Vô hiệu hóa DropShadowEffect CPU blur để Palette luôn đạt 60-144 FPS mượt tuyệt đối trong AutoCAD ElementHost
+                this.Resources["CardGlowEffect"] = null;
+                this.Resources["HeaderGlowEffect"] = null;
+                this.Resources["FocusedGlowEffect"] = null;
+                Freezable neonBrush = this.Resources["CyberpunkNeonBorderBrush"] as Freezable;
+                if (neonBrush != null && neonBrush.CanFreeze && !neonBrush.IsFrozen) neonBrush.Freeze();
             }
             catch { }
         }
@@ -977,41 +1089,48 @@ namespace TaiAiAddin.Views
         {
             try
             {
-                this.Unloaded += (s, e) => SavePaletteSettings();
+                this.Unloaded += (s, e) => { if (!_suppressSaveOnUnload) SavePaletteSettings(); };
 
-                // TMC Inputs
+                // TMC Inputs (Debounced async save — không khóa luồng UI khi thao tác)
                 if (cbTmcWidth != null)
                 {
-                    cbTmcWidth.SelectionChanged += (s, e) => SavePaletteSettings();
-                    cbTmcWidth.LostFocus += (s, e) => SavePaletteSettings();
+                    cbTmcWidth.SelectionChanged += (s, e) => ScheduleSavePaletteSettings();
+                    cbTmcWidth.LostFocus += (s, e) => ScheduleSavePaletteSettings();
                 }
                 if (cbTmcHeight != null)
                 {
-                    cbTmcHeight.SelectionChanged += (s, e) => SavePaletteSettings();
-                    cbTmcHeight.LostFocus += (s, e) => SavePaletteSettings();
+                    cbTmcHeight.SelectionChanged += (s, e) => ScheduleSavePaletteSettings();
+                    cbTmcHeight.LostFocus += (s, e) => ScheduleSavePaletteSettings();
                 }
-                if (txtTmcSupportSpacing != null) txtTmcSupportSpacing.LostFocus += (s, e) => SavePaletteSettings();
-                if (txtTmcThickness != null) txtTmcThickness.LostFocus += (s, e) => SavePaletteSettings();
-                if (chkTmcInsertSupports != null) chkTmcInsertSupports.Click += (s, e) => SavePaletteSettings();
-                if (chkTmcAddAnnotations != null) chkTmcAddAnnotations.Click += (s, e) => SavePaletteSettings();
+                if (txtTmcSupportSpacing != null) txtTmcSupportSpacing.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (txtTmcThickness != null) txtTmcThickness.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (chkTmcInsertSupports != null) chkTmcInsertSupports.Click += (s, e) => ScheduleSavePaletteSettings();
+                if (chkTmcAddAnnotations != null) chkTmcAddAnnotations.Click += (s, e) => ScheduleSavePaletteSettings();
 
                 // HVAC Inputs
-                if (txtDuctFlowCmh != null) txtDuctFlowCmh.LostFocus += (s, e) => SavePaletteSettings();
-                if (txtDuctVelocity != null) txtDuctVelocity.LostFocus += (s, e) => SavePaletteSettings();
-                if (txtDuctHeight != null) txtDuctHeight.LostFocus += (s, e) => SavePaletteSettings();
-                if (chkDuctDoubleLine != null) chkDuctDoubleLine.Click += (s, e) => SavePaletteSettings();
+                if (txtDuctFlowCmh != null) txtDuctFlowCmh.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (txtDuctVelocity != null) txtDuctVelocity.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (txtDuctHeight != null) txtDuctHeight.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (chkDuctDoubleLine != null) chkDuctDoubleLine.Click += (s, e) => ScheduleSavePaletteSettings();
+                if (txtRefCoolingKw != null) txtRefCoolingKw.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (txtRefPipeSpacing != null) txtRefPipeSpacing.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (cbRefDrawScale != null) cbRefDrawScale.SelectionChanged += (s, e) => ScheduleSavePaletteSettings();
+                if (chkInsertRefnetJoints != null) chkInsertRefnetJoints.Click += (s, e) => ScheduleSavePaletteSettings();
+                if (chkRefCombinedDrain != null) chkRefCombinedDrain.Click += (s, e) => ScheduleSavePaletteSettings();
+                if (chkRefAnnotations != null) chkRefAnnotations.Click += (s, e) => ScheduleSavePaletteSettings();
+                if (chkRefAutoFollowMove != null) chkRefAutoFollowMove.Click += (s, e) => ScheduleSavePaletteSettings();
 
                 // Plumbing Inputs
-                if (txtWsfuResidents != null) txtWsfuResidents.LostFocus += (s, e) => SavePaletteSettings();
-                if (txtWsfuFloors != null) txtWsfuFloors.LostFocus += (s, e) => SavePaletteSettings();
+                if (txtWsfuResidents != null) txtWsfuResidents.LostFocus += (s, e) => ScheduleSavePaletteSettings();
+                if (txtWsfuFloors != null) txtWsfuFloors.LostFocus += (s, e) => ScheduleSavePaletteSettings();
 
                 // Fire Inputs
-                if (txtSprinklerCoverageR != null) txtSprinklerCoverageR.LostFocus += (s, e) => SavePaletteSettings();
+                if (txtSprinklerCoverageR != null) txtSprinklerCoverageR.LostFocus += (s, e) => ScheduleSavePaletteSettings();
             }
             catch { }
         }
 
-        private void SavePaletteSettings()
+        private void SavePaletteSettings(bool synchronous = true)
         {
             if (!_isSettingsLoaded) return;
             try
@@ -1059,6 +1178,13 @@ namespace TaiAiAddin.Views
                 if (txtDuctVelocity != null) sb.AppendLine("  \"DuctVelocity\": \"" + txtDuctVelocity.Text + "\",");
                 if (txtDuctHeight != null) sb.AppendLine("  \"DuctHeight\": \"" + txtDuctHeight.Text + "\",");
                 if (chkDuctDoubleLine != null) sb.AppendLine("  \"DuctDoubleLine\": \"" + (chkDuctDoubleLine.IsChecked == true) + "\",");
+                if (txtRefCoolingKw != null) sb.AppendLine("  \"RefCoolingKw\": \"" + txtRefCoolingKw.Text + "\",");
+                if (txtRefPipeSpacing != null) sb.AppendLine("  \"RefPipeSpacing\": \"" + txtRefPipeSpacing.Text + "\",");
+                if (cbRefDrawScale != null) sb.AppendLine("  \"RefDrawScaleIndex\": \"" + cbRefDrawScale.SelectedIndex + "\",");
+                if (chkInsertRefnetJoints != null) sb.AppendLine("  \"RefInsertRefnet\": \"" + (chkInsertRefnetJoints.IsChecked == true) + "\",");
+                if (chkRefCombinedDrain != null) sb.AppendLine("  \"RefCombinedDrain\": \"" + (chkRefCombinedDrain.IsChecked == true) + "\",");
+                if (chkRefAnnotations != null) sb.AppendLine("  \"RefAnnotations\": \"" + (chkRefAnnotations.IsChecked == true) + "\",");
+                if (chkRefAutoFollowMove != null) sb.AppendLine("  \"RefAutoFollowMove\": \"" + (chkRefAutoFollowMove.IsChecked == true) + "\",");
 
                 // Plumbing
                 if (txtWsfuResidents != null) sb.AppendLine("  \"WsfuResidents\": \"" + txtWsfuResidents.Text + "\",");
@@ -1071,7 +1197,18 @@ namespace TaiAiAddin.Views
                 sb.AppendLine("  \"ThemeIndex\": \"" + _currentThemeIndex + "\"");
                 sb.AppendLine("}");
 
-                File.WriteAllText(f, sb.ToString(), System.Text.Encoding.UTF8);
+                string jsonPayload = sb.ToString();
+                if (synchronous)
+                {
+                    File.WriteAllText(f, jsonPayload, System.Text.Encoding.UTF8);
+                }
+                else
+                {
+                    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try { File.WriteAllText(f, jsonPayload, System.Text.Encoding.UTF8); } catch { }
+                    });
+                }
             }
             catch { }
         }
@@ -1151,6 +1288,33 @@ namespace TaiAiAddin.Views
                 {
                     bool b;
                     if (bool.TryParse(valStr, out b)) chkDuctDoubleLine.IsChecked = b;
+                }
+                if (dict.TryGetValue("RefCoolingKw", out valStr) && txtRefCoolingKw != null && !string.IsNullOrEmpty(valStr)) txtRefCoolingKw.Text = valStr;
+                if (dict.TryGetValue("RefPipeSpacing", out valStr) && txtRefPipeSpacing != null && !string.IsNullOrEmpty(valStr)) txtRefPipeSpacing.Text = valStr;
+                if (dict.TryGetValue("RefDrawScaleIndex", out valStr) && cbRefDrawScale != null)
+                {
+                    int idx;
+                    if (int.TryParse(valStr, out idx) && idx >= 0 && idx < cbRefDrawScale.Items.Count) cbRefDrawScale.SelectedIndex = idx;
+                }
+                if (dict.TryGetValue("RefInsertRefnet", out valStr) && chkInsertRefnetJoints != null)
+                {
+                    bool b;
+                    if (bool.TryParse(valStr, out b)) chkInsertRefnetJoints.IsChecked = b;
+                }
+                if (dict.TryGetValue("RefCombinedDrain", out valStr) && chkRefCombinedDrain != null)
+                {
+                    bool b;
+                    if (bool.TryParse(valStr, out b)) chkRefCombinedDrain.IsChecked = b;
+                }
+                if (dict.TryGetValue("RefAnnotations", out valStr) && chkRefAnnotations != null)
+                {
+                    bool b;
+                    if (bool.TryParse(valStr, out b)) chkRefAnnotations.IsChecked = b;
+                }
+                if (dict.TryGetValue("RefAutoFollowMove", out valStr) && chkRefAutoFollowMove != null)
+                {
+                    bool b;
+                    if (bool.TryParse(valStr, out b)) chkRefAutoFollowMove.IsChecked = b;
                 }
 
                 // Plumbing
@@ -1571,15 +1735,10 @@ namespace TaiAiAddin.Views
         {
             try
             {
-                if (cbTmcWidth != null) cbTmcWidth.Text = "300";
-                if (cbTmcHeight != null) cbTmcHeight.Text = "100";
-                if (txtStatus != null) txtStatus.Text = "Đang làm mới giao diện Palette theo mã nguồn mới nhất...";
-
                 Document doc = Application.DocumentManager.MdiActiveDocument;
-                if (doc != null)
-                {
-                    doc.SendStringToExecute("NTTRELOAD\n", true, false, false);
-                }
+                if (doc == null) return;
+                if (txtStatus != null) txtStatus.Text = "Đang quét & tải lại giao diện mới nhất từ thư mục (NTTRELOAD)...";
+                doc.SendStringToExecute("NTTRELOAD ", true, false, false);
             }
             catch { }
         }

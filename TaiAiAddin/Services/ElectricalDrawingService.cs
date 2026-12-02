@@ -95,6 +95,10 @@ namespace TaiAiAddin.Services
             if (doc == null || panel == null) return false;
 
             if (p == null) p = new DrawingParameters();
+            panel.LastOriginX = origin.X;
+            panel.LastOriginY = origin.Y;
+            panel.HasLastOrigin = true;
+            panel.DrawingParams = p.Clone();
 
             if (p.LayoutScheme != LayoutScheme.LayoutBasic)
             {
@@ -226,6 +230,10 @@ namespace TaiAiAddin.Services
                 double busEndX = x0 + totalTableW + 8.0;
 
                 AddLine(btr, tr, new Point3d(busStartX, busY, 0), new Point3d(busEndX, busY, 0), LayerBusbar, 7);
+                if (panel.IsSinglePhasePanel)
+                {
+                    AddText(btr, tr, "BUSBAR 1P+N+PE (220V)", new Point3d(busStartX + 2.0, busY + 2.5, 0), 2.0, AttachmentPoint.BottomLeft, LayerText, 0);
+                }
 
                 // 5. NẠP VÀ PHÂN TÍCH 2 ĐIỂM POINT KẾT NỐI CỦA BLOCK MCCB & DOL
 
@@ -503,7 +511,7 @@ namespace TaiAiAddin.Services
                 {
                     AddOrthogonalWire(btr, tr, actualMccbBot, new Point3d(incomingX, mctCenterY + 4.0, 0), LayerSchematic, 7);
                     DrawMctRings(btr, tr, new Point3d(incomingX, mctCenterY, 0));
-                    AddText(btr, tr, "3xMCT", new Point3d(incomingX - 6.0, mctCenterY, 0), 2.0, AttachmentPoint.MiddleRight, LayerText, 0);
+                    AddText(btr, tr, panel.IsSinglePhasePanel ? "1xCT" : "3xMCT", new Point3d(incomingX - 6.0, mctCenterY, 0), 2.0, AttachmentPoint.MiddleRight, LayerText, 0);
                     AddLine(btr, tr, new Point3d(incomingX, mctCenterY - 4.0, 0), new Point3d(incomingX, busY, 0), LayerSchematic, 7);
                 }
                 else
@@ -605,11 +613,11 @@ namespace TaiAiAddin.Services
                         }
                         else
                         {
-                            double[] lampOffsets = new double[] { 3.0 * lampCadScale, 10.0 * lampCadScale, 17.0 * lampCadScale };
-                            string[] lampNames = new string[] { "R", "Y", "B" };
-                            int[] lampColors = new int[] { 1, 2, 5 };
-                            AddLine(btr, tr, actualLampStart, new Point3d(actualLampStart.X + 20.0 * lampCadScale, actualLampStart.Y, 0), LayerSchematic, 7);
-                            for (int l = 0; l < 3; l++)
+                            double[] lampOffsets = panel.IsSinglePhasePanel ? new double[] { 6.0 * lampCadScale } : new double[] { 3.0 * lampCadScale, 10.0 * lampCadScale, 17.0 * lampCadScale };
+                            string[] lampNames = panel.IsSinglePhasePanel ? new string[] { "220V" } : new string[] { "R", "Y", "B" };
+                            int[] lampColors = panel.IsSinglePhasePanel ? new int[] { 1 } : new int[] { 1, 2, 5 };
+                            AddLine(btr, tr, actualLampStart, new Point3d(actualLampStart.X + (panel.IsSinglePhasePanel ? 10.0 : 20.0) * lampCadScale, actualLampStart.Y, 0), LayerSchematic, 7);
+                            for (int l = 0; l < lampOffsets.Length; l++)
                             {
                                 double lx = actualLampStart.X + lampOffsets[l];
                                 AddCircle(btr, tr, new Point3d(lx, actualLampStart.Y, 0), 1.8 * lampCadScale, LayerSchematic, lampColors[l]);
@@ -856,6 +864,10 @@ namespace TaiAiAddin.Services
 
                     }
 
+                    // Áp dụng tỷ lệ xuất CAD (mặc định 55x) quanh điểm chèn origin trước khi lưu XData/ANCHOR & Group
+                    double cadScale = (p.CadDrawScale > 0.0) ? p.CadDrawScale : 55.0;
+                    PanelStorageService.ScaleEntitiesUniformly(tr, _currentCabinetEntities, origin, cadScale);
+
                     // Lưu toàn bộ cấu hình tủ vào XData của vỏ tủ cabRect
 
                     ResultBuffer rb = PanelStorageService.SerializePanelToXData(panel, origin, p);
@@ -916,7 +928,8 @@ namespace TaiAiAddin.Services
 
                     }
 
-                    Group newG = new Group("Tủ điện " + panel.PanelName, true);
+                    PanelStorageService.AttachAnchorAndRoleXData(tr, panel.PanelName, rb, _currentCabinetEntities, null);
+                    Group newG = new Group("Tủ điện " + panel.PanelName, false);
 
                     foreach (ObjectId id in _currentCabinetEntities)
 
@@ -981,301 +994,121 @@ namespace TaiAiAddin.Services
         /// </summary>
 
         public bool UpdateSingleLineDiagram(Document doc, ElectricalPanel panel, DrawingParameters p)
-
         {
-
             if (doc == null || panel == null) return false;
-
             Editor ed = doc.Editor;
-
             Database db = doc.Database;
-
             Point3d insertPt = Point3d.Origin;
-
             bool foundOld = false;
 
             using (doc.LockDocument())
-
             using (Transaction tr = db.TransactionManager.StartTransaction())
-
             {
+                // 1. Đọc ngược tọa độ thực tế trên bản vẽ CAD (nếu Kỹ sư đã dùng lệnh MOVE kéo cả tủ hoặc kéo từng thiết bị trên CAD)
+                foundOld = PanelStorageService.SyncLivePositionsFromCad(db, tr, panel, p, out insertPt);
 
-                DBDictionary groupDict = (DBDictionary)tr.GetObject(db.GroupDictionaryId, OpenMode.ForWrite);
-
-                string cleanName = "TAIAI_PANEL_" + panel.PanelName.Replace("-", "_").Replace(" ", "_");
-
-                ObjectId oldGroupId = ObjectId.Null;
-
-                if (groupDict.Contains(cleanName))
-
+                // 2. Thu thập toàn bộ đối tượng của tủ (qua Group + qua XData PanelName trên ModelSpace)
+                List<ObjectId> allIds = PanelStorageService.CollectAllPanelEntityIds(db, tr, panel.PanelName);
+                if (allIds.Count > 0)
                 {
-
-                    oldGroupId = groupDict.GetAt(cleanName);
-
-                }
-
-                else
-
-                {
-
-                    foreach (DBDictionaryEntry entry in groupDict)
-
+                    if (!foundOld)
                     {
-
-                        if (entry.Key.StartsWith("TAIAI_PANEL_"))
-
+                        Extents3d totalExt = new Extents3d();
+                        bool hasExt = false;
+                        foreach (ObjectId id in allIds)
                         {
-
-                            oldGroupId = entry.Value;
-
-                            break;
-
-                        }
-
-                    }
-
-                }
-
-                if (oldGroupId != ObjectId.Null && !oldGroupId.IsErased)
-
-                {
-
-                    Group grp = tr.GetObject(oldGroupId, OpenMode.ForWrite) as Group;
-
-                    if (grp != null)
-
-                    {
-
-                        ObjectId[] ids = grp.GetAllEntityIds();
-
-                        foreach (ObjectId id in ids)
-
-                        {
-
                             if (!id.IsErased)
-
                             {
-
-                                DBObject obj = tr.GetObject(id, OpenMode.ForRead);
-
-                                ResultBuffer rb = obj.GetXDataForApplication("TAIAI_PANEL");
-
-                                if (rb != null)
-
+                                Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                                if (ent != null)
                                 {
-
-                                    TypedValue[] tvs = rb.AsArray();
-
-                                    for (int i = 0; i < tvs.Length; i++)
-
+                                    try
                                     {
-
-                                        if (tvs[i].TypeCode == (short)DxfCode.ExtendedDataXCoordinate)
-
-                                        {
-
-                                            insertPt = (Point3d)tvs[i].Value;
-
-                                            foundOld = true;
-
-                                            break;
-
-                                        }
-
-                                    }
-
-                                }
-
-                                if (foundOld) break;
-
-                            }
-
-                        }
-
-                        if (!foundOld && ids.Length > 0)
-
-                        {
-
-                            Extents3d totalExt = new Extents3d();
-
-                            bool hasExt = false;
-
-                            foreach (ObjectId id in ids)
-
-                            {
-
-                                if (!id.IsErased)
-
-                                {
-
-                                    Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
-
-                                    if (ent != null)
-
-                                    {
-
                                         if (!hasExt) { totalExt = ent.GeometricExtents; hasExt = true; }
-
                                         else totalExt.AddExtents(ent.GeometricExtents);
-
                                     }
-
+                                    catch { }
                                 }
-
                             }
-
-                            if (hasExt)
-
-                            {
-
-                                insertPt = totalExt.MinPoint;
-
-                                foundOld = true;
-
-                            }
-
                         }
-
-                        // Xóa BlockReference Bảng chú thích ký hiệu cũ nếu có
-
-                        string legBlockName = "TAIAI_LEGEND_" + panel.PanelName.Replace("-", "_").Replace(" ", "_");
-
-                        BlockTableRecord btrCurr = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
-
-                        foreach (ObjectId entId in btrCurr)
-
+                        if (hasExt)
                         {
-
-                            if (!entId.IsErased)
-
-                            {
-
-                                BlockReference br = tr.GetObject(entId, OpenMode.ForWrite, false, true) as BlockReference;
-
-                                if (br != null)
-
-                                {
-
-                                    BlockTableRecord btrTgt = tr.GetObject(br.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
-
-                                    if (btrTgt != null && btrTgt.Name == legBlockName)
-
-                                    {
-
-                                        br.Erase();
-
-                                    }
-
-                                }
-
-                            }
-
+                            insertPt = totalExt.MinPoint;
+                            foundOld = true;
                         }
-
-                        // Xóa các đối tượng cũ (loc an toan tranh xoa trung AttributeReference)
-
-                        foreach (ObjectId id in ids)
-
-                        {
-
-                            if (id.IsValid && !id.IsNull && !id.IsErased)
-
-                            {
-
-                                try
-
-                                {
-
-                                    DBObject obj = tr.GetObject(id, OpenMode.ForWrite, false, true);
-
-                                    if (obj != null && !(obj is AttributeReference))
-
-                                    {
-
-                                        obj.Erase();
-
-                                    }
-
-                                }
-
-                                catch { }
-
-                            }
-
-                        }
-
-                        grp.Erase();
-
                     }
 
+                    // Xóa toàn bộ thực thể cũ của tủ
+                    foreach (ObjectId id in allIds)
+                    {
+                        if (id.IsValid && !id.IsNull && !id.IsErased)
+                        {
+                            try
+                            {
+                                DBObject obj = tr.GetObject(id, OpenMode.ForWrite, false, true);
+                                if (obj != null && !(obj is AttributeReference))
+                                {
+                                    obj.Erase();
+                                }
+                            }
+                            catch { }
+                        }
+                    }
                 }
+
+                // Xóa Group cũ và Legend cũ nếu có
+                try
+                {
+                    DBDictionary groupDict = (DBDictionary)tr.GetObject(db.GroupDictionaryId, OpenMode.ForWrite);
+                    string cleanName = "TAIAI_PANEL_" + panel.PanelName.Replace("-", "_").Replace(" ", "_");
+                    if (groupDict.Contains(cleanName))
+                    {
+                        Group oldGrp = tr.GetObject(groupDict.GetAt(cleanName), OpenMode.ForWrite) as Group;
+                        if (oldGrp != null) oldGrp.Erase();
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    string legBlockName = "TAIAI_LEGEND_" + panel.PanelName.Replace("-", "_").Replace(" ", "_");
+                    BlockTableRecord btrCurr = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
+                    foreach (ObjectId entId in btrCurr)
+                    {
+                        if (!entId.IsErased)
+                        {
+                            BlockReference br = tr.GetObject(entId, OpenMode.ForWrite, false, true) as BlockReference;
+                            if (br != null)
+                            {
+                                BlockTableRecord btrTgt = tr.GetObject(br.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                                if (btrTgt != null && btrTgt.Name == legBlockName)
+                                {
+                                    br.Erase();
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
 
                 tr.Commit();
-
             }
 
-            // Nếu không tự tìm thấy, nhắc người dùng click chọn 1 đối tượng trên tủ cũ
-
-            if (!foundOld)
-
+            if (!foundOld && panel.HasLastOrigin)
             {
-
-                PromptEntityOptions peo = new PromptEntityOptions("\n[TaiAi] Chọn một đối tượng bất kỳ trên sơ đồ tủ điện cũ cần cập nhật (hoặc Enter để chọn điểm mới): ");
-
-                peo.AllowNone = true;
-
-                PromptEntityResult per = ed.GetEntity(peo);
-
-                if (per.Status == PromptStatus.OK)
-
-                {
-
-                    using (doc.LockDocument())
-
-                    using (Transaction tr = db.TransactionManager.StartTransaction())
-
-                    {
-
-                        Entity ent = tr.GetObject(per.ObjectId, OpenMode.ForWrite) as Entity;
-
-                        if (ent != null)
-
-                        {
-
-                            insertPt = ent.GeometricExtents.MinPoint;
-
-                            ent.Erase();
-
-                            foundOld = true;
-
-                        }
-
-                        tr.Commit();
-
-                    }
-
-                }
-
+                insertPt = new Point3d(panel.LastOriginX, panel.LastOriginY, 0);
+                foundOld = true;
             }
 
-            // Nếu vẫn chưa có điểm đặt, hỏi điểm chèn mới
-
             if (!foundOld)
-
             {
-
                 PromptPointOptions ppo = new PromptPointOptions("\n[TaiAi] Chọn điểm đặt Sơ đồ nguyên lý tủ điện trên bản vẽ: ");
-
                 PromptPointResult ppr = ed.GetPoint(ppo);
-
                 if (ppr.Status != PromptStatus.OK) return false;
-
                 insertPt = ppr.Value;
-
             }
 
             return DrawSingleLineDiagram(doc, panel, insertPt, p);
-
         }
 
         #region Block Points & Placement Helpers
@@ -1458,9 +1291,62 @@ namespace TaiAiAddin.Services
 
                 AddOrthogonalWire(btr, tr, new Point3d(lineX, fromY, 0), worldTop, LayerSchematic, 7);
 
-                BlockReference blkRef = new BlockReference(insertPos, blockId);
-                blkRef.Rotation = rotation;
-                blkRef.ScaleFactors = new Scale3d(brkScale, brkScale, 1.0);
+                ObjectId effectiveBlockId = blockId;
+                Point3d effectivePos = insertPos;
+                double effectiveRot = rotation;
+                double effectiveScale = brkScale;
+
+                bool isRcboSpec = !string.IsNullOrEmpty(spec) && (spec.ToUpper().Contains("RCBO") || spec.ToUpper().Contains("RCCB"));
+                if (isRcboSpec)
+                {
+                    try
+                    {
+                        BlockTable btCur = (BlockTable)tr.GetObject(btr.Database.BlockTableId, OpenMode.ForRead);
+                        if (btCur.Has("RCBO"))
+                        {
+                            ObjectId rcboId = btCur["RCBO"];
+                            BlockTableRecord rcboDef = (BlockTableRecord)tr.GetObject(rcboId, OpenMode.ForRead);
+                            Extents3d? rExt = null;
+                            foreach (ObjectId eid in rcboDef)
+                            {
+                                Entity ent = tr.GetObject(eid, OpenMode.ForRead) as Entity;
+                                if (ent != null)
+                                {
+                                    try
+                                    {
+                                        Extents3d eExt = ent.GeometricExtents;
+                                        if (!rExt.HasValue) rExt = eExt;
+                                        else { Extents3d tmp = rExt.Value; tmp.AddExtents(eExt); rExt = tmp; }
+                                    }
+                                    catch { }
+                                }
+                            }
+                            effectiveBlockId = rcboId;
+                            if (rExt.HasValue)
+                            {
+                                double rw = Math.Abs(rExt.Value.MaxPoint.X - rExt.Value.MinPoint.X);
+                                double rh = Math.Abs(rExt.Value.MaxPoint.Y - rExt.Value.MinPoint.Y);
+                                double rMax = Math.Max(rw, rh);
+                                effectiveScale = (rMax > 0.01 ? (dist / rMax) : (1.0 / 150.0)) * brkScale;
+                                double baseR = (rw > rh * 1.15) ? (-Math.PI / 2.0) : 0.0;
+                                effectiveRot = baseR + brkRot;
+                                double gcx = (rExt.Value.MinPoint.X + rExt.Value.MaxPoint.X) / 2.0;
+                                double gcy = (rExt.Value.MinPoint.Y + rExt.Value.MaxPoint.Y) / 2.0;
+                                double rc = Math.Cos(effectiveRot);
+                                double rs = Math.Sin(effectiveRot);
+                                effectivePos = new Point3d(
+                                    actualCenterX - (gcx * rc - gcy * rs) * effectiveScale,
+                                    actualCenterY - (gcx * rs + gcy * rc) * effectiveScale,
+                                    0.0);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                BlockReference blkRef = new BlockReference(effectivePos, effectiveBlockId);
+                blkRef.Rotation = effectiveRot;
+                blkRef.ScaleFactors = new Scale3d(effectiveScale, effectiveScale, effectiveScale);
                 blkRef.Layer = LayerSchematic;
 
                 btr.AppendEntity(blkRef);
@@ -1880,6 +1766,7 @@ namespace TaiAiAddin.Services
             PreloadBlock(db, "MCT", "MCT.dwg", new string[] { "mct.dwg" });
 
             PreloadBlock(db, "DOL", "DOL.dwg", new string[] { "dol.dwg" });
+            PreloadBlock(db, "RCBO", "RCBO.dwg", new string[] { "rcbo.dwg" });
 
         }
 
@@ -1916,13 +1803,31 @@ namespace TaiAiAddin.Services
                 if (string.IsNullOrEmpty(dwgPath) || !File.Exists(dwgPath)) return;
 
                 using (Database sourceDb = new Database(false, true))
-
                 {
-
                     sourceDb.ReadDwgFile(dwgPath, FileOpenMode.OpenForReadAndAllShare, true, "");
 
-                    targetDb.Insert(blockName, sourceDb, true);
+                    ObjectId existingSrcBlockId = ObjectId.Null;
+                    using (Transaction trSrc = sourceDb.TransactionManager.StartTransaction())
+                    {
+                        BlockTable btSrc = (BlockTable)trSrc.GetObject(sourceDb.BlockTableId, OpenMode.ForRead);
+                        if (btSrc.Has(blockName))
+                        {
+                            existingSrcBlockId = btSrc[blockName];
+                        }
+                        trSrc.Commit();
+                    }
 
+                    if (existingSrcBlockId != ObjectId.Null)
+                    {
+                        ObjectIdCollection ids = new ObjectIdCollection();
+                        ids.Add(existingSrcBlockId);
+                        IdMapping mapping = new IdMapping();
+                        sourceDb.WblockCloneObjects(ids, targetDb.BlockTableId, mapping, DuplicateRecordCloning.Ignore, false);
+                    }
+                    else
+                    {
+                        targetDb.Insert(blockName, sourceDb, true);
+                    }
                 }
 
             }
@@ -2855,18 +2760,20 @@ namespace TaiAiAddin.Services
         private static string ExtractPanelNameFromText(string text)
         {
             if (string.IsNullOrEmpty(text)) return null;
-            string t = text.Trim();
-            var mPrefix = System.Text.RegularExpressions.Regex.Match(t, @"(?:TÊN\s+TỦ(?:[^\w:]*)?:?|TỦ\s+SỐ:?|TỦ:)\s*([A-Za-z0-9\-_]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (mPrefix.Success && mPrefix.Groups[1].Value.Length > 2)
+            string t = CleanMTextContent(text).Trim();
+            var mSld = System.Text.RegularExpressions.Regex.Match(t, @"(?:SƠ\s+ĐỒ\s+NGUYÊN\s+LÝ\s+TỦ(?:\s+ĐIỆN)?\s*:?)\s*([A-Za-z0-9][A-Za-z0-9\s\-_.]{1,30})$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mSld.Success)
             {
-                return mPrefix.Groups[1].Value.Trim().ToUpperInvariant();
+                string val = mSld.Groups[1].Value.Trim().ToUpperInvariant();
+                if (val.Length >= 2) return val;
             }
-            var mSld = System.Text.RegularExpressions.Regex.Match(t, @"(?:SƠ\s+ĐỒ\s+NGUYÊN\s+LÝ\s+TỦ\s+ĐIỆN)\s+([A-Za-z0-9\-_]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (mSld.Success && mSld.Groups[1].Value.Length > 2)
+            var mPrefix = System.Text.RegularExpressions.Regex.Match(t, @"(?:TÊN\s+TỦ(?:\s+ĐIỆN)?(?:[^\w:]*)?:?|TỦ\s+ĐIỆN\s*:|TỦ\s+SỐ:?|TỦ:)\s*([A-Za-z0-9][A-Za-z0-9\s\-_.]{1,30})$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mPrefix.Success)
             {
-                return mSld.Groups[1].Value.Trim().ToUpperInvariant();
+                string val = mPrefix.Groups[1].Value.Trim().ToUpperInvariant();
+                if (val.Length >= 2 && !val.Contains("VỊ TRÍ")) return val;
             }
-            var mDirect = System.Text.RegularExpressions.Regex.Match(t, @"^(?:DB|MDB|MSB|LP|PP|MCC|ATS)[-_][A-Za-z0-9-_]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var mDirect = System.Text.RegularExpressions.Regex.Match(t, @"^(?:DB|MDB|MSB|SDB|LP|PP|MCC|ATS)\s*[-_]\s*[A-Za-z0-9\-_]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (mDirect.Success)
             {
                 return mDirect.Value.Trim().ToUpperInvariant();
@@ -3106,18 +3013,1118 @@ namespace TaiAiAddin.Services
             catch { }
             return null;
         }
-
-
-        /// <summary>
+
+
+
+
+        /// <summary>
+
         /// Thử khôi phục toàn bộ đối tượng ElectricalPanel từ XData lưu trên bản vẽ CAD
 
         /// </summary>
+
+        public static string CleanMTextContent(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            string s = raw.Replace("\\P", " ").Replace("\n", " ").Replace("\r", " ");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"\\[A-Za-z0-9]+[^;]*;", "");
+            s = s.Replace("{", "").Replace("}", "");
+            return s.Trim();
+        }
+
+        private static void ExtractTextsFromEntity(Entity ent, Transaction tr, Matrix3d parentTransform, List<CadTextItem> outList, int depth = 0)
+        {
+            if (ent == null || depth > 3) return;
+            try
+            {
+                if (ent is DBText)
+                {
+                    DBText dt = (DBText)ent;
+                    string txt = CleanMTextContent(dt.TextString);
+                    if (!string.IsNullOrEmpty(txt))
+                    {
+                        Point3d pt = dt.Position.TransformBy(parentTransform);
+                        double h = dt.Height > 0 ? dt.Height : 2.0;
+                        try
+                        {
+                            Extents3d ext = dt.GeometricExtents;
+                            Point3d pMin = ext.MinPoint.TransformBy(parentTransform);
+                            Point3d pMax = ext.MaxPoint.TransformBy(parentTransform);
+                            pt = new Point3d((pMin.X + pMax.X) / 2.0, (pMin.Y + pMax.Y) / 2.0, 0);
+                            double extMinDim = Math.Min(Math.Abs(pMax.X - pMin.X), Math.Abs(pMax.Y - pMin.Y));
+                            if (extMinDim > 0.2) h = Math.Max(h, extMinDim);
+                        }
+                        catch
+                        {
+                            if (dt.Justify != AttachmentPoint.BaseLeft && dt.AlignmentPoint.DistanceTo(Point3d.Origin) > 1e-4)
+                                pt = dt.AlignmentPoint.TransformBy(parentTransform);
+                        }
+                        outList.Add(new CadTextItem { Text = txt, X = pt.X, Y = pt.Y, H = h, Rotation = dt.Rotation });
+                    }
+                }
+                else if (ent is MText)
+                {
+                    MText mt = (MText)ent;
+                    string txt = CleanMTextContent(mt.Contents);
+                    if (!string.IsNullOrEmpty(txt))
+                    {
+                        Point3d pt = mt.Location.TransformBy(parentTransform);
+                        double h = mt.TextHeight > 0 ? mt.TextHeight : 2.0;
+                        try
+                        {
+                            Extents3d ext = mt.GeometricExtents;
+                            Point3d pMin = ext.MinPoint.TransformBy(parentTransform);
+                            Point3d pMax = ext.MaxPoint.TransformBy(parentTransform);
+                            pt = new Point3d((pMin.X + pMax.X) / 2.0, (pMin.Y + pMax.Y) / 2.0, 0);
+                        }
+                        catch { }
+                        outList.Add(new CadTextItem { Text = txt, X = pt.X, Y = pt.Y, H = h, Rotation = mt.Rotation });
+                    }
+                }
+                else if (ent is Table)
+                {
+                    Table tb = (Table)ent;
+                    for (int r = 0; r < tb.Rows.Count; r++)
+                    {
+                        for (int c = 0; c < tb.Columns.Count; c++)
+                        {
+                            try
+                            {
+                                string cellTxt = CleanMTextContent(tb.Cells[r, c].TextString);
+                                if (!string.IsNullOrEmpty(cellTxt))
+                                {
+                                    Point3d cpt = tb.AttachmentPoint(r, c).TransformBy(parentTransform);
+                                    outList.Add(new CadTextItem { Text = cellTxt, X = cpt.X, Y = cpt.Y, H = 2.0 });
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                else if (ent is BlockReference)
+                {
+                    BlockReference br = (BlockReference)ent;
+                    Matrix3d combined = parentTransform.PreMultiplyBy(br.BlockTransform);
+                    foreach (ObjectId attId in br.AttributeCollection)
+                    {
+                        if (!attId.IsValid || attId.IsErased) continue;
+                        AttributeReference att = tr.GetObject(attId, OpenMode.ForRead) as AttributeReference;
+                        if (att != null)
+                        {
+                            string atxt = CleanMTextContent(att.TextString);
+                            if (!string.IsNullOrEmpty(atxt))
+                            {
+                                Point3d apt = att.Position.TransformBy(parentTransform);
+                                try
+                                {
+                                    Extents3d ext = att.GeometricExtents;
+                                    Point3d pMin = ext.MinPoint.TransformBy(parentTransform);
+                                    Point3d pMax = ext.MaxPoint.TransformBy(parentTransform);
+                                    apt = new Point3d((pMin.X + pMax.X) / 2.0, (pMin.Y + pMax.Y) / 2.0, 0);
+                                }
+                                catch { }
+                                outList.Add(new CadTextItem { Text = atxt, X = apt.X, Y = apt.Y, H = att.Height > 0 ? att.Height : 2.0 });
+                            }
+                        }
+                    }
+                    if (depth < 2 && br.BlockTableRecord.IsValid && !br.BlockTableRecord.IsErased)
+                    {
+                        BlockTableRecord btr = tr.GetObject(br.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                        if (btr != null)
+                        {
+                            foreach (ObjectId subId in btr)
+                            {
+                                if (!subId.IsValid || subId.IsErased) continue;
+                                Entity subEnt = tr.GetObject(subId, OpenMode.ForRead) as Entity;
+                                if (subEnt is DBText || subEnt is MText || subEnt is BlockReference)
+                                {
+                                    ExtractTextsFromEntity(subEnt, tr, combined, outList, depth + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsBreakerToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            if (u.StartsWith("MCB") || u.StartsWith("MCCB") || u.StartsWith("ACB") || u.StartsWith("RCBO") || u.StartsWith("RCCB") || u.StartsWith("ELCB"))
+                return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(u, @"\b(MCB|MCCB|RCBO|RCCB|ACB)\b.*\d+\s*A");
+        }
+
+        private static bool IsBreakerSubPartToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            if (IsBreakerToken(u)) return true;
+            // VD: "1P-6kA", "2P-10kA", "3P-16kA", "2P-30mA", "20A", "16A", "63A", "1P", "2P", "3P", "4P", "6kA", "10kA"
+            if (System.Text.RegularExpressions.Regex.IsMatch(u, @"^[1234]P(\+N)?(\s*[-/]\s*\d+(\.\d+)?\s*(KA|MA|A))?(\s+\d+\s*A)?$"))
+                return true;
+            if (System.Text.RegularExpressions.Regex.IsMatch(u, @"^\d+(\.\d+)?\s*KA(\s+\d+\s*A)?$"))
+                return true;
+            if (System.Text.RegularExpressions.Regex.IsMatch(u, @"^\d{1,4}\s*A$"))
+                return true;
+            return false;
+        }
+
+        private static string ReconstructBreakerAt(CadTextItem headAnchor, List<CadTextItem> allTexts, double colW)
+        {
+            if (headAnchor == null || allTexts == null) return "";
+            double tolX = colW * 0.44;
+            var parts = allTexts
+                .Where(t => Math.Abs(t.X - headAnchor.X) <= tolX
+                    && t.Y <= headAnchor.Y + colW * 0.18
+                    && t.Y >= headAnchor.Y - colW * 0.78
+                    && IsBreakerSubPartToken(t.Text)
+                    && (t == headAnchor || !IsBreakerToken(t.Text) || Math.Abs(t.Y - headAnchor.Y) <= colW * 0.12))
+                .OrderByDescending(t => t.Y)
+                .ThenBy(t => t.X)
+                .Select(t => t.Text.Trim())
+                .ToList();
+
+            List<string> uniqueParts = new List<string>();
+            foreach (string p in parts)
+            {
+                if (!uniqueParts.Any(u => string.Equals(u, p, StringComparison.OrdinalIgnoreCase)))
+                    uniqueParts.Add(p);
+            }
+            return uniqueParts.Count > 0 ? string.Join(" ", uniqueParts) : headAnchor.Text.Trim();
+        }
+
+        private static string InferBreakerTypeFromSpec(string breakerSpec, bool is3P)
+        {
+            if (string.IsNullOrEmpty(breakerSpec))
+                return is3P ? "MCCB 3P" : "MCB 1P";
+            string bu = breakerSpec.ToUpperInvariant();
+            string poles = is3P ? "3P" : "1P";
+            if (bu.Contains("4P")) poles = "4P";
+            else if (bu.Contains("3P+N")) poles = "3P+N";
+            else if (bu.Contains("3P")) poles = "3P";
+            else if (bu.Contains("1P+N")) poles = "1P+N";
+            else if (bu.Contains("2P")) poles = "2P";
+            else if (bu.Contains("1P")) poles = "1P";
+
+            if (bu.Contains("RCBO"))
+                return (poles == "4P" || poles == "3P" || poles == "3P+N") ? "RCBO 4P" : "RCBO 2P";
+            if (bu.Contains("RCCB"))
+                return (poles == "4P" || poles == "3P" || poles == "3P+N") ? "RCCB 4P" : "RCCB 2P";
+            if (bu.Contains("MCCB") || bu.Contains("ACB"))
+                return "MCCB " + ((poles == "1P+N") ? "2P" : ((poles == "3P+N") ? "4P" : poles));
+            return "MCB " + ((poles == "1P+N") ? "2P" : ((poles == "3P+N") ? "4P" : poles));
+        }
+
+        private static bool IsSinglePhaseBreakerSpec(string spec)
+        {
+            if (string.IsNullOrEmpty(spec)) return false;
+            string u = spec.ToUpperInvariant();
+            return System.Text.RegularExpressions.Regex.IsMatch(u, @"\b(1P|2P|1P\+N)(?=[\s\-/]|$)");
+        }
+
+        private static bool IsThreePhaseBreakerSpec(string spec)
+        {
+            if (string.IsNullOrEmpty(spec)) return false;
+            string u = spec.ToUpperInvariant();
+            return System.Text.RegularExpressions.Regex.IsMatch(u, @"\b(3P|4P|3P\+N)(?=[\s\-/]|$)");
+        }
+
+        private static bool IsCableToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            if (u.Contains("CU/") || u.Contains("CU//") || u.Contains("XLPE") || u.Contains("PVC") || u.Contains("MM2"))
+                return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(u, @"\d+\s*[XC]\s*\d+(\.\d+)?");
+        }
+
+        private static bool TryParseStarterToken(string s, out StarterType starter)
+        {
+            starter = StarterType.Direct;
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            if (u == "DOL" || u == "DIRECT ON LINE") { starter = StarterType.DOL; return true; }
+            if (u == "Y - Δ" || u == "Y-Δ" || u == "Y/D" || u == "Y-D" || u == "STAR-DELTA" || u.Contains("SAO")) { starter = StarterType.StarDelta; return true; }
+            if (u == "VFD" || u == "INVERTER" || u == "VVVF" || u == "BIẾN TẦN") { starter = StarterType.VFD; return true; }
+            if (u == "SOFT STARTER" || u == "SOFTSTARTER" || u == "SS") { starter = StarterType.SoftStarter; return true; }
+            if (u == "-") return true;
+            return false;
+        }
+
+        private static bool IsStrictCircuitTagToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            return System.Text.RegularExpressions.Regex.IsMatch(u, @"^(C|L|P|F|M|DB|Q)\s*[-_]?\d{1,3}[A-Z]?$");
+        }
+
+        private static bool IsCircuitTagToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            string u = s.Trim().ToUpperInvariant();
+            return IsStrictCircuitTagToken(u)
+                || System.Text.RegularExpressions.Regex.IsMatch(u, @"^(SP|SPARE)\s*[-_]?\d{0,3}[A-Z]?$")
+                || u.StartsWith("SPARE");
+        }
+
+        private static bool IsVerticalTableHeaderText(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return true;
+            string u = s.Trim().ToUpperInvariant();
+            if (u == "R" || u == "Y" || u == "B" || u == "A" || u == "C" || u == "N" || u == "PE" || u == "E" || u == "-")
+                return true;
+            if (u.Contains("SƠ ĐỒ NGUYÊN LÝ") || u.Contains("PHỤ TẢI") || u.Contains("LOAD NAME") || u == "LOAD"
+                || u.Contains("SỐ MẠCH") || u.Contains("CIRCUIT") || u == "CCT"
+                || u.Contains("CÔNG SUẤT") || u.Contains("LOAD (KW)") || u.Contains("LOAD(KW)") || u.Contains("LOAD (W)")
+                || u.Contains("CẤP NGUỒN TỪ") || u.Contains("TỦ ĐIỆN:") || u.Contains("TÊN TỦ")
+                || u.Contains("BUSBAR") || u.Contains("3XMCT") || u.Contains("1XCT") || u.Contains("FUSE")
+                || u.Contains("R < 4") || u.Contains("OHM") || u.Contains("ΔI 30MA"))
+                return true;
+            return PanelStorageService.IsInvalidOrHeaderLoad(s);
+        }
+
+        /// <summary>
+        /// Quét ngược vùng chọn bất kỳ trên bản vẽ AutoCAD (Sơ đồ Hàng Ngang hoặc Cột Dọc) để chuyển thành ElectricalPanel chuẩn của Tools.
+        /// Bảo toàn 100% quy cách CB, Cáp, Số mạch (P1..Pn / C01..Cn) và Tên phụ tải gốc đọc được từ bản vẽ.
+        /// </summary>
+        public static ElectricalPanel ScanPanelFromCadSelection(ObjectId[] selectedIds, Transaction tr, Database db, string defaultPanelName = "DB-SCAN-01")
+        {
+            if (selectedIds == null || selectedIds.Length == 0 || tr == null) return null;
+
+            List<CadTextItem> textItems = new List<CadTextItem>();
+            foreach (ObjectId id in selectedIds)
+            {
+                if (!id.IsValid || id.IsNull || id.IsErased) continue;
+                Entity ent = tr.GetObject(id, OpenMode.ForRead, false, true) as Entity;
+                if (ent == null) continue;
+                ExtractTextsFromEntity(ent, tr, Matrix3d.Identity, textItems, 0);
+            }
+
+            if (textItems.Count == 0) return null;
+
+            string detectedPanelName = "";
+            string detectedParentName = "MSB";
+            double detectedKdt = 0.85;
+            string detectedMainBreaker = "";
+            string detectedMainCable = "";
+
+            // 1. Quét thông tin chung của tủ (Tên tủ từ tiêu đề "SƠ ĐỒ NGUYÊN LÝ TỦ ĐIỆN DB - AC" hoặc "TÊN TỦ:", Từ tủ, Hệ số đồng thời)
+            var sortedTopDown = textItems.OrderByDescending(t => t.Y).ThenBy(t => t.X).ToList();
+            for (int i = 0; i < sortedTopDown.Count; i++)
+            {
+                string s = sortedTopDown[i].Text.Trim();
+                string u = s.ToUpperInvariant();
+
+                if (string.IsNullOrEmpty(detectedPanelName))
+                {
+                    string extracted = ExtractPanelNameFromText(s);
+                    if (!string.IsNullOrEmpty(extracted))
+                    {
+                        detectedPanelName = extracted;
+                    }
+                }
+
+                // Quét hệ số đồng thời (Ksd = 0.8 / Kđt = 0.85 / Ks = 0.8) ở góc trên tủ
+                var mKsd = System.Text.RegularExpressions.Regex.Match(s, @"(?:K\s*(?:SD|Đ?T|S)|HỆ\s*SỐ\s*ĐỒNG\s*THỜI)\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (mKsd.Success)
+                {
+                    double kVal;
+                    if (double.TryParse(mKsd.Groups[1].Value.Replace(",", "."), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out kVal))
+                    {
+                        if (kVal >= 0.1 && kVal <= 1.0) detectedKdt = kVal;
+                    }
+                }
+
+                if (u.StartsWith("TÊN TỦ") || u.StartsWith("TEN TU") || u.StartsWith("TỦ ĐIỆN:") || u.StartsWith("PANEL:"))
+                {
+                    int colon = s.IndexOf(':');
+                    if (colon >= 0 && colon + 1 < s.Length)
+                    {
+                        string after = s.Substring(colon + 1).Trim();
+                        if (!string.IsNullOrEmpty(after)) detectedPanelName = after;
+                    }
+                    if (string.IsNullOrEmpty(detectedPanelName))
+                    {
+                        var rightTxt = textItems
+                            .Where(t => Math.Abs(t.Y - sortedTopDown[i].Y) <= 3.5 && t.X > sortedTopDown[i].X + 1.0 && t.X < sortedTopDown[i].X + 120.0)
+                            .OrderBy(t => t.X)
+                            .FirstOrDefault();
+                        if (rightTxt != null && !rightTxt.Text.ToUpperInvariant().Contains("VỊ TRÍ"))
+                            detectedPanelName = rightTxt.Text.Trim();
+                    }
+                }
+                else if (u.StartsWith("TỪ TỦ") || u.StartsWith("FROM:"))
+                {
+                    int colon = s.IndexOf(':');
+                    if (colon >= 0 && colon + 1 < s.Length)
+                    {
+                        string after = s.Substring(colon + 1).Trim();
+                        if (!string.IsNullOrEmpty(after)) detectedParentName = after;
+                    }
+                    else
+                    {
+                        var rightTxt = textItems
+                            .Where(t => Math.Abs(t.Y - sortedTopDown[i].Y) <= 3.5 && t.X > sortedTopDown[i].X + 1.0 && t.X < sortedTopDown[i].X + 120.0)
+                            .OrderBy(t => t.X)
+                            .FirstOrDefault();
+                        if (rightTxt != null && !rightTxt.Text.ToUpperInvariant().Contains("KÍCH THƯỚC"))
+                            detectedParentName = rightTxt.Text.Trim();
+                    }
+                }
+                else if (string.IsNullOrEmpty(detectedPanelName) && System.Text.RegularExpressions.Regex.IsMatch(u, @"^(MSB|MDB|DB|SDB|LP|PP|MCC|ACP|TĐ)\s*[-_.]\s*[A-Z0-9\-_.]{1,18}$"))
+                {
+                    detectedPanelName = s;
+                }
+            }
+
+            // 2. PHÁT HIỆN HƯỚNG SƠ ĐỒ: CỘT DỌC (Layout Basic, VD: P1..P9 nằm ngang cùng hàng Y) hay HÀNG NGANG (Kiểu Miền Nam, C01..Cn nằm dọc cùng cột X)
+            var strictTags = textItems.Where(t => IsStrictCircuitTagToken(t.Text)).ToList();
+            double refH = 2.0;
+            if (strictTags.Count > 0)
+            {
+                var heights = strictTags.Select(t => t.H).Where(h => h > 0.1).OrderBy(h => h).ToList();
+                if (heights.Count > 0) refH = heights[heights.Count / 2];
+            }
+            double tagBandTol = Math.Max(3.5, refH * 2.2);
+
+            List<List<CadTextItem>> horizTagBands = new List<List<CadTextItem>>();
+            foreach (var st in strictTags.OrderBy(t => t.X))
+            {
+                var band = horizTagBands.FirstOrDefault(b => Math.Abs(st.Y - b.Average(x => x.Y)) <= tagBandTol);
+                if (band != null)
+                {
+                    if (!band.Any(x => Math.Abs(x.X - st.X) <= refH * 1.2))
+                        band.Add(st);
+                }
+                else
+                {
+                    horizTagBands.Add(new List<CadTextItem> { st });
+                }
+            }
+            var bestHorizTagBand = horizTagBands.OrderByDescending(b => b.Count).FirstOrDefault();
+            int maxHorizCircuitTags = bestHorizTagBand != null ? bestHorizTagBand.Count : 0;
+
+            List<List<CadTextItem>> vertTagCols = new List<List<CadTextItem>>();
+            foreach (var st in strictTags.OrderByDescending(t => t.Y))
+            {
+                var col = vertTagCols.FirstOrDefault(c => Math.Abs(st.X - c.Average(x => x.X)) <= tagBandTol);
+                if (col != null)
+                {
+                    if (!col.Any(x => Math.Abs(x.Y - st.Y) <= refH * 1.2))
+                        col.Add(st);
+                }
+                else
+                {
+                    vertTagCols.Add(new List<CadTextItem> { st });
+                }
+            }
+            int maxVertCircuitTags = vertTagCols.Count > 0 ? vertTagCols.Max(c => c.Count) : 0;
+
+            // Kiểm tra thêm hàng cáp xoay dọc cùng nằm trên 1 dải Y
+            var allCableTokens = textItems.Where(t => IsCableToken(t.Text)).OrderBy(t => t.X).ToList();
+            int maxHorizCables = 0;
+            List<CadTextItem> bestHorizCableBand = null;
+            if (allCableTokens.Count >= 2)
+            {
+                List<List<CadTextItem>> cableBands = new List<List<CadTextItem>>();
+                foreach (var cb in allCableTokens)
+                {
+                    var band = cableBands.FirstOrDefault(b => Math.Abs(cb.Y - b.Average(x => x.Y)) <= tagBandTol * 2.5);
+                    if (band != null)
+                    {
+                        if (!band.Any(x => Math.Abs(x.X - cb.X) <= refH * 1.5))
+                            band.Add(cb);
+                    }
+                    else
+                    {
+                        cableBands.Add(new List<CadTextItem> { cb });
+                    }
+                }
+                bestHorizCableBand = cableBands.OrderByDescending(b => b.Count).FirstOrDefault();
+                maxHorizCables = bestHorizCableBand != null ? bestHorizCableBand.Count : 0;
+            }
+
+            bool isVerticalSchedule = (maxHorizCircuitTags >= 2 && maxHorizCircuitTags >= maxVertCircuitTags)
+                || (maxHorizCables >= 2 && maxVertCircuitTags < 2);
+
+            List<ElectricalLoad> finalLoads = new List<ElectricalLoad>();
+            bool isVerticalScanned = false;
+            double scannedColW = 0.0;
+
+            // 3A. QUÉT SƠ ĐỒ DẠNG CỘT DỌC (LAYOUT BASIC / BẢNG ĐỨNG: P1..P9, ODU-GF-01..SPARE)
+            if (isVerticalSchedule)
+            {
+                List<double> colCentersX = new List<double>();
+                double circuitBandY = 0;
+
+                if (bestHorizTagBand != null && bestHorizTagBand.Count >= 2)
+                {
+                    var orderedTags = bestHorizTagBand.OrderBy(t => t.X).ToList();
+                    circuitBandY = orderedTags.Average(t => t.Y);
+                    foreach (var tg in orderedTags)
+                    {
+                        colCentersX.Add(tg.X);
+                    }
+                }
+                else if (bestHorizCableBand != null && bestHorizCableBand.Count >= 2)
+                {
+                    var orderedCbs = bestHorizCableBand.OrderBy(t => t.X).ToList();
+                    circuitBandY = orderedCbs.Average(t => t.Y) - 45.0;
+                    foreach (var cb in orderedCbs)
+                    {
+                        colCentersX.Add(cb.X);
+                    }
+                }
+
+                // Tính bề rộng cột trung vị (colW) từ khoảng cách X giữa các cột liền kề
+                double colW = 26.0;
+                if (colCentersX.Count >= 2)
+                {
+                    List<double> diffs = new List<double>();
+                    for (int k = 0; k < colCentersX.Count - 1; k++)
+                    {
+                        double dx = colCentersX[k + 1] - colCentersX[k];
+                        if (dx > refH * 1.5) diffs.Add(dx);
+                    }
+                    if (diffs.Count > 0)
+                    {
+                        diffs.Sort();
+                        colW = diffs[diffs.Count / 2];
+                    }
+                }
+                scannedColW = colW;
+
+                double tolX = Math.Max(refH * 1.4, colW * 0.46);
+                double firstColX = colCentersX.Count > 0 ? colCentersX[0] : 0;
+                double headerMaxX = firstColX - tolX;
+
+                // Bổ sung các cột SPARE ở bên phải nếu cột đó không có mã P1..Pn mà ghi trực tiếp "SPARE"
+                var extraSpares = textItems
+                    .Where(t => t.X > firstColX - tolX * 0.5
+                        && t.Y <= circuitBandY + tagBandTol * 1.5
+                        && t.Y >= circuitBandY - colW * 3.5
+                        && (t.Text.Trim().ToUpperInvariant().StartsWith("SPARE") || t.Text.Trim().ToUpperInvariant().Contains("DỰ PHÒNG")))
+                    .OrderBy(t => t.X)
+                    .ToList();
+                foreach (var sp in extraSpares)
+                {
+                    if (!colCentersX.Any(cx => Math.Abs(cx - sp.X) <= tolX))
+                    {
+                        colCentersX.Add(sp.X);
+                    }
+                }
+                colCentersX.Sort();
+
+                // Phân tích cột Header bên trái bảng (X < headerMaxX) để tìm tọa độ Y của 3 dòng pha R, Y, B và đơn vị kW/W
+                double? phaseRY = null, phaseYY = null, phaseBY = null;
+                bool headerIsWatt = false;
+                foreach (var ht in textItems.Where(t => t.X < headerMaxX))
+                {
+                    string hu = ht.Text.Trim().ToUpperInvariant();
+                    if (hu.Contains("(W)") && !hu.Contains("KW")) headerIsWatt = true;
+                    if (ht.Y > circuitBandY + refH)
+                    {
+                        if (hu == "R" || hu == "A") phaseRY = ht.Y;
+                        else if (hu == "Y") phaseYY = ht.Y;
+                        else if (hu == "B" || hu == "C")
+                        {
+                            if (!phaseYY.HasValue && hu == "B" && phaseRY.HasValue) phaseYY = ht.Y;
+                            else phaseBY = ht.Y;
+                        }
+                    }
+                }
+
+                // Xác định dải Y của Cáp nhánh và CB nhánh phía trên bảng
+                var colCableItems = textItems
+                    .Where(t => t.X >= headerMaxX && t.Y > circuitBandY + refH * 2.0 && IsCableToken(t.Text))
+                    .ToList();
+                double cableBandY = colCableItems.Count > 0
+                    ? colCableItems.Average(t => t.Y)
+                    : (circuitBandY + colW * 2.2);
+                double powerBandMaxY = colCableItems.Count > 0
+                    ? (colCableItems.Min(t => t.Y) - refH * 1.5)
+                    : (circuitBandY + colW * 1.6);
+
+                // Tìm dải Y của CB nhánh (hàng MCB/MCCB/RCBO có nhiều lộ nằm ngay phía trên vùng cáp) và CB tổng (nằm cao hơn thanh cái)
+                var breakerHeadItems = textItems
+                    .Where(t => t.Y > circuitBandY + colW * 0.8 && IsBreakerToken(t.Text))
+                    .OrderBy(t => t.Y)
+                    .ToList();
+                List<List<CadTextItem>> breakerBands = new List<List<CadTextItem>>();
+                double brkBandTolY = Math.Max(refH * 2.5, colW * 0.35);
+                foreach (var bi in breakerHeadItems)
+                {
+                    var bBand = breakerBands.FirstOrDefault(b => Math.Abs(bi.Y - b.Average(x => x.Y)) <= brkBandTolY);
+                    if (bBand != null) bBand.Add(bi);
+                    else breakerBands.Add(new List<CadTextItem> { bi });
+                }
+
+                double branchBreakerY = cableBandY + colW * 1.2;
+                List<CadTextItem> branchBand = null;
+                if (breakerBands.Count > 0)
+                {
+                    // Hàng CB nhánh là hàng có nhiều CB nhất (VD: 9 CB nhánh) hoặc hàng thấp nhất ngay trên cáp
+                    branchBand = breakerBands
+                        .OrderByDescending(b => b.Count >= 2 ? 1 : 0)
+                        .ThenBy(b => b.Average(x => x.Y))
+                        .First();
+                    branchBreakerY = branchBand.Average(x => x.Y);
+
+                    // Nhóm CB nằm cao hơn hàng CB nhánh (> 0.55 * colW) chính là CB Tổng (Main Breaker, VD: MCB 2P-10kA 63A)
+                    var mainBand = breakerBands
+                        .Where(b => b != branchBand && b.Average(x => x.Y) > branchBreakerY + colW * 0.55)
+                        .OrderBy(b => b.Average(x => x.Y))
+                        .FirstOrDefault();
+                    if (mainBand != null && string.IsNullOrEmpty(detectedMainBreaker))
+                    {
+                        detectedMainBreaker = ReconstructBreakerAt(mainBand[0], textItems, colW);
+                    }
+                }
+
+                // Tìm cáp nguồn tổng (nếu có text cáp nằm phía trên hàng CB nhánh)
+                var mainCableCandidate = textItems
+                    .Where(t => t.Y > branchBreakerY + colW * 0.55 && IsCableToken(t.Text))
+                    .OrderByDescending(t => t.Y)
+                    .FirstOrDefault();
+                if (mainCableCandidate != null && string.IsNullOrEmpty(detectedMainCable))
+                {
+                    detectedMainCable = mainCableCandidate.Text.Trim();
+                }
+
+                var orderedBranchHeads = branchBand != null
+                    ? branchBand.OrderBy(b => b.X).ToList()
+                    : new List<CadTextItem>();
+
+                int sttV = 1;
+                for (int cIdx = 0; cIdx < colCentersX.Count; cIdx++)
+                {
+                    double colX = colCentersX[cIdx];
+                    var colItems = textItems
+                        .Where(t => Math.Abs(t.X - colX) <= tolX)
+                        .OrderByDescending(t => t.Y)
+                        .ToList();
+
+                    // 1. Mã mạch (Circuit Number: P1..P9, C01..Cn) tại dải circuitBandY
+                    string tag = "";
+                    var tagItem = colItems
+                        .Where(t => Math.Abs(t.Y - circuitBandY) <= tagBandTol * 1.6 && IsCircuitTagToken(t.Text))
+                        .OrderBy(t => Math.Abs(t.Y - circuitBandY))
+                        .FirstOrDefault();
+                    if (tagItem != null) tag = tagItem.Text.Trim();
+
+                    // 2. Tên phụ tải (Load Name: ODU-GF-01..ODU-2F-01, SPARE) nằm ở ô dưới dải circuitBandY
+                    string loadName = "";
+                    var loadNameItems = colItems
+                        .Where(t => t.Y < circuitBandY - refH * 1.2
+                            && t.Y > circuitBandY - colW * 4.5
+                            && !IsVerticalTableHeaderText(t.Text)
+                            && !IsStrictCircuitTagToken(t.Text)
+                            && !IsCableToken(t.Text))
+                        .OrderByDescending(t => t.Y)
+                        .ToList();
+                    if (loadNameItems.Count > 0)
+                    {
+                        loadName = string.Join(" ", loadNameItems.Select(x => x.Text.Trim()));
+                    }
+
+                    // 3. Cáp điện dọc theo dây nhánh (phía trên bảng)
+                    string cable = "";
+                    var cableItem = colItems
+                        .Where(t => t.Y > circuitBandY + refH * 1.5 && t.Y < branchBreakerY + refH * 2.0 && IsCableToken(t.Text))
+                        .OrderBy(t => Math.Abs(t.Y - cableBandY))
+                        .FirstOrDefault();
+                    if (cableItem != null) cable = cableItem.Text.Trim();
+
+                    // 4. Thông số CB nhánh (ghép đủ 3 dòng chữ "MCB" + "2P-6kA" + "16A" xếp chồng bên trái ký hiệu CB)
+                    string breaker = "";
+                    CadTextItem matchedHead = null;
+                    if (orderedBranchHeads.Count == colCentersX.Count)
+                    {
+                        matchedHead = orderedBranchHeads[cIdx];
+                    }
+                    else if (orderedBranchHeads.Count > 0)
+                    {
+                        matchedHead = orderedBranchHeads
+                            .Where(bh => bh.X >= colX - colW * 0.68 && bh.X <= colX + colW * 0.40)
+                            .OrderBy(bh => Math.Abs(bh.X - (colX - colW * 0.18)))
+                            .FirstOrDefault();
+                    }
+
+                    if (matchedHead != null)
+                    {
+                        breaker = ReconstructBreakerAt(matchedHead, textItems, colW);
+                    }
+                    else
+                    {
+                        var brkParts = textItems
+                            .Where(t => t.X >= colX - colW * 0.65 && t.X <= colX + colW * 0.38
+                                && t.Y <= branchBreakerY + colW * 0.25 && t.Y >= branchBreakerY - colW * 0.78
+                                && IsBreakerSubPartToken(t.Text))
+                            .OrderByDescending(t => t.Y)
+                            .ThenBy(t => t.X)
+                            .Select(t => t.Text.Trim())
+                            .ToList();
+                        if (brkParts.Count > 0)
+                        {
+                            breaker = string.Join(" ", brkParts);
+                        }
+                    }
+
+                    // 5. Công suất (kW) trong dải CÔNG SUẤT / LOAD (kW) (nằm giữa circuitBandY và vùng Cáp)
+                    List<Tuple<double, double>> powerNums = new List<Tuple<double, double>>(); // (Y, ValKW)
+                    foreach (var pit in colItems.Where(t => t.Y > circuitBandY + refH * 1.2 && t.Y <= powerBandMaxY))
+                    {
+                        string ps = pit.Text.Trim().Replace(",", ".");
+                        double pVal;
+                        if (double.TryParse(ps, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pVal))
+                        {
+                            if (pVal > 0.01)
+                            {
+                                double valKw = (headerIsWatt || pVal > 100.0) ? (pVal / 1000.0) : pVal;
+                                powerNums.Add(new Tuple<double, double>(pit.Y, valKw));
+                            }
+                        }
+                    }
+
+                    // 6. Khởi động từ (DOL / VFD / Y-Δ) nếu có
+                    StarterType starter = StarterType.Direct;
+                    foreach (var sit in colItems.Where(t => t.Y > circuitBandY + refH * 2.0))
+                    {
+                        StarterType stTmp;
+                        if (TryParseStarterToken(sit.Text, out stTmp) && stTmp != StarterType.Direct)
+                        {
+                            starter = stTmp;
+                            break;
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(tag) && string.IsNullOrEmpty(loadName) && string.IsNullOrEmpty(cable) && powerNums.Count == 0)
+                        continue;
+
+                    bool isSpare = (!string.IsNullOrEmpty(loadName) && (loadName.ToUpperInvariant().Contains("SPARE") || loadName.ToUpperInvariant().Contains("DỰ PHÒNG")))
+                        || (!string.IsNullOrEmpty(tag) && tag.ToUpperInvariant().StartsWith("SP"))
+                        || (string.IsNullOrEmpty(loadName) && powerNums.Count == 0 && string.IsNullOrEmpty(cable));
+
+                    if (string.IsNullOrEmpty(loadName))
+                    {
+                        loadName = isSpare ? "SPARE" : ("Phụ tải " + sttV);
+                    }
+
+                    bool is3P = IsThreePhaseBreakerSpec(breaker)
+                        || (!string.IsNullOrEmpty(cable) && (cable.ToUpperInvariant().Contains("3C") || cable.ToUpperInvariant().Contains("4C") || cable.ToUpperInvariant().Contains("3X") || cable.ToUpperInvariant().Contains("4X")))
+                        || powerNums.Count >= 3;
+
+                    double pKW = 0.0;
+                    double pR = 0.0, pY = 0.0, pB = 0.0;
+                    string assignedPhase = "R";
+
+                    if (isSpare && powerNums.Count == 0)
+                    {
+                        pKW = 0.0;
+                    }
+                    else if (powerNums.Count >= 3)
+                    {
+                        var sortedP = powerNums.OrderByDescending(p => p.Item1).ToList();
+                        pR = Math.Round(sortedP[0].Item2, 3);
+                        pY = Math.Round(sortedP[1].Item2, 3);
+                        pB = Math.Round(sortedP[2].Item2, 3);
+                        pKW = Math.Round(pR + pY + pB, 3);
+                        is3P = true;
+                        assignedPhase = "3P";
+                    }
+                    else if (powerNums.Count >= 1)
+                    {
+                        pKW = Math.Round(powerNums[0].Item2, 3);
+                        double pyCoord = powerNums[0].Item1;
+                        if (is3P)
+                        {
+                            pR = Math.Round(pKW / 3.0, 3);
+                            pY = Math.Round(pKW / 3.0, 3);
+                            pB = Math.Round(pKW / 3.0, 3);
+                            assignedPhase = "3P";
+                        }
+                        else
+                        {
+                            // Khớp tọa độ Y của con số công suất với hàng pha R / Y / B bên cột Header trái
+                            double dR = phaseRY.HasValue ? Math.Abs(pyCoord - phaseRY.Value) : double.MaxValue;
+                            double dY = phaseYY.HasValue ? Math.Abs(pyCoord - phaseYY.Value) : double.MaxValue;
+                            double dB = phaseBY.HasValue ? Math.Abs(pyCoord - phaseBY.Value) : double.MaxValue;
+
+                            if (dR < dY && dR < dB && dR < colW)
+                            {
+                                assignedPhase = "R";
+                                pR = pKW;
+                            }
+                            else if (dY <= dR && dY <= dB && dY < colW)
+                            {
+                                assignedPhase = "Y";
+                                pY = pKW;
+                            }
+                            else if (dB < dR && dB < dY && dB < colW)
+                            {
+                                assignedPhase = "B";
+                                pB = pKW;
+                            }
+                            else
+                            {
+                                assignedPhase = (sttV % 3 == 1) ? "R" : ((sttV % 3 == 2) ? "Y" : "B");
+                                pR = assignedPhase == "R" ? pKW : 0;
+                                pY = assignedPhase == "Y" ? pKW : 0;
+                                pB = assignedPhase == "B" ? pKW : 0;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        pKW = isSpare ? 0.0 : 1.5;
+                    }
+
+                    ElectricalLoad ld = new ElectricalLoad
+                    {
+                        Stt = sttV,
+                        CircuitNumber = !string.IsNullOrEmpty(tag) ? tag : string.Format("P{0}", sttV),
+                        LoadName = loadName,
+                        Phase = is3P ? PhaseType.ThreePhase : PhaseType.SinglePhase,
+                        AssignedPhase = assignedPhase,
+                        PowerKW = pKW,
+                        PowerR = pR,
+                        PowerY = pY,
+                        PowerB = pB,
+                        Starter = starter,
+                        HasDol = (starter != StarterType.Direct),
+                        IsSpare = isSpare,
+                        DrawOutgoingWire = !isSpare || !string.IsNullOrEmpty(cable)
+                    };
+
+                    if (!string.IsNullOrEmpty(breaker))
+                    {
+                        ld.BreakerSpec = breaker;
+                        ld.IsBreakerUserDefined = true;
+                        ld.BreakerType = InferBreakerTypeFromSpec(breaker, is3P);
+                    }
+                    if (!string.IsNullOrEmpty(cable))
+                    {
+                        ld.FullCableString = cable;
+                        ld.CableSpec = cable;
+                    }
+
+                    finalLoads.Add(ld);
+                    sttV++;
+                }
+
+                if (finalLoads.Count > 0)
+                {
+                    isVerticalScanned = true;
+                }
+            }
+
+            // 3B. QUÉT SƠ ĐỒ DẠNG HÀNG NGANG (KIỂU MIỀN NAM / BẢNG NGANG: các phần tử cùng 1 hàng có |ΔY| <= 3.6mm)
+            if (finalLoads.Count == 0)
+            {
+                List<List<CadTextItem>> horizRows = new List<List<CadTextItem>>();
+                foreach (var item in sortedTopDown)
+                {
+                    List<CadTextItem> matchedRow = null;
+                    foreach (var r in horizRows)
+                    {
+                        double avgY = r.Average(x => x.Y);
+                        if (Math.Abs(item.Y - avgY) <= 3.6)
+                        {
+                            matchedRow = r;
+                            break;
+                        }
+                    }
+                    if (matchedRow != null) matchedRow.Add(item);
+                    else horizRows.Add(new List<CadTextItem> { item });
+                }
+
+                int sttH = 1;
+                foreach (var row in horizRows.OrderByDescending(r => r.Average(x => x.Y)))
+                {
+                    var items = row.OrderBy(x => x.X).ToList();
+                    string rowJoined = string.Join(" ", items.Select(x => x.Text)).ToUpperInvariant();
+
+                    if (rowJoined.Contains("HỆ SỐ ĐỒNG THỜI") || rowJoined.Contains("SIMULTANEOUS"))
+                    {
+                        foreach (var it in items)
+                        {
+                            double kVal;
+                            if (double.TryParse(it.Text.Replace(",", "."), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out kVal))
+                            {
+                                if (kVal >= 0.1 && kVal <= 1.0) detectedKdt = kVal;
+                            }
+                        }
+                        continue;
+                    }
+                    if (rowJoined.Contains("ĐẦU VÀO") || rowJoined.Contains("CÔNG SUẤT TÍNH TOÁN") || rowJoined.Contains("INCOMER"))
+                    {
+                        foreach (var it in items)
+                        {
+                            if (IsBreakerToken(it.Text)) detectedMainBreaker = it.Text.Trim();
+                            else if (IsCableToken(it.Text)) detectedMainCable = it.Text.Trim();
+                        }
+                        continue;
+                    }
+                    if (rowJoined.Contains("ĐÈN BÁO") || rowJoined.Contains("ĐỒNG HỒ PM") || rowJoined.Contains("CÔNG SUẤT THIẾT KẾ")
+                        || rowJoined.Contains("THIẾT BỊ BẢO VỆ") || rowJoined.Contains("PHẠM VI CẤP ĐIỆN")
+                        || rowJoined.Contains("TÊN TỦ ĐIỆN") || rowJoined.Contains("SƠ ĐỒ NGUYÊN LÝ"))
+                    {
+                        continue;
+                    }
+
+                    string breaker = "";
+                    string cable = "";
+                    string tag = "";
+                    StarterType starter = StarterType.Direct;
+                    List<Tuple<double, double>> powerCols = new List<Tuple<double, double>>();
+                    List<CadTextItem> descCandidates = new List<CadTextItem>();
+
+                    foreach (var it in items)
+                    {
+                        string s = it.Text.Trim();
+                        if (string.IsNullOrEmpty(s)) continue;
+                        StarterType stTmp;
+                        double numVal;
+
+                        if (string.IsNullOrEmpty(breaker) && IsBreakerToken(s))
+                        {
+                            breaker = s;
+                        }
+                        else if (string.IsNullOrEmpty(cable) && IsCableToken(s))
+                        {
+                            cable = s;
+                        }
+                        else if (TryParseStarterToken(s, out stTmp))
+                        {
+                            if (stTmp != StarterType.Direct) starter = stTmp;
+                        }
+                        else if (string.IsNullOrEmpty(tag) && IsCircuitTagToken(s))
+                        {
+                            tag = s;
+                        }
+                        else if (double.TryParse(s.Replace(",", "."), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out numVal))
+                        {
+                            powerCols.Add(new Tuple<double, double>(it.X, numVal));
+                        }
+                        else if (s.Length >= 2 && !PanelStorageService.IsInvalidOrHeaderLoad(s))
+                        {
+                            descCandidates.Add(it);
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(breaker) && string.IsNullOrEmpty(tag) && string.IsNullOrEmpty(cable))
+                        continue;
+
+                    string loadName = "";
+                    if (descCandidates.Count > 0)
+                    {
+                        loadName = descCandidates.OrderByDescending(c => c.X).First().Text.Trim();
+                    }
+                    bool isSpare = (!string.IsNullOrEmpty(tag) && tag.ToUpperInvariant().StartsWith("SP"))
+                        || loadName.ToUpperInvariant().Contains("DỰ PHÒNG")
+                        || loadName.ToUpperInvariant().Contains("SPARE");
+                    if (string.IsNullOrEmpty(loadName))
+                    {
+                        loadName = isSpare ? "DỰ PHÒNG" : ("Phụ tải " + sttH);
+                    }
+
+                    double descX = descCandidates.Count > 0 ? descCandidates.OrderByDescending(c => c.X).First().X : double.MaxValue;
+                    var validPowers = powerCols
+                        .Where(p => !(p.Item1 > descX && p.Item2 <= 100.0 && Math.Abs(p.Item2 - Math.Round(p.Item2)) < 1e-4))
+                        .Select(p => p.Item2)
+                        .ToList();
+
+                    bool is3P = IsThreePhaseBreakerSpec(breaker)
+                        || (!string.IsNullOrEmpty(cable) && (cable.ToUpperInvariant().Contains("3C") || cable.ToUpperInvariant().Contains("4C") || cable.ToUpperInvariant().Contains("4X") || cable.ToUpperInvariant().Contains("3X")));
+
+                    double pKW = 1.5;
+                    double pR = 0, pY = 0, pB = 0;
+                    if (validPowers.Count >= 3)
+                    {
+                        double v0 = validPowers[0];
+                        double v1 = validPowers[1];
+                        double v2 = validPowers[2];
+                        bool isWatt = (v0 > 45.0 || v1 > 45.0 || v2 > 45.0);
+                        pR = isWatt ? (v0 / 1000.0) : v0;
+                        pY = isWatt ? (v1 / 1000.0) : v1;
+                        pB = isWatt ? (v2 / 1000.0) : v2;
+                        pKW = Math.Round(pR + pY + pB, 3);
+                        is3P = true;
+                    }
+                    else if (validPowers.Count == 1 || validPowers.Count == 2)
+                    {
+                        double vMax = validPowers.Max();
+                        bool isWatt = vMax > 45.0;
+                        pKW = Math.Round(isWatt ? (vMax / 1000.0) : vMax, 3);
+                    }
+                    else if (isSpare)
+                    {
+                        pKW = 0.0;
+                    }
+
+                    ElectricalLoad ld = new ElectricalLoad
+                    {
+                        Stt = sttH,
+                        CircuitNumber = !string.IsNullOrEmpty(tag) ? tag : string.Format("C{0:D2}", sttH),
+                        LoadName = loadName,
+                        Phase = is3P ? PhaseType.ThreePhase : PhaseType.SinglePhase,
+                        PowerKW = pKW,
+                        Starter = starter,
+                        HasDol = (starter != StarterType.Direct),
+                        IsSpare = isSpare
+                    };
+                    if (is3P)
+                    {
+                        ld.AssignedPhase = "R-Y-B";
+                        ld.PowerR = pR > 0 ? Math.Round(pR, 3) : Math.Round(pKW / 3.0, 3);
+                        ld.PowerY = pY > 0 ? Math.Round(pY, 3) : Math.Round(pKW / 3.0, 3);
+                        ld.PowerB = pB > 0 ? Math.Round(pB, 3) : Math.Round(pKW / 3.0, 3);
+                    }
+                    else
+                    {
+                        ld.AssignedPhase = (sttH % 3 == 1) ? "R" : ((sttH % 3 == 2) ? "Y" : "B");
+                        ld.PowerR = ld.AssignedPhase == "R" ? pKW : 0;
+                        ld.PowerY = ld.AssignedPhase == "Y" ? pKW : 0;
+                        ld.PowerB = ld.AssignedPhase == "B" ? pKW : 0;
+                    }
+
+                    if (!string.IsNullOrEmpty(breaker))
+                    {
+                        ld.BreakerSpec = breaker;
+                        ld.IsBreakerUserDefined = true;
+                        ld.BreakerType = InferBreakerTypeFromSpec(breaker, is3P);
+                    }
+                    if (!string.IsNullOrEmpty(cable))
+                    {
+                        ld.FullCableString = cable;
+                        ld.CableSpec = cable;
+                    }
+
+                    finalLoads.Add(ld);
+                    sttH++;
+                }
+            }
+
+            if (finalLoads.Count == 0) return null;
+
+            // Lưu lại CableSpec, BreakerSpec, BreakerType và CircuitNumber gốc để sau khi CalculatePanel vẫn giữ nguyên 100% của bản vẽ
+            Dictionary<int, string> savedCables = new Dictionary<int, string>();
+            Dictionary<int, string> savedBreakers = new Dictionary<int, string>();
+            Dictionary<int, string> savedBreakerTypes = new Dictionary<int, string>();
+            Dictionary<int, string> savedCircuits = new Dictionary<int, string>();
+            for (int i = 0; i < finalLoads.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(finalLoads[i].CableSpec))
+                    savedCables[i] = finalLoads[i].CableSpec;
+                if (!string.IsNullOrEmpty(finalLoads[i].BreakerSpec))
+                    savedBreakers[i] = finalLoads[i].BreakerSpec;
+                if (!string.IsNullOrEmpty(finalLoads[i].BreakerType))
+                    savedBreakerTypes[i] = finalLoads[i].BreakerType;
+                if (!string.IsNullOrEmpty(finalLoads[i].CircuitNumber))
+                    savedCircuits[i] = finalLoads[i].CircuitNumber;
+            }
+
+            // PHÂN LOẠI HỆ TỦ 1 PHA (220V) / 3 PHA (380V) DỰA VÀO CB TỔNG (VÀ CÁP NGUỒN TỔNG)
+            bool mainBreakerIs1P = IsSinglePhaseBreakerSpec(detectedMainBreaker);
+            bool mainBreakerIs3P = IsThreePhaseBreakerSpec(detectedMainBreaker);
+            bool mainCableIs1P = !string.IsNullOrEmpty(detectedMainCable)
+                && System.Text.RegularExpressions.Regex.IsMatch(detectedMainCable.ToUpperInvariant(), @"\b2\s*[XC]\s*(1\s*C|\d)");
+
+            bool isSinglePhasePanel = mainBreakerIs1P
+                || (!mainBreakerIs3P && finalLoads.All(l => l.Phase == PhaseType.SinglePhase) && mainCableIs1P);
+
+            if (isSinglePhasePanel)
+            {
+                foreach (var ld in finalLoads)
+                {
+                    ld.Phase = PhaseType.SinglePhase;
+                    ld.AssignedPhase = "1P";
+                }
+            }
+
+            ElectricalPanel resultPanel = new ElectricalPanel
+            {
+                PanelName = !string.IsNullOrEmpty(detectedPanelName) ? detectedPanelName : defaultPanelName,
+                ParentPanelName = !string.IsNullOrEmpty(detectedParentName) ? detectedParentName : "MSB",
+                PanelPhaseSystem = isSinglePhasePanel ? PhaseType.SinglePhase : PhaseType.ThreePhase,
+                VoltageV = isSinglePhasePanel ? 220.0 : 380.0,
+                SimultaneousFactor = detectedKdt,
+                PowerFactor = 0.85,
+                Loads = finalLoads
+            };
+
+            DrawingParameters dp = new DrawingParameters();
+            if (!isVerticalScanned)
+            {
+                dp.LayoutScheme = LayoutScheme.SouthRegion;
+                dp.SymbolRegion = SymbolRegion.South_Iec;
+                dp.TreeOrientation = TreeOrientation.HorizontalLeftRight;
+                dp.DiagramType = SldDiagramType.TreeSinglePanel;
+            }
+            else
+            {
+                dp.LayoutScheme = LayoutScheme.LayoutBasic;
+                dp.DiagramType = SldDiagramType.StandardSchedule;
+                dp.IncludeSpare = false; // Các lộ SPARE đã nằm trực tiếp trong danh sách Loads (P8, P9)
+            }
+            double estCadScale = isVerticalScanned && scannedColW > 0.0 ? (scannedColW / 26.0) : (refH / 2.2);
+            dp.CadDrawScale = (estCadScale >= 10.0 && estCadScale <= 200.0 && Math.Abs(estCadScale - 55.0) > 10.0)
+                ? Math.Round(estCadScale, 1)
+                : 55.0;
+            resultPanel.DrawingParams = dp;
+
+            ElectricalCalculator calc = new ElectricalCalculator();
+            calc.CalculatePanel(resultPanel);
+
+            // Khôi phục lại CableSpec, BreakerSpec, BreakerType, CircuitNumber và MainBreakerSpec gốc từ bản vẽ CAD
+            foreach (var kv in savedCables)
+            {
+                if (kv.Key < resultPanel.Loads.Count)
+                {
+                    resultPanel.Loads[kv.Key].FullCableString = kv.Value;
+                    resultPanel.Loads[kv.Key].CableSpec = kv.Value;
+                }
+            }
+            foreach (var kv in savedBreakers)
+            {
+                if (kv.Key < resultPanel.Loads.Count)
+                {
+                    resultPanel.Loads[kv.Key].BreakerSpec = kv.Value;
+                    resultPanel.Loads[kv.Key].IsBreakerUserDefined = true;
+                }
+            }
+            foreach (var kv in savedBreakerTypes)
+            {
+                if (kv.Key < resultPanel.Loads.Count)
+                {
+                    resultPanel.Loads[kv.Key].BreakerType = kv.Value;
+                }
+            }
+            foreach (var kv in savedCircuits)
+            {
+                if (kv.Key < resultPanel.Loads.Count)
+                {
+                    resultPanel.Loads[kv.Key].CircuitNumber = kv.Value;
+                }
+            }
+            if (!string.IsNullOrEmpty(detectedMainBreaker))
+                resultPanel.MainBreakerSpec = detectedMainBreaker;
+            if (!string.IsNullOrEmpty(detectedMainCable))
+                resultPanel.MainCableSpec = detectedMainCable;
+
+            return resultPanel;
+        }
 
         private class CadTextItem
         {
             public string Text { get; set; }
             public double X { get; set; }
             public double Y { get; set; }
+            public double H { get; set; }
+            public double Rotation { get; set; }
         }
 
         private static ElectricalPanel ParsePanelFromGroupEntities(string panelName, Group grp, Transaction tr)
@@ -3291,6 +4298,8 @@ namespace TaiAiAddin.Services
                             if (p != null && p.Loads != null && p.Loads.Count > 0)
                             {
                                 PanelStorageService.SanitizePanel(p);
+                                Point3d liveOrg;
+                                PanelStorageService.SyncLivePositionsFromCad(db, tr, p, p.DrawingParams, out liveOrg);
                                 return p;
                             }
                         }
@@ -3354,6 +4363,13 @@ namespace TaiAiAddin.Services
                         return parsed;
                     }
                 }
+            }
+
+            // 2.5. Nếu trong bộ nhớ phiên làm việc đã có sẵn tủ này với cấu hình đầy đủ thì giữ nguyên (không dùng bộ quét chữ dự phòng tránh nhân bản dòng)
+            ElectricalPanel memPanel = PanelStorageService.GetPanelByName(panelName);
+            if (memPanel != null && memPanel.Loads != null && memPanel.Loads.Count > 0)
+            {
+                return memPanel;
             }
 
             // 3. Fallback: Quét trực tiếp ModelSpace của bản vẽ DWG để tái tạo Panel từ sơ đồ
@@ -4301,6 +5317,8 @@ namespace TaiAiAddin.Services
             currentSpace.AppendEntity(brLegend);
 
             tr.AddNewlyCreatedDBObject(brLegend, true);
+
+            _currentCabinetEntities.Add(brLegend.ObjectId);
 
         }
 

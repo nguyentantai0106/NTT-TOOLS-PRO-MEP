@@ -1,4 +1,4 @@
----
+﻿---
 name: cad-strict-block-enforcement
 description: Quy chuẩn kỹ thuật bắt buộc 100% sử dụng Block DWG có sẵn từ thư viện dự án khi vẽ hoặc chèn thiết bị, cấu kiện MEP (Thang máng cáp, Tủ điện, Đầu phun, Miệng gió, Thiết bị vệ sinh). Cấm tuyệt đối hành vi tự tạo block mới hoặc vẽ các đối tượng hình học nguyên thủy (LINE/POLYLINE) thay thế block.
 ---
@@ -30,37 +30,37 @@ Thư mục gốc thư viện dự án:
 
 | Tên Cấu Kiện MEP | Tên File Block DWG Thư Viện | Ứng Dụng & Tham Số Động (Dynamic Block) |
 | :--- | :--- | :--- |
-| **Đoạn Thẳng Máng Cáp** | `HTS Cable tray.dwg` | Thân máng cáp (Trunking/Tray). Kéo dài bằng `Distance1` hoặc `Distance`. Bề rộng gán qua thuộc tính `Width` hoặc `ScaleY`. |
-| **Đoạn Thẳng Thang Cáp** | `HTS Ladder.dwg` | Thân thang cáp (Cable Ladder). Kéo dài bằng `Distance1`, rải nan tự động theo chiều dài. |
-| **Co Vuông Máng 90°** | `HTS Elbow cable tray.dwg` | Phụ kiện co 90° máng cáp. Điều chỉnh bán kính cong $R$ và bề rộng $W$. |
-| **Co Vuông Thang 90°** | `HTS Elbow ladder.dwg` | Phụ kiện co 90° thang cáp có nan. |
-| **Co Vát Máng 45°** | `HTS Elbow 45 cable tray.dwg`| Co góc 45° cho tuyến máng cáp chuyển hướng vát. |
-| **Co Vát Thang 45°** | `HTS Elbow 45 ladder.dwg` | Co góc 45° cho tuyến thang cáp. |
-| **Côn Thu Máng Cáp** | `HTS Reducer cable tray.dwg` | Phụ kiện giảm cấp kích thước máng (VD: 500W -> 400W, 400W -> 300W...). Gán $W_1, W_2$. |
-| **Côn Thu Thang Cáp** | `HTS Reducer ladder.dwg` | Phụ kiện giảm cấp thang cáp đồng tâm. |
-| **Côn Lệch Thang Cáp** | `HTS-CONLECH-THANGCAP.dwg`| Phụ kiện giảm cấp thang cáp lệch một bên (giữ mép tường/mép dầm). |
-| **Tê Máng Cáp (Ngã 3)** | `HTS Tee cable tray.dwg` | Phụ kiện chia 3 nhánh máng cáp. |
-| **Tê Thang Cáp (Ngã 3)** | `HTS Tee ladder.dwg` | Phụ kiện chia 3 nhánh thang cáp. |
-| **Thập Máng Cáp (Ngã 4)** | `HTS Cross cable tray.dwg` | Phụ kiện chia 4 nhánh máng cáp. |
-| **Thập Thang Cáp (Ngã 4)** | `HTS Cross ladder.dwg` | Phụ kiện chia 4 nhánh thang cáp. |
-| **Co Lên Máng Cáp** | `HTS Elbow up cable tray.dwg`| Co đứng hướng lên (tăng cao độ $H$). |
-| **Co Xuống Máng Cáp** | `HTS Elbow down cable tray.dwg`| Co đứng hướng xuống (hạ cao độ $H$). |
-| **Co Lên Thang Cáp** | `HTS Elbow up ladder.dwg` | Co đứng hướng lên cho thang cáp. |
-| **Co Xuống Thang Cáp**| `HTS Elbow down ladder.dwg` | Co đứng hướng xuống cho thang cáp. |
-| **Co Z Máng Cáp** | `HTS Elbow Z cable tray.dwg` | Co Z vượt chướng ngại vật (dầm, ống gió). |
-| **Co Z Thang Cáp** | `HTS Elbow Z ladder.dwg` | Co Z cho thang cáp. |
-| **Mặt Cắt Máng Lên/Xuống** | `HTS-CUT-MANGCAP-COLEN.dwg`, `HTS-CUT-MANGCAP-COXUONG.dwg` | Ký hiệu mặt cắt máng cáp xuyên sàn/thay đổi cao độ. |
-| **Mặt Cắt Thang Lên/Xuống**| `HTS-CUT-THANGCAP-UP.dwg`, `HTS-CUT-THANGCAP-DOWN.dwg` | Ký hiệu mặt cắt thang cáp xuyên sàn. |
-| **Giá Treo Đỡ Máng/Thang** | `HTS-GIADO.dwg` | Cụm Unistrut, ty treo M10/M12 và bát treo máng cáp. |
+| **Đoạn Thẳng Máng Cáp** | `NTT Cable tray.dwg` | Thân máng cáp (Trunking/Tray). Kéo dài bằng `Distance1` hoặc `Distance`. Bề rộng gán qua thuộc tính `Width` hoặc `ScaleY`. |
+| **Đoạn Thẳng Thang Cáp** | `NTT Ladder.dwg` | Thân thang cáp (Cable Ladder). Kéo dài bằng `Distance1`, rải nan tự động theo chiều dài. |
+| **Co Vuông Máng 90°** | `NTT Elbow cable tray.dwg` | Phụ kiện co 90° máng cáp. Điều chỉnh bán kính cong $R$ và bề rộng $W$. |
+| **Co Vuông Thang 90°** | `NTT Elbow ladder.dwg` | Phụ kiện co 90° thang cáp có nan. |
+| **Co Vát Máng 45°** | `NTT Elbow 45 cable tray.dwg`| Co góc 45° cho tuyến máng cáp chuyển hướng vát. |
+| **Co Vát Thang 45°** | `NTT Elbow 45 ladder.dwg` | Co góc 45° cho tuyến thang cáp. |
+| **Côn Thu Máng Cáp** | `NTT Reducer cable tray.dwg` | Phụ kiện giảm cấp kích thước máng (VD: 500W -> 400W, 400W -> 300W...). Gán $W_1, W_2$. |
+| **Côn Thu Thang Cáp** | `NTT Reducer ladder.dwg` | Phụ kiện giảm cấp thang cáp đồng tâm. |
+| **Côn Lệch Thang Cáp** | `NTT-CONLECH-THANGCAP.dwg`| Phụ kiện giảm cấp thang cáp lệch một bên (giữ mép tường/mép dầm). |
+| **Tê Máng Cáp (Ngã 3)** | `NTT Tee cable tray.dwg` | Phụ kiện chia 3 nhánh máng cáp. |
+| **Tê Thang Cáp (Ngã 3)** | `NTT Tee ladder.dwg` | Phụ kiện chia 3 nhánh thang cáp. |
+| **Thập Máng Cáp (Ngã 4)** | `NTT Cross cable tray.dwg` | Phụ kiện chia 4 nhánh máng cáp. |
+| **Thập Thang Cáp (Ngã 4)** | `NTT Cross ladder.dwg` | Phụ kiện chia 4 nhánh thang cáp. |
+| **Co Lên Máng Cáp** | `NTT Elbow up cable tray.dwg`| Co đứng hướng lên (tăng cao độ $H$). |
+| **Co Xuống Máng Cáp** | `NTT Elbow down cable tray.dwg`| Co đứng hướng xuống (hạ cao độ $H$). |
+| **Co Lên Thang Cáp** | `NTT Elbow up ladder.dwg` | Co đứng hướng lên cho thang cáp. |
+| **Co Xuống Thang Cáp**| `NTT Elbow down ladder.dwg` | Co đứng hướng xuống cho thang cáp. |
+| **Co Z Máng Cáp** | `NTT Elbow Z cable tray.dwg` | Co Z vượt chướng ngại vật (dầm, ống gió). |
+| **Co Z Thang Cáp** | `NTT Elbow Z ladder.dwg` | Co Z cho thang cáp. |
+| **Mặt Cắt Máng Lên/Xuống** | `NTT-CUT-MANGCAP-COLEN.dwg`, `NTT-CUT-MANGCAP-COXUONG.dwg` | Ký hiệu mặt cắt máng cáp xuyên sàn/thay đổi cao độ. |
+| **Mặt Cắt Thang Lên/Xuống**| `NTT-CUT-THANGCAP-UP.dwg`, `NTT-CUT-THANGCAP-DOWN.dwg` | Ký hiệu mặt cắt thang cáp xuyên sàn. |
+| **Giá Treo Đỡ Máng/Thang** | `NTT-GIADO.dwg` | Cụm Unistrut, ty treo M10/M12 và bát treo máng cáp. |
 
 ### 2.2. Các Phân Hệ MEP Khác Trong Thư Viện
 
 * **Điện - Hộp & Tủ Điện (`Thư Viện\Điện\BOX ĐIỆN\`):**
-  * Tủ tổng: `HTS-Tudien-MSB-1200x800x2200.dwg`, `HTS-Tudien-MSB-2400x800x2200.dwg`
-  * Tủ phân phối tầng: `HTS-Tudien-DB-600x250x800.dwg`, `HTS-Tudien-DBT-800x300x1200.dwg`, `HTS-Tudien-SDB-800x400x1800.dwg`
-  * Tủ căn hộ & module: `HTS-Tudien-DBCH-400x120x500.dwg`, `HTS-Tudien-TudienModule.dwg`, `HTS-Tudien-LP-500x200x700.dwg`
-  * Tủ điều khiển & nguồn: `HTS-Tudien-ATS-1000x600x2000.dwg`, `HTS-Tudien-MCC-1000x600x2000.dwg`, `HTS-Tudien-CAP-800x600x2000.dwg`
-  * Ổ cắm & công tắc: `HTS-OCAM-O cam cac loai.dwg`, `Hopchiadien.dwg`
+  * Tủ tổng: `NTT-Tudien-MSB-1200x800x2200.dwg`, `NTT-Tudien-MSB-2400x800x2200.dwg`
+  * Tủ phân phối tầng: `NTT-Tudien-DB-600x250x800.dwg`, `NTT-Tudien-DBT-800x300x1200.dwg`, `NTT-Tudien-SDB-800x400x1800.dwg`
+  * Tủ căn hộ & module: `NTT-Tudien-DBCH-400x120x500.dwg`, `NTT-Tudien-TudienModule.dwg`, `NTT-Tudien-LP-500x200x700.dwg`
+  * Tủ điều khiển & nguồn: `NTT-Tudien-ATS-1000x600x2000.dwg`, `NTT-Tudien-MCC-1000x600x2000.dwg`, `NTT-Tudien-CAP-800x600x2000.dwg`
+  * Ổ cắm & công tắc: `NTT-OCAM-O cam cac loai.dwg`, `Hopchiadien.dwg`
 * **Điều Hòa Không Khí (`Thư Viện\DHKK\`):**
   * Dàn lạnh: `Dan_Lanh_FCU_Giau_Tran.dwg`, Dàn nóng: `Dan_Nong_VRV_VRF.dwg`
   * Bộ chia gas Daikin: `Bo_Chia_Gas_Daikin_KHRQ22M20T.dwg`, `Bo_Chia_Gas_Daikin_Header_8Nga.dwg`, v.v.
@@ -134,11 +134,35 @@ public static class LibraryBlockManager
         }
 
         // Nạp Block từ file DWG ngoài vào bản vẽ hiện hành
+        // Lưu ý: Gọi hàm này TRƯỚC khi mở Transaction chính để tránh eWasOpenForRead.
+        // Nếu sourceDb đã chứa sẵn BlockTableRecord trùng tên (VD: RCBO.dwg), dùng WblockCloneObjects để tránh eSelfReference.
         ObjectId importedId = ObjectId.Null;
         using (Database sourceDb = new Database(false, true))
         {
             sourceDb.ReadDwgFile(fullDwgPath, FileOpenMode.OpenForReadAndAllShare, true, "");
-            importedId = destDb.Insert(blockName, sourceDb, true);
+            ObjectId existingSrcId = ObjectId.Null;
+            using (Transaction trSrc = sourceDb.TransactionManager.StartTransaction())
+            {
+                BlockTable btSrc = (BlockTable)trSrc.GetObject(sourceDb.BlockTableId, OpenMode.ForRead);
+                if (btSrc.Has(blockName)) existingSrcId = btSrc[blockName];
+                trSrc.Commit();
+            }
+            if (existingSrcId != ObjectId.Null)
+            {
+                ObjectIdCollection ids = new ObjectIdCollection { existingSrcId };
+                IdMapping map = new IdMapping();
+                sourceDb.WblockCloneObjects(ids, destDb.BlockTableId, map, DuplicateRecordCloning.Ignore, false);
+                using (Transaction trDest = destDb.TransactionManager.StartTransaction())
+                {
+                    BlockTable btDest = (BlockTable)trDest.GetObject(destDb.BlockTableId, OpenMode.ForRead);
+                    if (btDest.Has(blockName)) importedId = btDest[blockName];
+                    trDest.Commit();
+                }
+            }
+            else
+            {
+                importedId = destDb.Insert(blockName, sourceDb, true);
+            }
         }
 
         return importedId;
@@ -233,7 +257,7 @@ Khi viết AutoLISP, **tuyệt đối không dùng `entmake` để tự tạo Bl
 )
 
 ;;; Ví dụ chèn Côn Thu Máng Cáp 500w -> 400w:
-;;; (Insert-Library-Block "Điện\\Thang máng" "HTS Reducer cable tray.dwg" (list 0 0 0) 0.0 1.0 1.0)
+;;; (Insert-Library-Block "Điện\\Thang máng" "NTT Reducer cable tray.dwg" (list 0 0 0) 0.0 1.0 1.0)
 ```
 
 ---
@@ -241,10 +265,10 @@ Khi viết AutoLISP, **tuyệt đối không dùng `entmake` để tự tạo Bl
 ## 5. Ví Dụ Cụ Thể: Tuyến Máng Giảm Cấp 500W -> 400W -> 300W -> 200W -> 100W -> 50W
 
 Khi người dùng yêu cầu vẽ tuyến máng cáp giảm cấp:
-1. **Đoạn 1 (500W):** Chèn `HTS Cable tray.dwg`, gán thuộc tính động độ rộng $W = 500$, chiều dài $L$.
-2. **Nối 1:** Chèn Côn Thu `HTS Reducer cable tray.dwg`, gán đầu vào $W_1 = 500$, đầu ra $W_2 = 400$.
-3. **Đoạn 2 (400W):** Chèn `HTS Cable tray.dwg`, gán $W = 400$, chiều dài $L$.
-4. **Nối 2:** Chèn Côn Thu `HTS Reducer cable tray.dwg`, gán $W_1 = 400$, đầu ra $W_2 = 300$.
+1. **Đoạn 1 (500W):** Chèn `NTT Cable tray.dwg`, gán thuộc tính động độ rộng $W = 500$, chiều dài $L$.
+2. **Nối 1:** Chèn Côn Thu `NTT Reducer cable tray.dwg`, gán đầu vào $W_1 = 500$, đầu ra $W_2 = 400$.
+3. **Đoạn 2 (400W):** Chèn `NTT Cable tray.dwg`, gán $W = 400$, chiều dài $L$.
+4. **Nối 2:** Chèn Côn Thu `NTT Reducer cable tray.dwg`, gán $W_1 = 400$, đầu ra $W_2 = 300$.
 5. **... Tiếp tục tương tự cho đến 50W.**
 6. **Mọi phụ kiện và thân máng đều là `BlockReference` có nguồn gốc từ file DWG trong thư viện.**
 

@@ -175,6 +175,7 @@
     <Compile Include="Models\EnclosureLayoutParameters.cs" />
 
     <Compile Include="Models\CableTrayModels.cs" />
+    <Compile Include="Models\ConduitModels.cs" />
 
     <Compile Include="Models\CadLayoutProcessorModels.cs" />
     <Compile Include="Models\RoomBoundaryModels.cs" />
@@ -207,16 +208,21 @@
     <Compile Include="Services\PlumbingService.cs" />
 
     <Compile Include="Services\CableTrayService.cs" />
+    <Compile Include="Services\ConduitService.cs" />
 
     <Compile Include="Services\ArchitecturalKnowledgeService.cs" />
     <Compile Include="Services\LayerLearningService.cs" />
     <Compile Include="Services\ShapePatternLearningService.cs" />
+    <Compile Include="Services\BatchBlockPackagingService.cs" />
     <Compile Include="Services\CadLayoutProcessorService.cs" />
     <Compile Include="Services\SmartRoomBoundaryService.cs" />
     <Compile Include="Services\CoPilotRoomBoundaryService.cs" />
 
     <Compile Include="Services\McpBridgeService.cs" />
     <Compile Include="Services\SldLocalBridgeService.cs" />
+    <Compile Include="Services\GasTrunkDragService.cs" />
+    <Compile Include="Services\CondensateIsometricService.cs" />
+    <Compile Include="Views\GasGuideClusterDialog.cs" />
 
     <Compile Include="Views\PaletteParts\TaiAiPaletteControl.Electrical.cs">
 
@@ -275,6 +281,12 @@
     <Compile Include="Views\CustomBlockDialog.xaml.cs">
 
       <DependentUpon>CustomBlockDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\QuickBatchBlockDialog.xaml.cs">
+
+      <DependentUpon>QuickBatchBlockDialog.xaml</DependentUpon>
 
     </Compile>
 
@@ -342,6 +354,14 @@
 
     </Page>
 
+    <Page Include="Views\QuickBatchBlockDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
     <Page Include="Views\UnknownEntitiesReviewDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
@@ -353,28 +373,6 @@
   </ItemGroup>
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-
-  <Target Name="AfterBuild">
-
-    <Copy SourceFiles="$(TargetDir)$(TargetName).dll;$(TargetDir)$(TargetName).pdb" 
-
-          DestinationFolder="$(MSBuildProjectDirectory)\..\TaiAiAddin.bundle\Contents\Windows\" 
-
-          SkipUnchangedFiles="false" />
-
-    <ItemGroup>
-
-      <LibFiles Include="$(MSBuildProjectDirectory)\..\Thư Viện\**\*.*" />
-
-    </ItemGroup>
-
-    <Copy SourceFiles="@(LibFiles)" 
-
-          DestinationFolder="$(MSBuildProjectDirectory)\..\TaiAiAddin.bundle\Contents\Thư Viện\%(RecursiveDir)" 
-
-          SkipUnchangedFiles="false" />
-
-  </Target>
 
 </Project>
 

@@ -18,6 +18,7 @@ namespace TaiAiAddin.Services
         public const string LayerCua = "AI_XD_CUA";
         public const string LayerVachKinh = "AI_XD_VACH_KINH";
         public const string LayerNoiThat = "AI_XD_NOI_THAT";
+        public const string LayerDen = "AI_XD_DEN";
         public const string LayerDimText = "AI_XD_DIM_TEXT";
         public const string LayerGrid = "AI_XD_GRID";
         public const string LayerRac = "AI_XD_RAC";
@@ -25,20 +26,181 @@ namespace TaiAiAddin.Services
         public const string LayerDuongBaoText = "DUONG_BAO_TEXT";
         public const string LayerDiemNoi = "AI_XD_DIEM_NOI";
 
+        // Bộ Layer AI Điện (AI_EL_*)
+        public const string LayerElDen = "AI_EL_DEN";
+        public const string LayerElOcam = "AI_EL_OCAM";
+        public const string LayerElCongTac = "AI_EL_CONG_TAC";
+        public const string LayerElTuDien = "AI_EL_TU_DIEN";
+        public const string LayerElThangMang = "AI_EL_THANG_MANG";
+        public const string LayerElDayDien = "AI_EL_DAY_DIEN";
+
+        // Bộ Layer AI Điều Hòa Không Khí (AI_DHKK_*)
+        public const string LayerDhkkOngGio = "AI_DHKK_ONG_GIO";
+        public const string LayerDhkkMiengGio = "AI_DHKK_MIENG_GIO";
+        public const string LayerDhkkOngDong = "AI_DHKK_ONG_DONG";
+        public const string LayerDhkkThietBi = "AI_DHKK_THIET_BI";
+        public const string LayerDhkkNuocNgung = "AI_DHKK_NUOC_NGUNG";
+
+        // Bộ Layer AI Cấp Thoát Nước (AI_CTN_*)
+        public const string LayerCtnCapNuoc = "AI_CTN_CAP_NUOC";
+        public const string LayerCtnThoatNuoc = "AI_CTN_THOAT_NUOC";
+        public const string LayerCtnThietBiVs = "AI_CTN_THIET_BI_VS";
+        public const string LayerCtnTrucDung = "AI_CTN_TRUC_DUNG";
+
+        // Bộ Layer AI Phòng Cháy Chữa Cháy (AI_PCCC_*)
+        public const string LayerPcccOng = "AI_PCCC_ONG";
+        public const string LayerPcccDauPhun = "AI_PCCC_DAU_PHUN";
+        public const string LayerPcccHopChuaChay = "AI_PCCC_HOP_CHUA_CHAY";
+        public const string LayerPcccBaoChay = "AI_PCCC_BAO_CHAY";
+        public const string LayerPcccThietBi = "AI_PCCC_THIET_BI";
+
+        // Mã Bộ Môn cho bộ lọc giao diện
+        public const string DisciplineAll = "ALL";
+        public const string DisciplineArch = "XD";
+        public const string DisciplineEl = "EL";
+        public const string DisciplineDhkk = "DHKK";
+        public const string DisciplineCtn = "CTN";
+        public const string DisciplinePccc = "PCCC";
+
+        public class DisciplineOption
+        {
+            public string Code { get; set; }
+            public string Display { get; set; }
+            public override string ToString() { return Display; }
+        }
+
+        private class StandardLayerSpec
+        {
+            public string Name;
+            public short ColorIdx;
+            public int LineWeight;
+            public string Discipline;
+            public bool SelectableTarget;
+
+            public StandardLayerSpec(string name, short colorIdx, int lineWeight, string discipline, bool selectableTarget)
+            {
+                Name = name;
+                ColorIdx = colorIdx;
+                LineWeight = lineWeight;
+                Discipline = discipline;
+                SelectableTarget = selectableTarget;
+            }
+        }
+
+        private static readonly StandardLayerSpec[] _standardLayerSpecs = new StandardLayerSpec[]
+        {
+            // Kiến trúc (AI_XD_*)
+            new StandardLayerSpec(LayerKhungBao, 6, 35, DisciplineArch, false),
+            new StandardLayerSpec(LayerTuong, 7, 25, DisciplineArch, true),
+            new StandardLayerSpec(LayerCot, 3, 35, DisciplineArch, true),
+            new StandardLayerSpec(LayerCua, 30, 25, DisciplineArch, true),
+            new StandardLayerSpec(LayerVachKinh, 5, 25, DisciplineArch, true),
+            new StandardLayerSpec(LayerNoiThat, 8, 15, DisciplineArch, true),
+            new StandardLayerSpec(LayerDen, 2, 25, DisciplineArch, true),
+            new StandardLayerSpec(LayerDimText, 8, 15, DisciplineArch, true),
+            new StandardLayerSpec(LayerGrid, 8, 15, DisciplineArch, true),
+            new StandardLayerSpec(LayerRac, 250, 13, DisciplineArch, true),
+            new StandardLayerSpec(LayerDuongBao, 1, 35, DisciplineArch, false),
+            new StandardLayerSpec(LayerDuongBaoText, 3, 20, DisciplineArch, false),
+
+            // Điện (AI_EL_*)
+            new StandardLayerSpec(LayerElDen, 2, 25, DisciplineEl, true),
+            new StandardLayerSpec(LayerElOcam, 30, 25, DisciplineEl, true),
+            new StandardLayerSpec(LayerElCongTac, 40, 20, DisciplineEl, true),
+            new StandardLayerSpec(LayerElTuDien, 1, 35, DisciplineEl, true),
+            new StandardLayerSpec(LayerElThangMang, 6, 30, DisciplineEl, true),
+            new StandardLayerSpec(LayerElDayDien, 3, 18, DisciplineEl, true),
+
+            // ĐHKK (AI_DHKK_*)
+            new StandardLayerSpec(LayerDhkkOngGio, 4, 30, DisciplineDhkk, true),
+            new StandardLayerSpec(LayerDhkkMiengGio, 140, 25, DisciplineDhkk, true),
+            new StandardLayerSpec(LayerDhkkOngDong, 5, 25, DisciplineDhkk, true),
+            new StandardLayerSpec(LayerDhkkThietBi, 6, 30, DisciplineDhkk, true),
+            new StandardLayerSpec(LayerDhkkNuocNgung, 152, 20, DisciplineDhkk, true),
+
+            // CTN (AI_CTN_*)
+            new StandardLayerSpec(LayerCtnCapNuoc, 5, 25, DisciplineCtn, true),
+            new StandardLayerSpec(LayerCtnThoatNuoc, 3, 25, DisciplineCtn, true),
+            new StandardLayerSpec(LayerCtnThietBiVs, 141, 25, DisciplineCtn, true),
+            new StandardLayerSpec(LayerCtnTrucDung, 4, 30, DisciplineCtn, true),
+
+            // PCCC (AI_PCCC_*)
+            new StandardLayerSpec(LayerPcccOng, 1, 30, DisciplinePccc, true),
+            new StandardLayerSpec(LayerPcccDauPhun, 10, 25, DisciplinePccc, true),
+            new StandardLayerSpec(LayerPcccHopChuaChay, 30, 30, DisciplinePccc, true),
+            new StandardLayerSpec(LayerPcccBaoChay, 210, 25, DisciplinePccc, true),
+            new StandardLayerSpec(LayerPcccThietBi, 2, 25, DisciplinePccc, true)
+        };
+
+        public static bool IsStandardAiLayer(string layerName)
+        {
+            if (string.IsNullOrEmpty(layerName)) return false;
+            string up = layerName.Trim().ToUpperInvariant();
+            return up.StartsWith("AI_XD_") ||
+                   up.StartsWith("AI_EL_") ||
+                   up.StartsWith("AI_DHKK_") ||
+                   up.StartsWith("AI_CTN_") ||
+                   up.StartsWith("AI_PCCC_");
+        }
+
+        public static string GetDisciplineOfLayer(string layerName)
+        {
+            if (string.IsNullOrEmpty(layerName)) return DisciplineArch;
+            string up = layerName.Trim().ToUpperInvariant();
+            if (up.StartsWith("AI_EL_") || up == LayerDen) return DisciplineEl;
+            if (up.StartsWith("AI_DHKK_")) return DisciplineDhkk;
+            if (up.StartsWith("AI_CTN_")) return DisciplineCtn;
+            if (up.StartsWith("AI_PCCC_")) return DisciplinePccc;
+            return DisciplineArch;
+        }
+
+        public static List<DisciplineOption> GetDisciplineOptions()
+        {
+            return new List<DisciplineOption>
+            {
+                new DisciplineOption { Code = DisciplineAll, Display = "🌐 Tất Cả Bộ Môn" },
+                new DisciplineOption { Code = DisciplineArch, Display = "🏗️ Kiến Trúc (AI_XD)" },
+                new DisciplineOption { Code = DisciplineEl, Display = "⚡ Điện (AI_EL)" },
+                new DisciplineOption { Code = DisciplineDhkk, Display = "❄️ ĐHKK (AI_DHKK)" },
+                new DisciplineOption { Code = DisciplineCtn, Display = "💧 Cấp Thoát Nước (AI_CTN)" },
+                new DisciplineOption { Code = DisciplinePccc, Display = "🔥 PCCC (AI_PCCC)" }
+            };
+        }
+
+        public static List<string> GetTargetLayersByDiscipline(string disciplineCode, bool includeMixedOption, bool includeSkipOption)
+        {
+            List<string> list = new List<string>();
+            bool isAll = string.IsNullOrEmpty(disciplineCode) || string.Equals(disciplineCode, DisciplineAll, StringComparison.OrdinalIgnoreCase);
+
+            for (int i = 0; i < _standardLayerSpecs.Length; i++)
+            {
+                StandardLayerSpec spec = _standardLayerSpecs[i];
+                if (!spec.SelectableTarget) continue;
+                bool match = isAll || string.Equals(spec.Discipline, disciplineCode, StringComparison.OrdinalIgnoreCase);
+                // Hiển thị kèm AI_XD_DEN khi lọc riêng Điện để thuận tiện chuyển đổi tương thích bản cũ
+                if (!match && string.Equals(disciplineCode, DisciplineEl, StringComparison.OrdinalIgnoreCase) && spec.Name == LayerDen)
+                {
+                    match = true;
+                }
+                if (match && !list.Contains(spec.Name))
+                {
+                    list.Add(spec.Name);
+                }
+            }
+
+            if (includeMixedOption) list.Add("-- Phân loại chi tiết (Hỗn hợp) --");
+            if (includeSkipOption) list.Add("-- Bỏ Qua (Không Đổi) --");
+            return list;
+        }
+
         public static void EnsureStandardLayers(Database db, Transaction tr)
         {
             LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForWrite);
-            CreateLayer(lt, tr, db, LayerKhungBao, 6, 35);      // Magenta
-            CreateLayer(lt, tr, db, LayerTuong, 7, 25);         // White
-            CreateLayer(lt, tr, db, LayerCot, 3, 35);           // Green
-            CreateLayer(lt, tr, db, LayerCua, 30, 25);          // Orange
-            CreateLayer(lt, tr, db, LayerVachKinh, 5, 25);      // Blue
-            CreateLayer(lt, tr, db, LayerNoiThat, 8, 15);       // Gray
-            CreateLayer(lt, tr, db, LayerDimText, 8, 15);       // Gray
-            CreateLayer(lt, tr, db, LayerGrid, 8, 15);          // Gray
-            CreateLayer(lt, tr, db, LayerRac, 250, 13);         // Dark Gray
-            CreateLayer(lt, tr, db, LayerDuongBao, 1, 35);      // Red
-            CreateLayer(lt, tr, db, LayerDuongBaoText, 3, 20);  // Green
+            for (int i = 0; i < _standardLayerSpecs.Length; i++)
+            {
+                StandardLayerSpec spec = _standardLayerSpecs[i];
+                CreateLayer(lt, tr, db, spec.Name, spec.ColorIdx, spec.LineWeight);
+            }
         }
 
         private static void CreateLayer(LayerTable lt, Transaction tr, Database db, string name, short colorIdx, int lineWeight)
@@ -235,9 +397,114 @@ namespace TaiAiAddin.Services
         public static string SuggestAiLayerKeywordOnly(string sourceLayer)
         {
             string up = (sourceLayer ?? "").ToUpperInvariant();
-            if (up.StartsWith("AI_") || up == "0" || up == "DEFPOINTS" || up.StartsWith("NON-PRINT") || up.StartsWith("DUONG_BAO"))
+            if (IsStandardAiLayer(up) || up == "0" || up == "DEFPOINTS" || up.StartsWith("NON-PRINT") || up.StartsWith("DUONG_BAO"))
             {
                 return "-- Bỏ Qua (Không Đổi) --";
+            }
+
+            // 0A. Bộ môn PCCC (ưu tiên trước từ khóa Cửa/Ống/Thiết bị để không nhầm CHUA_CHAY hay THIETBI)
+            if (up.Contains("SPRK") || up.Contains("SPRINKLER") || up.Contains("DAU_PHUN") || up.Contains("DAUPHUN"))
+            {
+                return LayerPcccDauPhun;
+            }
+            if (up.Contains("FHC") || up.Contains("HOSE") || up.Contains("HYDRANT") || up.Contains("HOP_CC") ||
+                up.Contains("HOP_CHUA") || up.Contains("TRU_CC") || up.Contains("FIRE_CAB") || up.Contains("BINH_CC"))
+            {
+                return LayerPcccHopChuaChay;
+            }
+            if (up.Contains("FA-") || up.Contains("FA_") || up.Contains("FIRE_ALARM") || up.Contains("BAO_CHAY") ||
+                up.Contains("BAOCHAY") || up.Contains("SMOKE") || up.Contains("HEAT_DET") || up.Contains("DAU_BAO") ||
+                up.Contains("COI_DEN") || up.Contains("NUT_NHAN"))
+            {
+                return LayerPcccBaoChay;
+            }
+            if (up.Contains("FP-") || up.Contains("FP_") || up.Contains("PCCC") || up.Contains("FIRE") ||
+                up.Contains("CHUA_CHAY") || up.Contains("CHUACHAY"))
+            {
+                if (up.Contains("EQPM") || up.Contains("PUMP") || up.Contains("BOM") || up.Contains("VALVE") || up.Contains("VAN_"))
+                    return LayerPcccThietBi;
+                return LayerPcccOng;
+            }
+
+            // 0B. Bộ môn Điện (AI_EL_*)
+            if (up.Contains("THANG_MANG") || up.Contains("THANGMANG") || up.Contains("TRAY") || up.Contains("TRUNK") ||
+                up.Contains("LADDER") || up.Contains("MANG_CAP") || up.Contains("E-TRAY"))
+            {
+                return LayerElThangMang;
+            }
+            if (up.Contains("TU_DIEN") || up.Contains("TUDIEN") || up.Contains("PANEL") || up.Contains("MSB") ||
+                up.Contains("MDB") || up.Contains("DB_") || up.Contains("E-EQPM") || up.Contains("SWITCHBOARD"))
+            {
+                return LayerElTuDien;
+            }
+            if (up.Contains("OCAM") || up.Contains("O_CAM") || up.Contains("SOCKET") || up.Contains("RECEPT") ||
+                up.Contains("E-POWR") || up.Contains("POWER"))
+            {
+                return LayerElOcam;
+            }
+            if (up.Contains("CONG_TAC") || up.Contains("CONGTAC") || up.Contains("SWITCH") || up.Contains("E-SW") ||
+                up.Contains("SENSOR"))
+            {
+                return LayerElCongTac;
+            }
+            if (up.Contains("DAY_DIEN") || up.Contains("DAYDIEN") || up.Contains("E-WIRE") || up.Contains("WIRE") ||
+                up.Contains("CONDUIT") || up.Contains("E-COND"))
+            {
+                return LayerElDayDien;
+            }
+            if (up.Contains("E-LITE") || up.Contains("EL-LT") || up.Contains("LIGHT") || up.Contains("LUMINAIRE") ||
+                up.Contains("DEN_") || up.Contains("_DEN") || up.Contains("EXIT_SIGN"))
+            {
+                return LayerElDen;
+            }
+
+            // 0C. Bộ môn ĐHKK (AI_DHKK_*)
+            if (up.Contains("MIENG_GIO") || up.Contains("MIENGGIO") || up.Contains("DIFFUSER") || up.Contains("GRILLE") ||
+                up.Contains("LOUVER_AC") || up.Contains("M-DIFF"))
+            {
+                return LayerDhkkMiengGio;
+            }
+            if (up.Contains("ONG_DONG") || up.Contains("ONGDONG") || up.Contains("REFRIG") || up.Contains("REFNET") ||
+                up.Contains("GAS_PIPE") || up.Contains("LIQ_PIPE"))
+            {
+                return LayerDhkkOngDong;
+            }
+            if (up.Contains("NUOC_NGUNG") || up.Contains("NUOCNGUNG") || up.Contains("CONDENS") || up.Contains("DRAIN_AC"))
+            {
+                return LayerDhkkNuocNgung;
+            }
+            if (up.Contains("DUCT") || up.Contains("ONG_GIO") || up.Contains("ONGGIO") || up.Contains("M-DUCT") ||
+                up.Contains("SA_DUCT") || up.Contains("RA_DUCT"))
+            {
+                return LayerDhkkOngGio;
+            }
+            if (up.Contains("HVAC") || up.Contains("DHKK") || up.Contains("M-EQPM") || up.Contains("FCU") ||
+                up.Contains("AHU") || up.Contains("VRV") || up.Contains("VRF") || up.Contains("CHILLER") ||
+                up.Contains("DIEU_HOA") || up.Contains("DIEUHOA"))
+            {
+                return LayerDhkkThietBi;
+            }
+
+            // 0D. Bộ môn CTN (AI_CTN_*)
+            if (up.Contains("TRUC_DUNG") || up.Contains("TRUCDUNG") || up.Contains("RISER") || up.Contains("CTN_TRUC"))
+            {
+                return LayerCtnTrucDung;
+            }
+            if (up.Contains("CAP_NUOC") || up.Contains("CAPNUOC") || up.Contains("WATER_SUP") || up.Contains("COLD_WATER") ||
+                up.Contains("HOT_WATER") || up.Contains("P-CW") || up.Contains("P-HW") || up.Contains("CW_") || up.Contains("HW_"))
+            {
+                return LayerCtnCapNuoc;
+            }
+            if (up.Contains("THOAT_NUOC") || up.Contains("THOATNUOC") || up.Contains("DRAIN") || up.Contains("SEW") ||
+                up.Contains("SAN_") || up.Contains("P-SAN") || up.Contains("P-DRN") || up.Contains("NUOC_THAI") ||
+                up.Contains("NUOC_MUA") || up.Contains("THONG_HOI"))
+            {
+                return LayerCtnThoatNuoc;
+            }
+            if (up.Contains("CTN") || up.Contains("P-FIXT") || up.Contains("P-EQPM") || up.Contains("PLUMB_EQPM") ||
+                up.Contains("THIETBI_VS") || up.Contains("THIET_BI_VS"))
+            {
+                return LayerCtnThietBiVs;
             }
 
             // 1. Cột / Vách cứng BTCT / Dầm sàn
@@ -261,7 +528,7 @@ namespace TaiAiAddin.Services
                 return LayerVachKinh;
             }
 
-            // 4. Nội thất, thiết bị vệ sinh, thiết bị bếp, sàn gỗ, giường tủ
+            // 4. Nội thất, thiết bị vệ sinh kiến trúc, thiết bị bếp, sàn gỗ, giường tủ
             if (up.Contains("NOITHAT") || up.Contains("NOI_THAT") || up.Contains("FURN") || up.Contains("FURNITURE") || 
                 up.Contains("THIETBI") || up.Contains("THIET_BI") || up.Contains("EQUIP") || up.Contains("SAN_GO") || 
                 up.Contains("TBVS") || up.Contains("PLUMB") || up.Contains("SANITA") || up.Contains("TOILET") || 
@@ -409,8 +676,8 @@ namespace TaiAiAddin.Services
                     LayerTableRecord ltr = (LayerTableRecord)tr.GetObject(layId, OpenMode.ForRead);
                     string name = (ltr.Name ?? "").ToUpperInvariant();
 
-                    // BẢO VỆ TUYỆT ĐỐI: 0, DEFPOINTS, AI_XD_*, DUONG_BAO*
-                    if (name == "0" || name == "DEFPOINTS" || name.StartsWith("AI_XD_") || name.StartsWith("DUONG_BAO"))
+                    // BẢO VỆ TUYỆT ĐỐI: 0, DEFPOINTS, các layer chuẩn AI_*, DUONG_BAO*
+                    if (name == "0" || name == "DEFPOINTS" || IsStandardAiLayer(name) || name.StartsWith("DUONG_BAO"))
                     {
                         continue;
                     }
@@ -423,7 +690,7 @@ namespace TaiAiAddin.Services
                     // Chuyển Clayer an toàn nếu Clayer nằm trong diện bị Purge
                     LayerTableRecord curLtr = (LayerTableRecord)tr.GetObject(db.Clayer, OpenMode.ForRead);
                     string curName = (curLtr.Name ?? "").ToUpperInvariant();
-                    if (curName != "0" && !curName.StartsWith("AI_XD_"))
+                    if (curName != "0" && !IsStandardAiLayer(curName))
                     {
                         if (lt.Has("AI_XD_TUONG"))
                         {

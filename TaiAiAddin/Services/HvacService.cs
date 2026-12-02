@@ -132,7 +132,45 @@ namespace TaiAiAddin.Services
         public const string LayerHvacGasPipe = "MEP_HVAC_ONG_DONG_GAS";
         public const string LayerHvacLiqPipe = "MEP_HVAC_ONG_DONG_LONG";
         public const string LayerHvacRefnet = "MEP_HVAC_BO_CHIA_GAS";
+        public const double MinRefnetToRefnetGapMm = 1000.0;
+        public const double MinRefnetToElbowGapMm = 500.0;
+
+        private static bool IsPointNearAnyRefnet(Transaction tr, BlockTableRecord btr, Point3d pt)
+        {
+            const double blockLen = 452.671;
+            Point3d p2d = new Point3d(pt.X, pt.Y, 0.0);
+            foreach (ObjectId id in btr)
+            {
+                if (id.ObjectClass.DxfName != "INSERT") continue;
+                BlockReference br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                if (br == null || br.IsErased) continue;
+                if (!string.Equals(br.Layer, LayerHvacRefnet, StringComparison.OrdinalIgnoreCase) &&
+                    (br.Name == null || br.Name.IndexOf("BOCHIAGA", StringComparison.OrdinalIgnoreCase) < 0))
+                    continue;
+                Vector3d rDir = new Vector3d(Math.Cos(br.Rotation), Math.Sin(br.Rotation), 0.0).GetNormal();
+                Point3d rIns = new Point3d(br.Position.X, br.Position.Y, 0.0);
+                Point3d rProj = rIns + rDir * blockLen;
+                if (p2d.DistanceTo(rIns) <= 80.0 || p2d.DistanceTo(rProj) <= 80.0) return true;
+            }
+            return false;
+        }
         public const string LayerHvacDrain = "MEP_HVAC_ONG_NUOC_NGUNG";
+        public const string LayerHvacAiRiser = "MEP_HVAC_AI_TRUC_DUNG";
+
+        private static readonly short[] ClusterPipeColors = new short[] { 1, 3, 30, 6, 4, 5, 2, 140 };
+
+        public static string GetClusterGasLayer(int clusterIndex, out short colorIndex)
+        {
+            int idx = Math.Max(1, clusterIndex);
+            colorIndex = ClusterPipeColors[(idx - 1) % ClusterPipeColors.Length];
+            return string.Format("{0}_CUM{1}", LayerHvacGasPipe, idx);
+        }
+
+        public static bool IsGasPipeLayer(string layerName)
+        {
+            return !string.IsNullOrEmpty(layerName) &&
+                   layerName.StartsWith(LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase);
+        }
 
         public static string GetPrimaryLibraryPath()
         {
@@ -176,18 +214,22 @@ namespace TaiAiAddin.Services
                     string[] files = Directory.GetFiles(dir, "*.dwg", SearchOption.AllDirectories);
                     Array.Sort(files, StringComparer.OrdinalIgnoreCase);
 
+                    string rootTrim = dir.TrimEnd('\\', '/');
                     foreach (string f in files)
                     {
                         string fileName = Path.GetFileName(f);
                         string dirName = Path.GetDirectoryName(f);
-                        string parentFolder = !string.IsNullOrEmpty(dirName) ? Path.GetFileName(dirName) : "";
+                        string relDir = "";
+                        if (!string.IsNullOrEmpty(dirName) && dirName.Length > rootTrim.Length &&
+                            dirName.StartsWith(rootTrim, StringComparison.OrdinalIgnoreCase))
+                        {
+                            relDir = dirName.Substring(rootTrim.Length).TrimStart('\\', '/');
+                        }
 
                         string category = "ĐHKK";
-                        if (!string.IsNullOrEmpty(parentFolder) && 
-                            !parentFolder.Equals("DHKK", StringComparison.OrdinalIgnoreCase) && 
-                            !parentFolder.Equals("Thư Viện", StringComparison.OrdinalIgnoreCase))
+                        if (!string.IsNullOrEmpty(relDir))
                         {
-                            category = parentFolder;
+                            category = relDir;
                         }
                         else
                         {
@@ -1085,7 +1127,7 @@ namespace TaiAiAddin.Services
                 {
                     MText mt = tr.GetObject(id, OpenMode.ForRead) as MText;
                     if (mt == null || mt.IsErased) continue;
-                    if (!string.Equals(mt.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!IsGasPipeLayer(mt.Layer)) continue;
                     if (string.IsNullOrEmpty(mt.Contents) || !mt.Contents.Contains("Ø")) continue;
 
                     double t = (mt.Location - pStart).DotProduct(u);
@@ -1104,27 +1146,116 @@ namespace TaiAiAddin.Services
             return best;
         }
 
-        private static void CreateGasLabelForSegment(BlockTableRecord btr, Transaction tr, Point3d pStart, Point3d pEnd, string compactLabel, double textHeight)
+        private static bool GetLongestStraightSegment(Entity ent, out Point3d bestA, out Point3d bestB)
+        {
+            bestA = Point3d.Origin;
+            bestB = Point3d.Origin;
+            if (ent == null) return false;
+
+            if (ent is Line)
+            {
+                Line l = (Line)ent;
+                bestA = l.StartPoint;
+                bestB = l.EndPoint;
+                return bestA.DistanceTo(bestB) > 1.0;
+            }
+            if (ent is Polyline)
+            {
+                Polyline pl = (Polyline)ent;
+                double bestLen = -1.0;
+                int segCount = pl.Closed ? pl.NumberOfVertices : pl.NumberOfVertices - 1;
+                for (int i = 0; i < segCount; i++)
+                {
+                    if (pl.GetSegmentType(i) == SegmentType.Line)
+                    {
+                        LineSegment3d seg = pl.GetLineSegmentAt(i);
+                        double len = seg.Length;
+                        if (len > bestLen)
+                        {
+                            bestLen = len;
+                            bestA = seg.StartPoint;
+                            bestB = seg.EndPoint;
+                        }
+                    }
+                }
+                if (bestLen > 1.0) return true;
+                if (pl.NumberOfVertices >= 2)
+                {
+                    bestA = pl.StartPoint;
+                    bestB = pl.EndPoint;
+                    return bestA.DistanceTo(bestB) > 1.0;
+                }
+            }
+            return false;
+        }
+
+        private static MText FindGasLabelNearEntity(Database db, Transaction tr, Entity ent)
+        {
+            if (ent == null) return null;
+            Point3d pA, pB;
+            if (GetLongestStraightSegment(ent, out pA, out pB))
+            {
+                MText mt = FindGasLabelNearSegment(db, tr, pA, pB);
+                if (mt != null) return mt;
+            }
+            if (ent is Polyline)
+            {
+                Polyline pl = (Polyline)ent;
+                int segCount = pl.Closed ? pl.NumberOfVertices : pl.NumberOfVertices - 1;
+                for (int i = 0; i < segCount; i++)
+                {
+                    if (pl.GetSegmentType(i) == SegmentType.Line)
+                    {
+                        LineSegment3d seg = pl.GetLineSegmentAt(i);
+                        if (seg.Length >= 50.0)
+                        {
+                            MText mt = FindGasLabelNearSegment(db, tr, seg.StartPoint, seg.EndPoint);
+                            if (mt != null) return mt;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static void ComputeReadableGasLabelPose(Point3d pStart, Point3d pEnd, double textHeight, out Point3d location, out double rotation)
         {
             double dist = pStart.DistanceTo(pEnd);
-            if (dist < 300.0) return;
-
             double h = textHeight > 0 ? textHeight : 200.0;
-            double offset = h * 0.75 + 15.0;
+            double offset = (dist < 3.0 * h) ? (h * 1.15 + 40.0) : (h * 0.6 + 15.0);
 
             Vector3d dir = (pEnd - pStart).GetNormal();
-            Vector3d normal = new Vector3d(-dir.Y, dir.X, 0);
-            Point3d midPt = pStart + dir * (dist / 2.0) + normal * offset;
+            double angle = Math.Atan2(dir.Y, dir.X);
+            if (angle > Math.PI / 2.0 + 1e-4) angle -= Math.PI;
+            else if (angle <= -Math.PI / 2.0 + 1e-4) angle += Math.PI;
+
+            Vector3d uRead = new Vector3d(Math.Cos(angle), Math.Sin(angle), 0);
+            Vector3d nRead = new Vector3d(-uRead.Y, uRead.X, 0);
+
+            location = pStart + (pEnd - pStart) * 0.5 + nRead * offset;
+            rotation = angle;
+        }
+
+        private static void CreateGasLabelForSegment(BlockTableRecord btr, Transaction tr, Point3d pStart, Point3d pEnd, string compactLabel, double textHeight)
+        {
+            CreateGasLabelForSegment(btr, tr, pStart, pEnd, compactLabel, textHeight, LayerHvacGasPipe, 1);
+        }
+
+        private static void CreateGasLabelForSegment(BlockTableRecord btr, Transaction tr, Point3d pStart, Point3d pEnd, string compactLabel, double textHeight, string layerName, short colorIndex)
+        {
+            double dist = pStart.DistanceTo(pEnd);
+            if (dist < 50.0) return;
+
+            double h = textHeight > 0 ? textHeight : 200.0;
+            Point3d midPt;
+            double angle;
+            ComputeReadableGasLabelPose(pStart, pEnd, h, out midPt, out angle);
 
             MText mtext = new MText();
             mtext.Location = midPt;
             mtext.TextHeight = h;
-            mtext.Layer = LayerHvacGasPipe;
-            mtext.Color = Color.FromColorIndex(ColorMethod.ByAci, 1);
-
-            double angle = Math.Atan2(dir.Y, dir.X);
-            if (angle > Math.PI / 2.0) angle -= Math.PI;
-            else if (angle < -Math.PI / 2.0) angle += Math.PI;
+            mtext.Layer = string.IsNullOrEmpty(layerName) ? LayerHvacGasPipe : layerName;
+            mtext.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
             mtext.Rotation = angle;
             mtext.Attachment = AttachmentPoint.MiddleCenter;
             mtext.Contents = compactLabel;
@@ -1137,48 +1268,184 @@ namespace TaiAiAddin.Services
             Point3d pStart, Point3d pEnd,
             double kw, bool addAnnotations, double textHeight)
         {
+            return AddGasPipeSegmentAndLabel(db, btr, tr, pStart, pEnd, kw, addAnnotations, textHeight, LayerHvacGasPipe, 1);
+        }
+
+        private static ObjectId AddGasPipeSegmentAndLabel(
+            Database db, BlockTableRecord btr, Transaction tr,
+            Point3d pStart, Point3d pEnd,
+            double kw, bool addAnnotations, double textHeight,
+            string layerName, short colorIndex)
+        {
             double dist = pStart.DistanceTo(pEnd);
             if (dist <= 2.0) return ObjectId.Null;
 
-            Line line = new Line(pStart, pEnd);
-            line.Layer = LayerHvacGasPipe;
-            line.Color = Color.FromColorIndex(ColorMethod.ByAci, 1);
-            btr.AppendEntity(line);
-            tr.AddNewlyCreatedDBObject(line, true);
-            SetPipeKwXData(db, tr, line, kw);
+            string targetLayer = string.IsNullOrEmpty(layerName) ? LayerHvacGasPipe : layerName;
+            Polyline pl = new Polyline();
+            pl.AddVertexAt(0, new Point2d(pStart.X, pStart.Y), 0.0, 0.0, 0.0);
+            pl.AddVertexAt(1, new Point2d(pEnd.X, pEnd.Y), 0.0, 0.0, 0.0);
+            pl.Layer = targetLayer;
+            pl.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
+            btr.AppendEntity(pl);
+            tr.AddNewlyCreatedDBObject(pl, true);
+            SetPipeKwXData(db, tr, pl, kw);
 
-            if (addAnnotations && dist >= 300.0)
+            if (addAnnotations && dist >= 50.0)
             {
-                CreateGasLabelForSegment(btr, tr, pStart, pEnd, FormatCompactPipeLabel(kw), textHeight);
+                CreateGasLabelForSegment(btr, tr, pStart, pEnd, FormatCompactPipeLabel(kw), textHeight, targetLayer, colorIndex);
             }
-            return line.ObjectId;
+            return pl.ObjectId;
+        }
+
+        private static ObjectId AddGasPolylineWithLeadArcAndFillets(
+            Database db, BlockTableRecord btr, Transaction tr,
+            bool hasLeadArc, Point3d leadArcStart, double leadArcBulge,
+            List<Point3d> rawPts, double kw, bool addAnnotations, double textHeight,
+            string layerName, short colorIndex, double cornerRadius)
+        {
+            if (rawPts == null || rawPts.Count < 1) return ObjectId.Null;
+
+            // Lọc các điểm trùng hoặc thẳng hàng
+            List<Point3d> pts = new List<Point3d>();
+            for (int i = 0; i < rawPts.Count; i++)
+            {
+                if (pts.Count == 0 || pts[pts.Count - 1].DistanceTo(rawPts[i]) >= 2.0)
+                    pts.Add(rawPts[i]);
+            }
+            if (!hasLeadArc && pts.Count < 2) return ObjectId.Null;
+
+            // Loại bỏ điểm trung gian thẳng hàng (giữ đầu & cuối)
+            if (pts.Count >= 3)
+            {
+                List<Point3d> cleaned = new List<Point3d>();
+                cleaned.Add(pts[0]);
+                for (int i = 1; i < pts.Count - 1; i++)
+                {
+                    Vector3d v1 = (pts[i] - cleaned[cleaned.Count - 1]).GetNormal();
+                    Vector3d v2 = (pts[i + 1] - pts[i]).GetNormal();
+                    if (v1.GetAngleTo(v2) > 0.02)
+                        cleaned.Add(pts[i]);
+                }
+                cleaned.Add(pts[pts.Count - 1]);
+                pts = cleaned;
+            }
+
+            Polyline pl = new Polyline();
+            int vIdx = 0;
+
+            if (hasLeadArc)
+            {
+                pl.AddVertexAt(vIdx++, new Point2d(leadArcStart.X, leadArcStart.Y), leadArcBulge, 0.0, 0.0);
+            }
+
+            if (pts.Count == 1)
+            {
+                pl.AddVertexAt(vIdx++, new Point2d(pts[0].X, pts[0].Y), 0.0, 0.0, 0.0);
+            }
+            else
+            {
+                pl.AddVertexAt(vIdx++, new Point2d(pts[0].X, pts[0].Y), 0.0, 0.0, 0.0);
+
+                for (int v = 1; v < pts.Count - 1; v++)
+                {
+                    Point3d pPrev = pts[v - 1];
+                    Point3d pCurr = pts[v];
+                    Point3d pNext = pts[v + 1];
+
+                    double lenIn = pPrev.DistanceTo(pCurr);
+                    double lenOut = pCurr.DistanceTo(pNext);
+                    Vector3d vIn = (pCurr - pPrev).GetNormal();
+                    Vector3d vOut = (pNext - pCurr).GetNormal();
+                    double turnAngle = vIn.GetAngleTo(vOut);
+
+                    if (turnAngle > 0.05 && turnAngle < Math.PI - 0.05)
+                    {
+                        double halfTan = Math.Tan(turnAngle / 2.0);
+                        double maxR = Math.Min(lenIn, lenOut) * 0.45 / Math.Max(0.01, halfTan);
+                        double rCorner = Math.Min(cornerRadius > 0 ? cornerRadius : 100.0, maxR);
+                        if (rCorner >= 15.0)
+                        {
+                            double dTan = rCorner * halfTan;
+                            Point3d pT1 = pCurr - vIn * dTan;
+                            Point3d pT2 = pCurr + vOut * dTan;
+
+                            double crossZ = vIn.X * vOut.Y - vIn.Y * vOut.X;
+                            double sign = crossZ >= 0 ? 1.0 : -1.0;
+                            double bulge = sign * Math.Tan(turnAngle / 4.0);
+
+                            if (pl.GetPoint2dAt(vIdx - 1).GetDistanceTo(new Point2d(pT1.X, pT1.Y)) >= 1.0)
+                            {
+                                pl.AddVertexAt(vIdx++, new Point2d(pT1.X, pT1.Y), bulge, 0.0, 0.0);
+                            }
+                            else
+                            {
+                                pl.SetBulgeAt(vIdx - 1, bulge);
+                            }
+                            pl.AddVertexAt(vIdx++, new Point2d(pT2.X, pT2.Y), 0.0, 0.0, 0.0);
+                            continue;
+                        }
+                    }
+
+                    pl.AddVertexAt(vIdx++, new Point2d(pCurr.X, pCurr.Y), 0.0, 0.0, 0.0);
+                }
+
+                Point3d pEnd = pts[pts.Count - 1];
+                if (pl.GetPoint2dAt(vIdx - 1).GetDistanceTo(new Point2d(pEnd.X, pEnd.Y)) >= 1.0)
+                {
+                    pl.AddVertexAt(vIdx++, new Point2d(pEnd.X, pEnd.Y), 0.0, 0.0, 0.0);
+                }
+            }
+
+            if (pl.NumberOfVertices < 2) return ObjectId.Null;
+
+            string targetLayer = string.IsNullOrEmpty(layerName) ? LayerHvacGasPipe : layerName;
+            pl.Layer = targetLayer;
+            pl.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
+            btr.AppendEntity(pl);
+            tr.AddNewlyCreatedDBObject(pl, true);
+            SetPipeKwXData(db, tr, pl, kw);
+
+            if (addAnnotations)
+            {
+                Point3d segA, segB;
+                if (GetLongestStraightSegment(pl, out segA, out segB))
+                {
+                    CreateGasLabelForSegment(btr, tr, segA, segB, FormatCompactPipeLabel(kw), textHeight, targetLayer, colorIndex);
+                }
+            }
+
+            return pl.ObjectId;
         }
 
         private static void UpdateExistingGasLineSize(
             Database db, BlockTableRecord btr, Transaction tr,
-            Line line, double newKw, bool addAnnotations, double textHeight)
+            Entity pipeEnt, double newKw, bool addAnnotations, double textHeight)
         {
-            if (line == null || line.IsErased) return;
-            SetPipeKwXData(db, tr, line, newKw);
+            if (pipeEnt == null || pipeEnt.IsErased) return;
+            SetPipeKwXData(db, tr, pipeEnt, newKw);
 
             double h = textHeight > 0 ? textHeight : 200.0;
-            double offset = h * 0.75 + 15.0;
-            MText mt = FindGasLabelNearSegment(db, tr, line.StartPoint, line.EndPoint);
+            Point3d segA, segB;
+            if (!GetLongestStraightSegment(pipeEnt, out segA, out segB)) return;
+
+            MText mt = FindGasLabelNearEntity(db, tr, pipeEnt);
             string newLabel = FormatCompactPipeLabel(newKw);
             if (mt != null)
             {
-                Vector3d dir = (line.EndPoint - line.StartPoint).GetNormal();
-                Vector3d normal = new Vector3d(-dir.Y, dir.X, 0);
-                Point3d midPt = line.StartPoint + dir * (line.Length / 2.0) + normal * offset;
+                Point3d midPt;
+                double angle;
+                ComputeReadableGasLabelPose(segA, segB, h, out midPt, out angle);
 
                 mt.UpgradeOpen();
                 mt.Contents = newLabel;
                 mt.TextHeight = h;
                 mt.Location = midPt;
+                mt.Rotation = angle;
             }
-            else if (addAnnotations && line.Length >= 300.0)
+            else if (addAnnotations && segA.DistanceTo(segB) >= 50.0)
             {
-                CreateGasLabelForSegment(btr, tr, line.StartPoint, line.EndPoint, newLabel, h);
+                short col = pipeEnt.Color != null && pipeEnt.Color.ColorIndex > 0 ? pipeEnt.Color.ColorIndex : (short)1;
+                CreateGasLabelForSegment(btr, tr, segA, segB, newLabel, h, pipeEnt.Layer, col);
             }
         }
 
@@ -1187,7 +1454,6 @@ namespace TaiAiAddin.Services
             if (doc == null || newTextHeight <= 0) return 0;
             Database db = doc.Database;
             int count = 0;
-            double offset = newTextHeight * 0.75 + 15.0;
 
             using (DocumentLock docLock = doc.LockDocument())
             {
@@ -1200,20 +1466,24 @@ namespace TaiAiAddin.Services
 
                     foreach (ObjectId id in btr)
                     {
-                        if (id.ObjectClass.DxfName == "LINE")
+                        string dxf = id.ObjectClass.DxfName;
+                        if (dxf == "LINE" || dxf == "LWPOLYLINE")
                         {
-                            Line l = tr.GetObject(id, OpenMode.ForRead) as Line;
-                            if (l == null || l.IsErased || !string.Equals(l.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase)) continue;
-                            MText mt = FindGasLabelNearSegment(db, tr, l.StartPoint, l.EndPoint);
+                            Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                            if (ent == null || ent.IsErased || !IsGasPipeLayer(ent.Layer)) continue;
+                            Point3d segA, segB;
+                            if (!GetLongestStraightSegment(ent, out segA, out segB)) continue;
+                            MText mt = FindGasLabelNearEntity(db, tr, ent);
                             if (mt != null && !updatedLabels.Contains(mt.ObjectId))
                             {
-                                Vector3d dir = (l.EndPoint - l.StartPoint).GetNormal();
-                                Vector3d normal = new Vector3d(-dir.Y, dir.X, 0);
-                                Point3d midPt = l.StartPoint + dir * (l.Length / 2.0) + normal * offset;
+                                Point3d midPt;
+                                double angle;
+                                ComputeReadableGasLabelPose(segA, segB, newTextHeight, out midPt, out angle);
 
                                 mt.UpgradeOpen();
                                 mt.TextHeight = newTextHeight;
                                 mt.Location = midPt;
+                                mt.Rotation = angle;
                                 updatedLabels.Add(mt.ObjectId);
                                 count++;
                             }
@@ -1226,7 +1496,7 @@ namespace TaiAiAddin.Services
                         {
                             MText mt = tr.GetObject(id, OpenMode.ForRead) as MText;
                             if (mt != null && !mt.IsErased &&
-                                string.Equals(mt.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase) &&
+                                IsGasPipeLayer(mt.Layer) &&
                                 !string.IsNullOrEmpty(mt.Contents) && mt.Contents.Contains("Ø"))
                             {
                                 mt.UpgradeOpen();
@@ -1254,6 +1524,7 @@ namespace TaiAiAddin.Services
             double tol = 35.0;
 
             List<Line> allLines = new List<Line>();
+            List<Polyline> allPolylines = new List<Polyline>();
             List<Arc> allArcs = new List<Arc>();
             List<BlockReference> allRefnets = new List<BlockReference>();
 
@@ -1264,13 +1535,19 @@ namespace TaiAiAddin.Services
                 if (dxf == "LINE")
                 {
                     Line l = tr.GetObject(id, OpenMode.ForRead) as Line;
-                    if (l != null && !l.IsErased && string.Equals(l.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase))
+                    if (l != null && !l.IsErased && IsGasPipeLayer(l.Layer))
                         allLines.Add(l);
+                }
+                else if (dxf == "LWPOLYLINE")
+                {
+                    Polyline pl = tr.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (pl != null && !pl.IsErased && IsGasPipeLayer(pl.Layer))
+                        allPolylines.Add(pl);
                 }
                 else if (dxf == "ARC")
                 {
                     Arc a = tr.GetObject(id, OpenMode.ForRead) as Arc;
-                    if (a != null && !a.IsErased && string.Equals(a.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase))
+                    if (a != null && !a.IsErased && IsGasPipeLayer(a.Layer))
                         allArcs.Add(a);
                 }
                 else if (dxf == "INSERT")
@@ -1287,7 +1564,27 @@ namespace TaiAiAddin.Services
             {
                 Point3d pt = queue.Dequeue();
 
-                // 1. Nối tiếp ngược dòng qua các đoạn Line có EndPoint chạm vào pt
+                // 1a. Nối tiếp ngược dòng qua các đoạn LWPOLYLINE có EndPoint chạm vào pt
+                for (int i = 0; i < allPolylines.Count; i++)
+                {
+                    Polyline pl = allPolylines[i];
+                    if (visitedIds.Contains(pl.ObjectId)) continue;
+                    if (pl.EndPoint.DistanceTo(pt) <= tol)
+                    {
+                        visitedIds.Add(pl.ObjectId);
+                        double oldKw = GetPipeKwXData(pl);
+                        if (oldKw < 0)
+                        {
+                            MText mt = FindGasLabelNearEntity(db, tr, pl);
+                            oldKw = (mt != null) ? InferKwFromLabel(mt.Contents, fallbackKw) : fallbackKw;
+                        }
+                        double newKw = oldKw + addKw;
+                        UpdateExistingGasLineSize(db, btr, tr, pl, newKw, addAnnotations, textHeight);
+                        queue.Enqueue(pl.StartPoint);
+                    }
+                }
+
+                // 1b. Nối tiếp ngược dòng qua các đoạn Line cũ có EndPoint chạm vào pt
                 for (int i = 0; i < allLines.Count; i++)
                 {
                     Line l = allLines[i];
@@ -1307,7 +1604,7 @@ namespace TaiAiAddin.Services
                     }
                 }
 
-                // 2. Nối tiếp ngược dòng qua các cung bo Arc (R=100 hoặc R=50)
+                // 2. Nối tiếp ngược dòng qua các cung bo Arc cũ (tương thích ngược)
                 for (int i = 0; i < allArcs.Count; i++)
                 {
                     Arc a = allArcs[i];
@@ -1348,9 +1645,12 @@ namespace TaiAiAddin.Services
 
         private static bool FindExistingHostGasPipe(
             Database db, Transaction tr, Point3d pt, HashSet<ObjectId> excludeIds,
-            out Line hostLine, out Point3d projPt, out double hitT)
+            out Entity hostEnt, out int hostSegIdx, out Point3d segA, out Point3d segB, out Point3d projPt, out double hitT)
         {
-            hostLine = null;
+            hostEnt = null;
+            hostSegIdx = -1;
+            segA = Point3d.Origin;
+            segB = Point3d.Origin;
             projPt = pt;
             hitT = 0.0;
 
@@ -1361,32 +1661,336 @@ namespace TaiAiAddin.Services
             foreach (ObjectId id in btr)
             {
                 if (excludeIds.Contains(id)) continue;
-                if (id.ObjectClass.DxfName != "LINE") continue;
+                string dxf = id.ObjectClass.DxfName;
+                if (dxf != "LINE" && dxf != "LWPOLYLINE") continue;
 
-                Line l = tr.GetObject(id, OpenMode.ForRead) as Line;
-                if (l == null || l.IsErased) continue;
-                if (!string.Equals(l.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase)) continue;
+                Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                if (ent == null || ent.IsErased) continue;
+                if (!IsGasPipeLayer(ent.Layer)) continue;
 
-                Vector3d v = l.EndPoint - l.StartPoint;
-                double len = v.Length;
-                if (len < 10.0) continue;
-
-                Vector3d u = v / len;
-                double t = (pt - l.StartPoint).DotProduct(u);
-                if (t >= 10.0 && t <= len - 10.0)
+                if (ent is Line)
                 {
-                    Point3d proj = l.StartPoint + u * t;
-                    double d = pt.DistanceTo(proj);
-                    if (d <= bestDist)
+                    Line l = (Line)ent;
+                    Vector3d v = l.EndPoint - l.StartPoint;
+                    double len = v.Length;
+                    if (len < 10.0) continue;
+
+                    Vector3d u = v / len;
+                    double t = (pt - l.StartPoint).DotProduct(u);
+                    if (t >= 10.0 && t <= len - 10.0)
                     {
-                        bestDist = d;
-                        hostLine = l;
-                        projPt = proj;
-                        hitT = t;
+                        Point3d proj = l.StartPoint + u * t;
+                        double d = pt.DistanceTo(proj);
+                        if (d <= bestDist)
+                        {
+                            bestDist = d;
+                            hostEnt = l;
+                            hostSegIdx = 0;
+                            segA = l.StartPoint;
+                            segB = l.EndPoint;
+                            projPt = proj;
+                            hitT = t;
+                        }
+                    }
+                }
+                else if (ent is Polyline)
+                {
+                    Polyline pl = (Polyline)ent;
+                    int segCount = pl.Closed ? pl.NumberOfVertices : pl.NumberOfVertices - 1;
+                    for (int s = 0; s < segCount; s++)
+                    {
+                        if (pl.GetSegmentType(s) != SegmentType.Line) continue;
+                        LineSegment3d ls = pl.GetLineSegmentAt(s);
+                        double len = ls.Length;
+                        if (len < 10.0) continue;
+
+                        Vector3d u = (ls.EndPoint - ls.StartPoint) / len;
+                        double t = (pt - ls.StartPoint).DotProduct(u);
+                        if (t >= 10.0 && t <= len - 10.0)
+                        {
+                            Point3d proj = ls.StartPoint + u * t;
+                            double d = pt.DistanceTo(proj);
+                            if (d <= bestDist)
+                            {
+                                bestDist = d;
+                                hostEnt = pl;
+                                hostSegIdx = s;
+                                segA = ls.StartPoint;
+                                segB = ls.EndPoint;
+                                projPt = proj;
+                                hitT = t;
+                            }
+                        }
                     }
                 }
             }
-            return hostLine != null;
+            return hostEnt != null;
+        }
+
+        private static ObjectId SplitHostPolylinePart(
+            Database db, BlockTableRecord btr, Transaction tr,
+            Polyline srcPl, int splitSegIdx, Point3d cutPt, bool isUpstream,
+            double kw, bool addAnnotations, double textHeight)
+        {
+            Polyline part = new Polyline();
+            int vIdx = 0;
+            if (isUpstream)
+            {
+                for (int i = 0; i <= splitSegIdx; i++)
+                {
+                    double b = (i < splitSegIdx) ? srcPl.GetBulgeAt(i) : 0.0;
+                    part.AddVertexAt(vIdx++, srcPl.GetPoint2dAt(i), b, 0.0, 0.0);
+                }
+                Point2d cut2d = new Point2d(cutPt.X, cutPt.Y);
+                if (part.GetPoint2dAt(vIdx - 1).GetDistanceTo(cut2d) > 2.0)
+                    part.AddVertexAt(vIdx++, cut2d, 0.0, 0.0, 0.0);
+            }
+            else
+            {
+                Point2d cut2d = new Point2d(cutPt.X, cutPt.Y);
+                part.AddVertexAt(vIdx++, cut2d, 0.0, 0.0, 0.0);
+                for (int i = splitSegIdx + 1; i < srcPl.NumberOfVertices; i++)
+                {
+                    Point2d p2 = srcPl.GetPoint2dAt(i);
+                    if (vIdx == 1 && part.GetPoint2dAt(0).GetDistanceTo(p2) <= 2.0) continue;
+                    double b = (i < srcPl.NumberOfVertices - 1) ? srcPl.GetBulgeAt(i) : 0.0;
+                    part.AddVertexAt(vIdx++, p2, b, 0.0, 0.0);
+                }
+            }
+
+            if (part.NumberOfVertices < 2) return ObjectId.Null;
+
+            short col = srcPl.Color != null && srcPl.Color.ColorIndex > 0 ? srcPl.Color.ColorIndex : (short)1;
+            part.Layer = srcPl.Layer;
+            part.Color = Color.FromColorIndex(ColorMethod.ByAci, col);
+            btr.AppendEntity(part);
+            tr.AddNewlyCreatedDBObject(part, true);
+            SetPipeKwXData(db, tr, part, kw);
+
+            if (addAnnotations)
+            {
+                Point3d a, b;
+                if (GetLongestStraightSegment(part, out a, out b))
+                {
+                    CreateGasLabelForSegment(btr, tr, a, b, FormatCompactPipeLabel(kw), textHeight, part.Layer, col);
+                }
+            }
+            return part.ObjectId;
+        }
+
+        private static void NormalizeRoutesToRiserOrigin(Database db, Transaction tr, List<List<Point3d>> routes)
+        {
+            if (db == null || tr == null || routes == null || routes.Count == 0) return;
+
+            List<Point3d> riserBlockPts = new List<Point3d>();
+            List<Circle> riserCircles = new List<Circle>();
+            List<Extents3d> donutBoxes = new List<Extents3d>();
+            List<Point3d> riserTextPts = new List<Point3d>();
+            List<Point3d> fcuPts = new List<Point3d>();
+            List<Extents3d> fcuBoxes = new List<Extents3d>();
+
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+            foreach (ObjectId id in ms)
+            {
+                string dxf = id.ObjectClass.DxfName;
+                if (dxf == "INSERT")
+                {
+                    BlockReference br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                    if (br == null || br.IsErased) continue;
+                    string eff = GetEffectiveBlockName(tr, br);
+                    string up = (eff ?? "").ToUpperInvariant();
+
+                    if (up.Contains("BOCHIAGA")) continue;
+
+                    if (up.Contains("TRUCONGDONG") || up.Contains("DANNONG") ||
+                        up.Contains("DN-") || up.Contains("ODU") || up.Contains("CDU") ||
+                        up.Contains("RXY") || up.Contains("RXQ") || up.Contains("REYQ") ||
+                        up.Contains("RXMQ") || up.Contains("RXUQ"))
+                    {
+                        riserBlockPts.Add(new Point3d(br.Position.X, br.Position.Y, 0.0));
+                    }
+                    else
+                    {
+                        Point3d portPt;
+                        Vector3d portDir;
+                        GetIndoorUnitGasPort(tr, br, out portPt, out portDir);
+                        fcuPts.Add(new Point3d(br.Position.X, br.Position.Y, 0.0));
+                        fcuPts.Add(new Point3d(portPt.X, portPt.Y, 0.0));
+                        try
+                        {
+                            fcuBoxes.Add(br.GeometricExtents);
+                        }
+                        catch { }
+                    }
+                }
+                else if (dxf == "CIRCLE")
+                {
+                    Circle c = tr.GetObject(id, OpenMode.ForRead) as Circle;
+                    if (c == null || c.IsErased) continue;
+                    if (c.Radius >= 15.0 && c.Radius <= 650.0)
+                    {
+                        riserCircles.Add(c);
+                    }
+                }
+                else if (dxf == "LWPOLYLINE")
+                {
+                    Polyline pl = tr.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (pl == null || pl.IsErased || !pl.Closed || IsGasPipeLayer(pl.Layer)) continue;
+                    if (!string.IsNullOrEmpty(pl.Layer) && pl.Layer.StartsWith(LayerHvacGasGuidePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        Extents3d ext = pl.GeometricExtents;
+                        double w = ext.MaxPoint.X - ext.MinPoint.X;
+                        double h = ext.MaxPoint.Y - ext.MinPoint.Y;
+                        if (w >= 25.0 && w <= 700.0 && h >= 25.0 && h <= 700.0)
+                        {
+                            bool hasArcOrCircleLike = (pl.NumberOfVertices >= 6);
+                            if (!hasArcOrCircleLike)
+                            {
+                                for (int v = 0; v < pl.NumberOfVertices; v++)
+                                {
+                                    if (Math.Abs(pl.GetBulgeAt(v)) > 0.2)
+                                    {
+                                        hasArcOrCircleLike = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (hasArcOrCircleLike) donutBoxes.Add(ext);
+                        }
+                    }
+                    catch { }
+                }
+                else if (dxf == "MTEXT" || dxf == "TEXT")
+                {
+                    string txt = "";
+                    Point3d tLoc = Point3d.Origin;
+                    if (dxf == "MTEXT")
+                    {
+                        MText mt = tr.GetObject(id, OpenMode.ForRead) as MText;
+                        if (mt == null || mt.IsErased || IsGasPipeLayer(mt.Layer)) continue;
+                        txt = mt.Text ?? mt.Contents ?? "";
+                        tLoc = mt.Location;
+                    }
+                    else
+                    {
+                        DBText dt = tr.GetObject(id, OpenMode.ForRead) as DBText;
+                        if (dt == null || dt.IsErased || IsGasPipeLayer(dt.Layer)) continue;
+                        txt = dt.TextString ?? "";
+                        tLoc = dt.Position;
+                    }
+                    string upTxt = txt.ToUpperInvariant();
+                    if (upTxt.Contains("TRỤC") || upTxt.Contains("TRUC") || upTxt.Contains("DÀN NÓNG") || upTxt.Contains("DAN NONG") || upTxt.Contains("ODU"))
+                    {
+                        riserTextPts.Add(new Point3d(tLoc.X, tLoc.Y, 0.0));
+                    }
+                }
+            }
+
+            for (int rIdx = 0; rIdx < routes.Count; rIdx++)
+            {
+                List<Point3d> pts = routes[rIdx];
+                if (pts == null || pts.Count < 2) continue;
+
+                // Chỉ đảo chiều cho tuyến gốc (tuyến không bắt đầu/kết thúc trên thân tuyến khác)
+                int hm, hs;
+                double ht;
+                Point3d hp;
+                Vector3d hd;
+                bool startHitsOther = TryFindSegmentHit(pts[0], routes, rIdx, out hm, out hs, out ht, out hp, out hd);
+                bool endHitsOther = TryFindSegmentHit(pts[pts.Count - 1], routes, rIdx, out hm, out hs, out ht, out hp, out hd);
+                if (startHitsOther || endHitsOther) continue;
+
+                double scoreStart = ScoreRiserEndpoint(pts[0], riserBlockPts, riserCircles, donutBoxes, riserTextPts, fcuPts, fcuBoxes);
+                double scoreEnd = ScoreRiserEndpoint(pts[pts.Count - 1], riserBlockPts, riserCircles, donutBoxes, riserTextPts, fcuPts, fcuBoxes);
+
+                if (scoreEnd > scoreStart + 1e-3)
+                {
+                    pts.Reverse();
+                }
+            }
+        }
+
+        private static double ScoreRiserEndpoint(
+            Point3d pt,
+            List<Point3d> riserBlockPts,
+            List<Circle> riserCircles,
+            List<Extents3d> donutBoxes,
+            List<Point3d> riserTextPts,
+            List<Point3d> fcuPts,
+            List<Extents3d> fcuBoxes)
+        {
+            double score = 0.0;
+            Point3d p2 = new Point3d(pt.X, pt.Y, 0.0);
+
+            for (int i = 0; i < riserBlockPts.Count; i++)
+            {
+                if (p2.DistanceTo(riserBlockPts[i]) <= 400.0)
+                {
+                    score += 120.0;
+                    break;
+                }
+            }
+
+            for (int i = 0; i < riserCircles.Count; i++)
+            {
+                Circle c = riserCircles[i];
+                Point3d cen = new Point3d(c.Center.X, c.Center.Y, 0.0);
+                double limit = Math.Max(300.0, c.Radius + 200.0);
+                if (p2.DistanceTo(cen) <= limit)
+                {
+                    score += 80.0;
+                    break;
+                }
+            }
+
+            for (int i = 0; i < donutBoxes.Count; i++)
+            {
+                Extents3d ext = donutBoxes[i];
+                if (p2.X >= ext.MinPoint.X - 250.0 && p2.X <= ext.MaxPoint.X + 250.0 &&
+                    p2.Y >= ext.MinPoint.Y - 250.0 && p2.Y <= ext.MaxPoint.Y + 250.0)
+                {
+                    score += 60.0;
+                    break;
+                }
+            }
+
+            for (int i = 0; i < riserTextPts.Count; i++)
+            {
+                if (p2.DistanceTo(riserTextPts[i]) <= 1000.0)
+                {
+                    score += 40.0;
+                    break;
+                }
+            }
+
+            bool nearFcu = false;
+            for (int i = 0; i < fcuPts.Count; i++)
+            {
+                if (p2.DistanceTo(fcuPts[i]) <= 500.0)
+                {
+                    nearFcu = true;
+                    break;
+                }
+            }
+            if (!nearFcu)
+            {
+                for (int i = 0; i < fcuBoxes.Count; i++)
+                {
+                    Extents3d ext = fcuBoxes[i];
+                    if (p2.X >= ext.MinPoint.X - 250.0 && p2.X <= ext.MaxPoint.X + 250.0 &&
+                        p2.Y >= ext.MinPoint.Y - 250.0 && p2.Y <= ext.MaxPoint.Y + 250.0)
+                    {
+                        nearFcu = true;
+                        break;
+                    }
+                }
+            }
+            if (nearFcu) score -= 60.0;
+
+            return score;
         }
 
         // --- VẼ ĐƯỜNG ỐNG ĐỒNG & CHÈN BỘ CHIA GAS DAIKIN THEO LƯU LƯỢNG MÔI CHẤT ---
@@ -1516,6 +2120,122 @@ namespace TaiAiAddin.Services
         }
 
         // --- LÕI XỬ LÝ VẼ ỐNG GAS VRV CHUNG (DÙNG CHO CẢ ĐƯỜNG MỒI VÀ VẼ TRỰC TIẾP) ---
+        public const string LayerHvacGasGuidePrefix = "MEP_HVAC_PL_MOI_";
+
+        public static string SanitizeClusterName(string rawName)
+        {
+            if (string.IsNullOrWhiteSpace(rawName)) return "CUM1";
+            string s = rawName.Trim().ToUpperInvariant().Replace(' ', '_');
+            char[] bad = new char[] { '<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', '=', '`' };
+            for (int i = 0; i < bad.Length; i++) s = s.Replace(bad[i].ToString(), "");
+            return string.IsNullOrEmpty(s) ? "CUM1" : s;
+        }
+
+        public static short GetClusterColorByIndexOrName(string clusterName, int fallbackIdx)
+        {
+            string s = SanitizeClusterName(clusterName);
+            int tailStart = s.Length;
+            while (tailStart > 0 && char.IsDigit(s[tailStart - 1])) tailStart--;
+            if (tailStart < s.Length)
+            {
+                int num;
+                if (int.TryParse(s.Substring(tailStart), out num) && num >= 1)
+                {
+                    return ClusterPipeColors[(num - 1) % ClusterPipeColors.Length];
+                }
+            }
+            int hash = 0;
+            for (int i = 0; i < s.Length; i++) hash = (hash * 31) + s[i];
+            int idx = Math.Abs(hash + fallbackIdx) % ClusterPipeColors.Length;
+            return ClusterPipeColors[idx];
+        }
+
+        public static List<KeyValuePair<string, int>> GetExistingGuideClusters(Database db)
+        {
+            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (db == null) return new List<KeyValuePair<string, int>>();
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in btr)
+                {
+                    string dxf = id.ObjectClass.DxfName;
+                    if (dxf != "LWPOLYLINE" && dxf != "LINE" && dxf != "POLYLINE") continue;
+                    Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (ent == null || ent.IsErased || string.IsNullOrEmpty(ent.Layer)) continue;
+                    if (ent.Layer.StartsWith(LayerHvacGasGuidePrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string cname = ent.Layer.Substring(LayerHvacGasGuidePrefix.Length);
+                        if (string.IsNullOrEmpty(cname)) cname = "CUM1";
+                        if (counts.ContainsKey(cname)) counts[cname]++;
+                        else counts[cname] = 1;
+                    }
+                }
+                tr.Commit();
+            }
+
+            List<KeyValuePair<string, int>> result = new List<KeyValuePair<string, int>>(counts);
+            result.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            return result;
+        }
+
+        private static double DetectLeafKwNearPoint(Database db, Transaction tr, Point3d tipPt, double defaultLeafKw)
+        {
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+            BlockReference bestBr = null;
+            double bestDist = 500.0;
+
+            foreach (ObjectId id in btr)
+            {
+                if (id.ObjectClass.DxfName != "INSERT") continue;
+                BlockReference br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                if (br == null || br.IsErased) continue;
+
+                string effName = GetEffectiveBlockName(tr, br);
+                if (effName.IndexOf("BOCHIAGA", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    effName.IndexOf("TrucOngDong", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+
+                Point3d portPt;
+                Vector3d portDir;
+                GetIndoorUnitGasPort(tr, br, out portPt, out portDir);
+
+                double dPort = tipPt.DistanceTo(portPt);
+                double dPos = tipPt.DistanceTo(br.Position);
+                double d = Math.Min(dPort, dPos);
+
+                if (d > bestDist)
+                {
+                    try
+                    {
+                        Extents3d ext = br.GeometricExtents;
+                        if (tipPt.X >= ext.MinPoint.X - 250.0 && tipPt.X <= ext.MaxPoint.X + 250.0 &&
+                            tipPt.Y >= ext.MinPoint.Y - 250.0 && tipPt.Y <= ext.MaxPoint.Y + 250.0)
+                        {
+                            d = Math.Min(d, 250.0);
+                        }
+                    }
+                    catch { }
+                }
+
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestBr = br;
+                }
+            }
+
+            if (bestBr != null)
+            {
+                return DetectIndoorUnitCapacityKw(db, tr, bestBr, defaultLeafKw);
+            }
+            return defaultLeafKw;
+        }
+
         private static bool ExecuteRefrigerantFromPointLists(
             Document doc,
             List<List<Point3d>> rawRoutes,
@@ -1523,9 +2243,25 @@ namespace TaiAiAddin.Services
             RefrigerantRoutingParams p,
             HashSet<ObjectId> selectedSet)
         {
+            return ExecuteRefrigerantFromPointLists(doc, rawRoutes, eraseAfterIds, p, selectedSet, LayerHvacGasPipe, 1, false);
+        }
+
+        private static bool ExecuteRefrigerantFromPointLists(
+            Document doc,
+            List<List<Point3d>> rawRoutes,
+            List<ObjectId> eraseAfterIds,
+            RefrigerantRoutingParams p,
+            HashSet<ObjectId> selectedSet,
+            string targetGasLayer,
+            short targetGasColor,
+            bool autoDetectLeafKw)
+        {
             if (doc == null || rawRoutes == null || rawRoutes.Count == 0 || p == null) return false;
             Database db = doc.Database;
             Editor ed = doc.Editor;
+
+            string pipeLayer = string.IsNullOrEmpty(targetGasLayer) ? LayerHvacGasPipe : targetGasLayer;
+            short pipeColor = targetGasColor > 0 ? targetGasColor : (short)1;
 
             double totalKw = Math.Max(1.0, p.TotalCoolingKw);
             double textHeight = p.TextHeight > 0 ? p.TextHeight : 200.0;
@@ -1547,11 +2283,12 @@ namespace TaiAiAddin.Services
                     List<Point3d> pts = rawRoutes[i];
                     if (pts == null || pts.Count < 2) continue;
 
-                    Line hostLine;
-                    Point3d projPt;
+                    Entity hostEnt;
+                    int hostSegIdx;
+                    Point3d segA, segB, projPt;
                     double hitT;
-                    if (FindExistingHostGasPipe(db, preTr, pts[0], selectedSet, out hostLine, out projPt, out hitT) ||
-                        FindExistingHostGasPipe(db, preTr, pts[pts.Count - 1], selectedSet, out hostLine, out projPt, out hitT))
+                    if (FindExistingHostGasPipe(db, preTr, pts[0], selectedSet, out hostEnt, out hostSegIdx, out segA, out segB, out projPt, out hitT) ||
+                        FindExistingHostGasPipe(db, preTr, pts[pts.Count - 1], selectedSet, out hostEnt, out hostSegIdx, out segA, out segB, out projPt, out hitT))
                     {
                         hasHostTap = true;
                         break;
@@ -1575,7 +2312,7 @@ namespace TaiAiAddin.Services
 
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
-                EnsureLayer(db, tr, LayerHvacGasPipe, 1); // Red
+                EnsureLayer(db, tr, pipeLayer, pipeColor);
                 EnsureLayer(db, tr, LayerHvacRefnet, 2);  // Yellow
                 if (p.DrawCombinedDrain) EnsureLayer(db, tr, LayerHvacDrain, 140);
 
@@ -1594,30 +2331,32 @@ namespace TaiAiAddin.Services
                     List<Point3d> pts = rawRoutes[gIdx];
                     if (pts == null || pts.Count < 2) continue;
 
-                    Line hostLine;
-                    Point3d projPt;
+                    Entity hostEnt;
+                    int hostSegIdx;
+                    Point3d hostSegA, hostSegB, projPt;
                     double hitT;
-                    bool hitStart = FindExistingHostGasPipe(db, tr, pts[0], selectedSet, out hostLine, out projPt, out hitT);
+                    bool hitStart = FindExistingHostGasPipe(db, tr, pts[0], selectedSet, out hostEnt, out hostSegIdx, out hostSegA, out hostSegB, out projPt, out hitT);
                     bool hitEnd = false;
                     if (!hitStart)
                     {
-                        hitEnd = FindExistingHostGasPipe(db, tr, pts[pts.Count - 1], selectedSet, out hostLine, out projPt, out hitT);
+                        hitEnd = FindExistingHostGasPipe(db, tr, pts[pts.Count - 1], selectedSet, out hostEnt, out hostSegIdx, out hostSegA, out hostSegB, out projPt, out hitT);
                         if (hitEnd) pts.Reverse();
                     }
 
                     if (hitStart || hitEnd)
                     {
-                        // --- TRƯỜNG HỢP A: ĐẤU NỐI VÀO ỐNG ĐỎ HIỆN HỮU ---
-                        double hostKw = GetPipeKwXData(hostLine);
-                        MText oldMt = FindGasLabelNearSegment(db, tr, hostLine.StartPoint, hostLine.EndPoint);
+                        // --- TRƯỜNG HỢP A: ĐẤU NỐI VÀO ỐNG GAS HIỆN HỮU (LINE HOẶC LWPOLYLINE) ---
+                        string hostLayer = hostEnt.Layer;
+                        short hostColor = (hostEnt.Color != null && hostEnt.Color.ColorIndex > 0) ? hostEnt.Color.ColorIndex : (short)1;
+                        double hostKw = GetPipeKwXData(hostEnt);
+                        MText oldMt = FindGasLabelNearEntity(db, tr, hostEnt);
                         if (hostKw < 0)
                         {
                             hostKw = (oldMt != null) ? InferKwFromLabel(oldMt.Contents, totalKw) : totalKw;
                         }
 
-                        Point3d hostA = hostLine.StartPoint;
-                        Point3d hostB = hostLine.EndPoint;
-                        Vector3d uMain = (hostB - hostA).GetNormal();
+                        Point3d hostStartPt = (hostEnt is Polyline) ? ((Polyline)hostEnt).StartPoint : ((Line)hostEnt).StartPoint;
+                        Vector3d uMain = (hostSegB - hostSegA).GetNormal();
                         Vector3d normal = new Vector3d(-uMain.Y, uMain.X, 0);
                         Vector3d branchDir = (pts[1] - pts[0]).GetNormal();
 
@@ -1629,12 +2368,32 @@ namespace TaiAiAddin.Services
                             oldMt.UpgradeOpen();
                             oldMt.Erase();
                         }
-                        hostLine.UpgradeOpen();
-                        hostLine.Erase();
 
                         HashSet<ObjectId> visitedIds = new HashSet<ObjectId>();
+                        double refnetShift = 500.0;
+                        double segLen = (hostSegB - hostSegA).DotProduct(uMain);
+                        double sProj = (projPt - hostSegA).DotProduct(uMain);
+                        double sOut = sProj - refnetShift;
 
-                        Point3d pIns = projPt - uMain * blockLen;
+                        // Rule cứng toàn hệ thống: giữa 2 bộ chia >= 1000mm, tới góc cua / Trục đứng >= 500mm
+                        double minHeadGap = IsPointNearAnyRefnet(tr, btr, hostSegA) ? MinRefnetToRefnetGapMm : MinRefnetToElbowGapMm;
+                        double minTailGap = IsPointNearAnyRefnet(tr, btr, hostSegB) ? MinRefnetToRefnetGapMm : MinRefnetToElbowGapMm;
+                        double minAllowedOut = minHeadGap + blockLen;
+                        double maxAllowedOut = segLen - minTailGap;
+                        if (maxAllowedOut >= minAllowedOut)
+                        {
+                            if (sOut < minAllowedOut) sOut = minAllowedOut;
+                            if (sOut > maxAllowedOut) sOut = maxAllowedOut;
+                        }
+                        else
+                        {
+                            // Nếu đoạn trục ngắn hơn tổng giới hạn, ưu tiên giữ biên đầu nguồn minAllowedOut
+                            sOut = Math.Max(minAllowedOut, Math.Min(sOut, segLen - 50.0));
+                        }
+
+                        Point3d refnetOutPt = hostSegA + uMain * sOut;
+                        Point3d pIns = refnetOutPt - uMain * blockLen;
+
                         if (p.InsertRefnetJoints && !refnetBlockId.IsNull)
                         {
                             BlockReference bref = new BlockReference(pIns, refnetBlockId);
@@ -1645,45 +2404,45 @@ namespace TaiAiAddin.Services
                             tr.AddNewlyCreatedDBObject(bref, true);
                             visitedIds.Add(bref.ObjectId);
 
-                            Point3d branchOutPt = projPt + normal * (sign * 122.834);
-                            double rFillet = 50.0;
-                            Point3d arcCenter = branchOutPt + normal * (sign * rFillet);
-                            double startAng = Math.Atan2(-normal.Y * sign, -normal.X * sign);
-                            double turnAngle = uMain.GetAngleTo(branchDir);
-                            if (turnAngle < 0.05) turnAngle = Math.PI / 2.0;
-                            double endAng = (sign > 0) ? startAng + turnAngle : startAng - turnAngle;
-
-                            Arc arcBranch = (sign > 0)
-                                ? new Arc(arcCenter, rFillet, startAng, endAng)
-                                : new Arc(arcCenter, rFillet, endAng, startAng);
-                            arcBranch.Layer = LayerHvacGasPipe;
-                            arcBranch.Color = Color.FromColorIndex(ColorMethod.ByAci, 1);
-                            btr.AppendEntity(arcBranch);
-                            tr.AddNewlyCreatedDBObject(arcBranch, true);
-                            SetPipeKwXData(db, tr, arcBranch, newBranchTapKw);
-                            visitedIds.Add(arcBranch.ObjectId);
-
-                            Point3d arcEndPt = arcCenter + new Vector3d(Math.Cos(endAng), Math.Sin(endAng), 0) * rFillet;
-                            Vector3d bDir = (pts[1] - pts[0]).GetNormal();
-                            Vector3d lateralShift = (arcEndPt - pts[0]) - bDir * (arcEndPt - pts[0]).DotProduct(bDir);
-                            pts[0] = arcEndPt;
-                            for (int k = 1; k < pts.Count; k++) pts[k] = pts[k] + lateralShift;
+                            // Khóa chết đường PL nhánh gốc: lùi bộ chia 500mm, kéo thẳng 300mm + bo R=200 vào đúng tim nhánh gốc
+                            Point3d branchOutPt = refnetOutPt + normal * (sign * 122.834);
+                            Point3d pCorner = projPt + normal * (sign * 122.834);
+                            pts[0] = pCorner;
+                            pts.Insert(0, branchOutPt);
                         }
 
                         double upstreamKw = hostKw + newBranchTapKw;
-                        if ((pIns - hostA).DotProduct(uMain) > 2.0)
+                        if (hostEnt is Polyline)
                         {
-                            ObjectId upId = AddGasPipeSegmentAndLabel(db, btr, tr, hostA, pIns, upstreamKw, p.AddAnnotations, textHeight);
+                            Polyline hostPl = (Polyline)hostEnt;
+                            ObjectId upId = SplitHostPolylinePart(db, btr, tr, hostPl, hostSegIdx, pIns, true, upstreamKw, p.AddAnnotations, textHeight);
                             if (!upId.IsNull) visitedIds.Add(upId);
-                        }
-                        if ((hostB - projPt).DotProduct(uMain) > 2.0)
-                        {
-                            ObjectId downId = AddGasPipeSegmentAndLabel(db, btr, tr, projPt, hostB, hostKw, p.AddAnnotations, textHeight);
+                            ObjectId downId = SplitHostPolylinePart(db, btr, tr, hostPl, hostSegIdx, refnetOutPt, false, hostKw, p.AddAnnotations, textHeight);
                             if (!downId.IsNull) visitedIds.Add(downId);
                         }
+                        else
+                        {
+                            if ((pIns - hostSegA).DotProduct(uMain) > 2.0)
+                            {
+                                ObjectId upId = AddGasPipeSegmentAndLabel(db, btr, tr, hostSegA, pIns, upstreamKw, p.AddAnnotations, textHeight, hostLayer, hostColor);
+                                if (!upId.IsNull) visitedIds.Add(upId);
+                            }
+                            if ((hostSegB - refnetOutPt).DotProduct(uMain) > 2.0)
+                            {
+                                ObjectId downId = AddGasPipeSegmentAndLabel(db, btr, tr, refnetOutPt, hostSegB, hostKw, p.AddAnnotations, textHeight, hostLayer, hostColor);
+                                if (!downId.IsNull) visitedIds.Add(downId);
+                            }
+                        }
 
-                        DrawBranchFromArcToEndAndFillet(db, btr, tr, pts, newBranchTapKw, p.AddAnnotations, textHeight, visitedIds);
-                        PropagateLoadUpstream(db, btr, tr, hostA, newBranchTapKw, totalKw, p.AddAnnotations, textHeight, visitedIds);
+                        hostEnt.UpgradeOpen();
+                        hostEnt.Erase();
+
+                        ObjectId brPlId = AddGasPolylineWithLeadArcAndFillets(
+                            db, btr, tr, false, Point3d.Origin, 0.0,
+                            pts, newBranchTapKw, p.AddAnnotations, textHeight, hostLayer, hostColor, 200.0);
+                        if (!brPlId.IsNull) visitedIds.Add(brPlId);
+
+                        PropagateLoadUpstream(db, btr, tr, hostStartPt, newBranchTapKw, totalKw, p.AddAnnotations, textHeight, visitedIds);
 
                         if (eraseAfterIds != null && gIdx < eraseAfterIds.Count) tappedEntIds.Add(eraseAfterIds[gIdx]);
                         totalRefSegments += pts.Count - 1;
@@ -1701,9 +2460,11 @@ namespace TaiAiAddin.Services
                     if (oldEnt != null && !oldEnt.IsErased) oldEnt.Erase();
                 }
 
-                // --- TRƯỜNG HỢP B: VẼ CÂY ỐNG MỚI HOÀN TOÀN ---
+                // --- TRƯỜNG HỢP B: VẼ CÂY ỐNG MỚI HOÀN TOÀN (1 LWPOLYLINE LIỀN MẠCH + 1 TEXT / ĐOẠN) ---
                 if (freshRoutes.Count > 0)
                 {
+                    NormalizeRoutesToRiserOrigin(db, tr, freshRoutes);
+
                     List<RefnetBranchInfo> junctions = new List<RefnetBranchInfo>();
                     HashSet<int> branchRouteIndices = new HashSet<int>();
 
@@ -1744,23 +2505,52 @@ namespace TaiAiAddin.Services
                     }
 
                     int terminalCount = 1 + junctions.Count;
-                    double leafKw = totalKw / terminalCount;
+                    double leafKw = autoDetectLeafKw ? 7.1 : (totalKw / terminalCount);
                     double[] routeStartKw = new double[freshRoutes.Count];
-                    for (int r = 0; r < freshRoutes.Count; r++) routeStartKw[r] = leafKw;
+                    bool[] routeHasLeadArc = new bool[freshRoutes.Count];
+                    Point3d[] routeLeadStart = new Point3d[freshRoutes.Count];
+                    double[] routeLeadBulge = new double[freshRoutes.Count];
 
-                    for (int jIdx = 0; jIdx < junctions.Count; jIdx++)
+                    for (int r = 0; r < freshRoutes.Count; r++)
                     {
-                        junctions[jIdx].BranchKw = leafKw;
-                    }
-                    for (int r = freshRoutes.Count - 1; r >= 0; r--)
-                    {
-                        for (int jIdx = 0; jIdx < junctions.Count; jIdx++)
+                        if (autoDetectLeafKw)
                         {
-                            if (junctions[jIdx].MainRouteIdx == r)
+                            Point3d tipPt = freshRoutes[r][freshRoutes[r].Count - 1];
+                            routeStartKw[r] = DetectLeafKwNearPoint(db, tr, tipPt, 7.1);
+                        }
+                        else
+                        {
+                            routeStartKw[r] = leafKw;
+                        }
+                    }
+
+                    // Cộng dồn tải từ các nhánh lá ngược về gốc theo cây liên kết (hỗ trợ mọi thứ tự vẽ PL)
+                    for (int pass = 0; pass < freshRoutes.Count; pass++)
+                    {
+                        bool changed = false;
+                        for (int r = 0; r < freshRoutes.Count; r++)
+                        {
+                            double tipKw = autoDetectLeafKw ? DetectLeafKwNearPoint(db, tr, freshRoutes[r][freshRoutes[r].Count - 1], 7.1) : leafKw;
+                            double sumChild = 0.0;
+                            for (int jIdx = 0; jIdx < junctions.Count; jIdx++)
                             {
-                                routeStartKw[r] += routeStartKw[junctions[jIdx].BranchRouteIdx];
+                                if (junctions[jIdx].MainRouteIdx == r)
+                                {
+                                    sumChild += routeStartKw[junctions[jIdx].BranchRouteIdx];
+                                }
+                            }
+                            double calc = tipKw + sumChild;
+                            if (Math.Abs(calc - routeStartKw[r]) > 0.01)
+                            {
+                                routeStartKw[r] = calc;
+                                changed = true;
                             }
                         }
+                        if (!changed) break;
+                    }
+                    for (int jIdx = 0; jIdx < junctions.Count; jIdx++)
+                    {
+                        junctions[jIdx].BranchKw = routeStartKw[junctions[jIdx].BranchRouteIdx];
                     }
 
                     if (p.InsertRefnetJoints && !refnetBlockId.IsNull && junctions.Count > 0)
@@ -1792,7 +2582,13 @@ namespace TaiAiAddin.Services
                                 double crossZ = uMain.X * branchDir.Y - uMain.Y * branchDir.X;
                                 double sign = crossZ >= 0 ? 1.0 : -1.0;
 
-                                Point3d pIns = projPt - uMain * blockLen;
+                                // Khóa chết đường PL nhánh gốc: chỉ dời bộ chia gas lùi 500mm dọc ống chính, bo R=200 vào đúng tim nhánh gốc
+                                double refnetShift = 500.0;
+                                Point3d refnetOutPt = projPt - uMain * refnetShift;
+                                junc.ProjPt = refnetOutPt;
+                                junc.DistAlongSeg = junc.DistAlongSeg - refnetShift;
+
+                                Point3d pIns = refnetOutPt - uMain * blockLen;
                                 BlockReference bref = new BlockReference(pIns, refnetBlockId);
                                 bref.Layer = LayerHvacRefnet;
                                 bref.Rotation = Math.Atan2(uMain.Y, uMain.X);
@@ -1800,35 +2596,22 @@ namespace TaiAiAddin.Services
                                 btr.AppendEntity(bref);
                                 tr.AddNewlyCreatedDBObject(bref, true);
 
-                                Point3d branchOutPt = projPt + normal * (sign * 122.834);
-                                double rFillet = 50.0;
-                                Point3d arcCenter = branchOutPt + normal * (sign * rFillet);
-                                double startAng = Math.Atan2(-normal.Y * sign, -normal.X * sign);
-                                double turnAngle = uMain.GetAngleTo(branchDir);
-                                if (turnAngle < 0.05) turnAngle = Math.PI / 2.0;
-                                double endAng = (sign > 0) ? startAng + turnAngle : startAng - turnAngle;
+                                Point3d branchOutPt = refnetOutPt + normal * (sign * 122.834);
+                                Point3d pCorner = projPt + normal * (sign * 122.834);
 
-                                Arc arcBranch = (sign > 0)
-                                    ? new Arc(arcCenter, rFillet, startAng, endAng)
-                                    : new Arc(arcCenter, rFillet, endAng, startAng);
-                                arcBranch.Layer = LayerHvacGasPipe;
-                                arcBranch.Color = Color.FromColorIndex(ColorMethod.ByAci, 1);
-                                btr.AppendEntity(arcBranch);
-                                tr.AddNewlyCreatedDBObject(arcBranch, true);
-                                SetPipeKwXData(db, tr, arcBranch, routeStartKw[bIdx]);
-
-                                Point3d arcEndPt = arcCenter + new Vector3d(Math.Cos(endAng), Math.Sin(endAng), 0) * rFillet;
                                 List<Point3d> bPts = freshRoutes[bIdx];
-                                Vector3d bDir = (bPts[1] - bPts[0]).GetNormal();
-                                Vector3d lateralShift = (arcEndPt - bPts[0]) - bDir * (arcEndPt - bPts[0]).DotProduct(bDir);
+                                bPts[0] = pCorner;
+                                bPts.Insert(0, branchOutPt);
 
-                                bPts[0] = arcEndPt;
-                                for (int k = 1; k < bPts.Count; k++) bPts[k] = bPts[k] + lateralShift;
-
+                                // Cập nhật chỉ số đoạn cho các nhánh con (nếu có) trên tuyến bIdx vì đã thêm 1 đỉnh ở đầu
                                 for (int cIdx = 0; cIdx < junctions.Count; cIdx++)
                                 {
                                     if (junctions[cIdx].MainRouteIdx == bIdx)
-                                        junctions[cIdx].ProjPt = junctions[cIdx].ProjPt + lateralShift;
+                                    {
+                                        if (junctions[cIdx].MainSegIdx == 0)
+                                            junctions[cIdx].DistAlongSeg = Math.Max(0.0, junctions[cIdx].DistAlongSeg - 122.834);
+                                        junctions[cIdx].MainSegIdx = junctions[cIdx].MainSegIdx + 1;
+                                    }
                                 }
 
                                 queue.Enqueue(bIdx);
@@ -1842,57 +2625,17 @@ namespace TaiAiAddin.Services
                         int segCount = pts.Count - 1;
                         if (segCount < 1) continue;
 
-                        double[] startTrims = new double[segCount];
-                        double[] endTrims = new double[segCount];
                         double currRouteKw = routeStartKw[rIdx];
+                        bool pendingLeadArc = routeHasLeadArc[rIdx];
+                        Point3d pendingLeadStart = routeLeadStart[rIdx];
+                        double pendingLeadBulge = routeLeadBulge[rIdx];
 
-                        for (int v = 1; v < pts.Count - 1; v++)
-                        {
-                            Vector3d vIn = (pts[v] - pts[v - 1]).GetNormal();
-                            Vector3d vOut = (pts[v + 1] - pts[v]).GetNormal();
-                            double lenIn = pts[v - 1].DistanceTo(pts[v]);
-                            double lenOut = pts[v].DistanceTo(pts[v + 1]);
-                            double turnAngle = vIn.GetAngleTo(vOut);
-
-                            if (turnAngle > 0.05 && turnAngle < Math.PI - 0.05)
-                            {
-                                double rCorner = 100.0;
-                                double dTan = rCorner * Math.Tan(turnAngle / 2.0);
-                                if (lenIn > dTan + 15.0 && lenOut > dTan + 15.0)
-                                {
-                                    endTrims[v - 1] = dTan;
-                                    startTrims[v] = dTan;
-
-                                    Point3d pT1 = pts[v] - vIn * dTan;
-                                    double crossZ = vIn.X * vOut.Y - vIn.Y * vOut.X;
-                                    double sign = crossZ >= 0 ? 1.0 : -1.0;
-                                    Vector3d nIn = new Vector3d(-vIn.Y, vIn.X, 0) * sign;
-                                    Point3d arcCenter = pT1 + nIn * rCorner;
-
-                                    double sAng = Math.Atan2((pT1 - arcCenter).Y, (pT1 - arcCenter).X);
-                                    double eAng = (sign > 0) ? sAng + turnAngle : sAng - turnAngle;
-
-                                    Arc arcCorner = (sign > 0)
-                                        ? new Arc(arcCenter, rCorner, sAng, eAng)
-                                        : new Arc(arcCenter, rCorner, eAng, sAng);
-                                    arcCorner.Layer = LayerHvacGasPipe;
-                                    arcCorner.Color = Color.FromColorIndex(ColorMethod.ByAci, 1);
-                                    btr.AppendEntity(arcCorner);
-                                    tr.AddNewlyCreatedDBObject(arcCorner, true);
-                                    SetPipeKwXData(db, tr, arcCorner, currRouteKw);
-                                }
-                            }
-                        }
+                        List<Point3d> currSpanPts = new List<Point3d>();
+                        currSpanPts.Add(pts[0]);
 
                         for (int i = 0; i < segCount; i++)
                         {
-                            double rawLen = pts[i].DistanceTo(pts[i + 1]);
-                            if (rawLen <= startTrims[i] + endTrims[i] + 2.0) continue;
-
                             Vector3d uSeg = (pts[i + 1] - pts[i]).GetNormal();
-                            Point3d segStart = pts[i] + uSeg * startTrims[i];
-                            Point3d segEnd = pts[i + 1] - uSeg * endTrims[i];
-
                             List<RefnetBranchInfo> segJuncs = new List<RefnetBranchInfo>();
                             if (p.InsertRefnetJoints && !refnetBlockId.IsNull)
                             {
@@ -1904,24 +2647,29 @@ namespace TaiAiAddin.Services
                                 segJuncs.Sort((a, b) => a.DistAlongSeg.CompareTo(b.DistAlongSeg));
                             }
 
-                            Point3d currPt = segStart;
                             for (int j = 0; j < segJuncs.Count; j++)
                             {
                                 Point3d pIns = segJuncs[j].ProjPt - uSeg * blockLen;
-                                if ((pIns - currPt).DotProduct(uSeg) > 2.0)
-                                {
-                                    AddGasPipeSegmentAndLabel(db, btr, tr, currPt, pIns, currRouteKw, p.AddAnnotations, textHeight);
-                                }
+                                currSpanPts.Add(pIns);
+                                AddGasPolylineWithLeadArcAndFillets(
+                                    db, btr, tr, pendingLeadArc, pendingLeadStart, pendingLeadBulge,
+                                    currSpanPts, currRouteKw, p.AddAnnotations, textHeight, pipeLayer, pipeColor, 200.0);
+                                pendingLeadArc = false;
+
                                 currRouteKw = Math.Max(1.0, currRouteKw - routeStartKw[segJuncs[j].BranchRouteIdx]);
-                                currPt = segJuncs[j].ProjPt;
+                                currSpanPts = new List<Point3d>();
+                                currSpanPts.Add(segJuncs[j].ProjPt);
                             }
 
-                            if ((segEnd - currPt).DotProduct(uSeg) > 2.0)
-                            {
-                                AddGasPipeSegmentAndLabel(db, btr, tr, currPt, segEnd, currRouteKw, p.AddAnnotations, textHeight);
-                            }
-
+                            currSpanPts.Add(pts[i + 1]);
                             totalRefSegments++;
+                        }
+
+                        if (currSpanPts.Count >= 2 || pendingLeadArc)
+                        {
+                            AddGasPolylineWithLeadArcAndFillets(
+                                db, btr, tr, pendingLeadArc, pendingLeadStart, pendingLeadBulge,
+                                currSpanPts, currRouteKw, p.AddAnnotations, textHeight, pipeLayer, pipeColor, 200.0);
                         }
                     }
 
@@ -1958,7 +2706,7 @@ namespace TaiAiAddin.Services
                     {
                         Entity ent = tr.GetObject(plIds[i], OpenMode.ForRead) as Entity;
                         if (ent == null || ent.IsErased) continue;
-                        if (string.Equals(ent.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (IsGasPipeLayer(ent.Layer)) continue;
 
                         List<Point3d> pts = ExtractPointsFromEntity(tr, ent);
                         if (pts.Count < 2) continue;
@@ -1979,6 +2727,383 @@ namespace TaiAiAddin.Services
             }
         }
 
+        // --- VẼ ĐƯỜNG PL MỒI PHÂN CỤM THEO LAYER (GÕ D ĐỂ ĐỔI CỤM, GÕ V ĐỂ VẼ TOÀN BỘ BẢN VẼ) ---
+        public static bool DrawGasGuidePolylinesByCluster(
+            Document doc,
+            string initialClusterName,
+            RefrigerantRoutingParams p,
+            Func<string, string> pickClusterCallback,
+            out int drawnGuides,
+            out bool executedFullRoute,
+            out int routedClusters,
+            out int routedSegments)
+        {
+            drawnGuides = 0;
+            executedFullRoute = false;
+            routedClusters = 0;
+            routedSegments = 0;
+            if (doc == null || p == null) return false;
+
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+            string currCluster = SanitizeClusterName(initialClusterName);
+            Matrix3d ucsToWcs = ed.CurrentUserCoordinateSystem;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                while (true)
+                {
+                    string guideLayer = LayerHvacGasGuidePrefix + currCluster;
+                    short guideColor = GetClusterColorByIndexOrName(currCluster, 0);
+
+                    using (Transaction ltrTr = db.TransactionManager.StartTransaction())
+                    {
+                        EnsureLayer(db, ltrTr, guideLayer, guideColor);
+                        ltrTr.Commit();
+                    }
+
+                    PromptPointOptions ppoStart = new PromptPointOptions(
+                        string.Format("\n[ĐHKK - PL Mồi {0}] Click điểm bắt đầu đường PL mới hoặc ", currCluster));
+                    ppoStart.Keywords.Add("DoiCum", "D", "Đổi cụm (D)");
+                    ppoStart.Keywords.Add("VeToanBo", "V", "Vẽ toàn bộ theo PL mồi (V)");
+                    ppoStart.Keywords.Add("Thoat", "T", "Thoát (T)");
+                    ppoStart.AllowNone = true;
+
+                    PromptPointResult pprStart = ed.GetPoint(ppoStart);
+                    if (pprStart.Status == PromptStatus.Cancel || pprStart.Status == PromptStatus.None)
+                    {
+                        break;
+                    }
+                    if (pprStart.Status == PromptStatus.Keyword)
+                    {
+                        if (pprStart.StringResult == "VeToanBo")
+                        {
+                            executedFullRoute = RouteAllClusterGuidePolylines(doc, p, out routedClusters, out routedSegments);
+                            return executedFullRoute || drawnGuides > 0;
+                        }
+                        if (pprStart.StringResult == "DoiCum")
+                        {
+                            string nextName = null;
+                            if (pickClusterCallback != null)
+                            {
+                                nextName = pickClusterCallback(currCluster);
+                            }
+                            else
+                            {
+                                PromptStringOptions psoName = new PromptStringOptions("\n[ĐHKK] Nhập tên cụm mới (VD: CUM2, CUM3...): ");
+                                psoName.AllowSpaces = false;
+                                PromptResult prName = ed.GetString(psoName);
+                                if (prName.Status == PromptStatus.OK) nextName = prName.StringResult;
+                            }
+                            if (!string.IsNullOrWhiteSpace(nextName))
+                            {
+                                currCluster = SanitizeClusterName(nextName);
+                                ed.WriteMessage(string.Format("\n[ĐHKK] -> Đã chuyển sang vẽ PL mồi cho cụm [{0}] (Layer: {1}{0}).", currCluster, LayerHvacGasGuidePrefix));
+                            }
+                            continue;
+                        }
+                        if (pprStart.StringResult == "Thoat") break;
+                        continue;
+                    }
+                    if (pprStart.Status != PromptStatus.OK) break;
+
+                    Point3d firstWcs = pprStart.Value.TransformBy(ucsToWcs);
+                    List<Point3d> pickedPts = new List<Point3d> { firstWcs };
+
+                    while (true)
+                    {
+                        Point3d lastUcs = pickedPts[pickedPts.Count - 1].TransformBy(ucsToWcs.Inverse());
+                        PromptPointOptions ppoNext = new PromptPointOptions(
+                            string.Format("\n[ĐHKK - PL Mồi {0}] Chọn điểm tiếp theo (Enter xong đường PL này / ESC hủy): ", currCluster));
+                        ppoNext.UseBasePoint = true;
+                        ppoNext.BasePoint = lastUcs;
+                        ppoNext.AllowNone = true;
+
+                        PromptPointResult pprNext = ed.GetPoint(ppoNext);
+                        if (pprNext.Status == PromptStatus.Cancel)
+                        {
+                            pickedPts.Clear();
+                            ed.Regen();
+                            break;
+                        }
+                        if (pprNext.Status == PromptStatus.None) break;
+
+                        if (pprNext.Status == PromptStatus.OK)
+                        {
+                            Point3d nextWcs = pprNext.Value.TransformBy(ucsToWcs);
+                            if (nextWcs.DistanceTo(pickedPts[pickedPts.Count - 1]) >= 10.0)
+                            {
+                                ed.DrawVector(pickedPts[pickedPts.Count - 1], nextWcs, guideColor, false);
+                                pickedPts.Add(nextWcs);
+                            }
+                        }
+                    }
+
+                    if (pickedPts.Count >= 2)
+                    {
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            EnsureLayer(db, tr, guideLayer, guideColor);
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            Polyline pl = new Polyline();
+                            for (int i = 0; i < pickedPts.Count; i++)
+                            {
+                                pl.AddVertexAt(i, new Point2d(pickedPts[i].X, pickedPts[i].Y), 0.0, 0.0, 0.0);
+                            }
+                            pl.Layer = guideLayer;
+                            pl.Color = Color.FromColorIndex(ColorMethod.ByAci, guideColor);
+                            btr.AppendEntity(pl);
+                            tr.AddNewlyCreatedDBObject(pl, true);
+                            tr.Commit();
+                        }
+                        drawnGuides++;
+                        ed.Regen();
+                        ed.WriteMessage(string.Format("\n[ĐHKK] ✓ Đã vẽ PL mồi #{0} trên layer [{1}]. (Gõ D để đổi cụm, gõ V để vẽ ống gas toàn bản vẽ)", drawnGuides, guideLayer));
+                    }
+                }
+            }
+            return drawnGuides > 0 || executedFullRoute;
+        }
+
+        // --- KÍCH HOẠT LỆNH _.PLINE GỐC CỦA AUTOCAD TRÊN LAYER PL MỒI CỦA CỤM ---
+        public static string StartNativeGuidePlineForCluster(Document doc, string clusterName)
+        {
+            if (doc == null) return "CUM1";
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+            string cleanName = SanitizeClusterName(clusterName);
+            string guideLayer = LayerHvacGasGuidePrefix + cleanName;
+            short guideColor = GetClusterColorByIndexOrName(cleanName, 0);
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    EnsureLayer(db, tr, guideLayer, guideColor);
+                    LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                    if (lt.Has(guideLayer))
+                    {
+                        db.Clayer = lt[guideLayer];
+                    }
+                    tr.Commit();
+                }
+            }
+
+            ed.WriteMessage(string.Format(
+                "\n[ĐHKK] ✓ Đã đặt Layer hiện hành [{0}] & gọi lệnh PLINE gốc. Vẽ xong gõ [VG] + Enter để tự động nối ống gas!",
+                guideLayer));
+            doc.SendStringToExecute("_.PLINE ", true, false, false);
+            return cleanName;
+        }
+
+        // --- XỬ LÝ THÔNG MINH KHI QUÉT CHỌN SẴN (PICKFIRST) RỒI GÕ VG ---
+        public static bool RouteSelectedGuidePolylinesSmart(Document doc, List<ObjectId> pickedIds, RefrigerantRoutingParams p, out int clusterCount, out int totalSegments)
+        {
+            clusterCount = 0;
+            totalSegments = 0;
+            if (doc == null || pickedIds == null || pickedIds.Count == 0 || p == null) return false;
+
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                Dictionary<string, List<ObjectId>> groupedGuides = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
+
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    for (int i = 0; i < pickedIds.Count; i++)
+                    {
+                        ObjectId id = pickedIds[i];
+                        if (id.IsNull) continue;
+                        string dxf = id.ObjectClass.DxfName;
+                        if (dxf != "LWPOLYLINE" && dxf != "LINE" && dxf != "POLYLINE") continue;
+
+                        Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                        if (ent == null || ent.IsErased) continue;
+                        // Bỏ qua các ống gas đã vẽ sẵn (chúng đóng vai trò ống gốc để nhánh mới tự bắt điểm & chèn bộ chia)
+                        if (IsGasPipeLayer(ent.Layer)) continue;
+
+                        string key = "";
+                        if (!string.IsNullOrEmpty(ent.Layer) && ent.Layer.StartsWith(LayerHvacGasGuidePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            key = SanitizeClusterName(ent.Layer.Substring(LayerHvacGasGuidePrefix.Length));
+                        }
+                        if (!groupedGuides.ContainsKey(key)) groupedGuides[key] = new List<ObjectId>();
+                        groupedGuides[key].Add(id);
+                    }
+                    tr.Commit();
+                }
+
+                if (groupedGuides.Count == 0)
+                {
+                    ed.WriteMessage("\n[ĐHKK] Tập đối tượng đang chọn không có đường PL mồi nào (chỉ có ống gas sẵn có)!");
+                    return false;
+                }
+
+                List<string> keys = new List<string>(groupedGuides.Keys);
+                keys.Sort(StringComparer.OrdinalIgnoreCase);
+
+                for (int kIdx = 0; kIdx < keys.Count; kIdx++)
+                {
+                    string key = keys[kIdx];
+                    List<ObjectId> plIds = groupedGuides[key];
+                    List<List<Point3d>> rawRoutes = new List<List<Point3d>>();
+                    List<ObjectId> guideIds = new List<ObjectId>();
+                    HashSet<ObjectId> selectedSet = new HashSet<ObjectId>(plIds);
+
+                    using (Transaction tr = db.TransactionManager.StartTransaction())
+                    {
+                        for (int i = 0; i < plIds.Count; i++)
+                        {
+                            Entity ent = tr.GetObject(plIds[i], OpenMode.ForRead) as Entity;
+                            if (ent == null || ent.IsErased) continue;
+                            List<Point3d> pts = ExtractPointsFromEntity(tr, ent);
+                            if (pts.Count < 2) continue;
+                            rawRoutes.Add(pts);
+                            guideIds.Add(plIds[i]);
+                        }
+                        tr.Commit();
+                    }
+
+                    if (rawRoutes.Count == 0) continue;
+
+                    string targetGasLayer = string.IsNullOrEmpty(key) ? LayerHvacGasPipe : (LayerHvacGasPipe + "_" + key);
+                    short targetGasColor = string.IsNullOrEmpty(key) ? (short)1 : GetClusterColorByIndexOrName(key, kIdx);
+
+                    bool ok = ExecuteRefrigerantFromPointLists(
+                        doc, rawRoutes, guideIds, p, selectedSet,
+                        targetGasLayer, targetGasColor, true);
+
+                    if (ok)
+                    {
+                        clusterCount++;
+                        totalSegments += rawRoutes.Count;
+                    }
+                }
+
+                ResetClayerIfOnGuideLayer(db);
+                ed.Regen();
+                ed.WriteMessage(string.Format(
+                    "\n[ĐHKK - VG] ✓ Đã nối nhanh {0} cụm ({1} tuyến PL chọn sẵn) thành Ống Gas LWPOLYLINE (Lùi bộ chia 500mm, Bo R=200mm)!",
+                    clusterCount, totalSegments));
+                return clusterCount > 0;
+            }
+        }
+
+        private static void ResetClayerIfOnGuideLayer(Database db)
+        {
+            if (db == null) return;
+            try
+            {
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    LayerTableRecord curLtr = tr.GetObject(db.Clayer, OpenMode.ForRead) as LayerTableRecord;
+                    if (curLtr != null && curLtr.Name.StartsWith(LayerHvacGasGuidePrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                        if (lt.Has("0")) db.Clayer = lt["0"];
+                    }
+                    tr.Commit();
+                }
+            }
+            catch { }
+        }
+
+        // --- QUÉT TOÀN BỘ PL MỒI THEO CỤM (MEP_HVAC_PL_MOI_*) VÀ VẼ ỐNG GAS TOÀN BẢN VẼ ---
+        public static bool RouteAllClusterGuidePolylines(Document doc, RefrigerantRoutingParams p, out int clusterCount, out int totalSegments)
+        {
+            clusterCount = 0;
+            totalSegments = 0;
+            if (doc == null || p == null) return false;
+
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                Dictionary<string, List<ObjectId>> clusterMap = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
+
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+                    foreach (ObjectId id in btr)
+                    {
+                        string dxf = id.ObjectClass.DxfName;
+                        if (dxf != "LWPOLYLINE" && dxf != "LINE" && dxf != "POLYLINE") continue;
+                        Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                        if (ent == null || ent.IsErased || string.IsNullOrEmpty(ent.Layer)) continue;
+                        if (!ent.Layer.StartsWith(LayerHvacGasGuidePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string cname = SanitizeClusterName(ent.Layer.Substring(LayerHvacGasGuidePrefix.Length));
+                        if (!clusterMap.ContainsKey(cname)) clusterMap[cname] = new List<ObjectId>();
+                        clusterMap[cname].Add(id);
+                    }
+                    tr.Commit();
+                }
+
+                if (clusterMap.Count == 0)
+                {
+                    ed.WriteMessage("\n[ĐHKK] Không tìm thấy đường PL mồi nào trên các layer MEP_HVAC_PL_MOI_*!");
+                    return false;
+                }
+
+                List<string> clusterNames = new List<string>(clusterMap.Keys);
+                clusterNames.Sort(StringComparer.OrdinalIgnoreCase);
+
+                for (int cIdx = 0; cIdx < clusterNames.Count; cIdx++)
+                {
+                    string cname = clusterNames[cIdx];
+                    List<ObjectId> plIds = clusterMap[cname];
+                    if (plIds.Count == 0) continue;
+
+                    List<List<Point3d>> rawRoutes = new List<List<Point3d>>();
+                    List<ObjectId> guideIds = new List<ObjectId>();
+                    HashSet<ObjectId> selectedSet = new HashSet<ObjectId>(plIds);
+
+                    using (Transaction tr = db.TransactionManager.StartTransaction())
+                    {
+                        for (int i = 0; i < plIds.Count; i++)
+                        {
+                            Entity ent = tr.GetObject(plIds[i], OpenMode.ForRead) as Entity;
+                            if (ent == null || ent.IsErased) continue;
+                            List<Point3d> pts = ExtractPointsFromEntity(tr, ent);
+                            if (pts.Count < 2) continue;
+                            rawRoutes.Add(pts);
+                            guideIds.Add(plIds[i]);
+                        }
+                        tr.Commit();
+                    }
+
+                    if (rawRoutes.Count == 0) continue;
+
+                    string targetGasLayer = LayerHvacGasPipe + "_" + cname;
+                    short targetGasColor = GetClusterColorByIndexOrName(cname, cIdx);
+
+                    bool ok = ExecuteRefrigerantFromPointLists(
+                        doc, rawRoutes, guideIds, p, selectedSet,
+                        targetGasLayer, targetGasColor, true);
+
+                    if (ok)
+                    {
+                        clusterCount++;
+                        totalSegments += rawRoutes.Count;
+                    }
+                }
+
+                ResetClayerIfOnGuideLayer(db);
+                ed.Regen();
+                ed.WriteMessage(string.Format(
+                    "\n[ĐHKK - VG] ✓ Đã chuyển đổi toàn bộ {0} cụm PL mồi ({1} tuyến) sang Ống Gas LWPOLYLINE + Bộ chia gas & xóa sạch PL mồi!",
+                    clusterCount, totalSegments));
+                return clusterCount > 0;
+            }
+        }
+
         // --- VẼ ỐNG GAS TRỰC TIẾP BẰNG CLICK ĐIỂM (KHÔNG CẦN ĐƯỜNG MỒI, TỰ NỐI & TỰ CHIA) ---
         public static bool DrawRefrigerantInteractive(Document doc, RefrigerantRoutingParams p)
         {
@@ -1995,15 +3120,16 @@ namespace TaiAiAddin.Services
                 Matrix3d ucsToWcs = ed.CurrentUserCoordinateSystem;
                 Point3d firstWcs = ppr1.Value.TransformBy(ucsToWcs);
 
-                // Kiểm tra ngay xem điểm đầu có chạm vào ống gas đỏ hiện hữu không để thông báo cho kỹ sư
+                // Kiểm tra ngay xem điểm đầu có chạm vào ống gas hiện hữu không để thông báo cho kỹ sư
                 using (Transaction checkTr = db.TransactionManager.StartTransaction())
                 {
-                    Line hostLine;
-                    Point3d projPt;
+                    Entity hostEnt;
+                    int hostSegIdx;
+                    Point3d segA, segB, projPt;
                     double hitT;
-                    if (FindExistingHostGasPipe(db, checkTr, firstWcs, new HashSet<ObjectId>(), out hostLine, out projPt, out hitT))
+                    if (FindExistingHostGasPipe(db, checkTr, firstWcs, new HashSet<ObjectId>(), out hostEnt, out hostSegIdx, out segA, out segB, out projPt, out hitT))
                     {
-                        ed.WriteMessage("\n[ĐHKK] -> Đã bắt điểm vào ống gas hiện hữu! Vẽ tiếp để tự động chèn Bộ chia gas & Bo R=50.");
+                        ed.WriteMessage("\n[ĐHKK] -> Đã bắt điểm vào ống gas hiện hữu! Vẽ tiếp để tự động chèn Bộ chia gas & Bo R=100.");
                     }
                     checkTr.Commit();
                 }
@@ -2068,19 +3194,66 @@ namespace TaiAiAddin.Services
             using (DocumentLock docLock = doc.LockDocument())
             {
                 PromptEntityOptions peo = new PromptEntityOptions("\n[ĐHKK] Chọn đoạn ống ĐẦU NGUỒN (gần Dàn nóng nhất) để quét & tính lại size toàn cây ống gas: ");
-                peo.SetRejectMessage("\nVui lòng chọn một đoạn ống thẳng (LINE) thuộc hệ ống gas!");
+                peo.SetRejectMessage("\nVui lòng chọn một đoạn ống gas (LWPOLYLINE hoặc LINE)!");
+                peo.AddAllowedClass(typeof(Polyline), false);
                 peo.AddAllowedClass(typeof(Line), false);
                 PromptEntityResult per = ed.GetEntity(peo);
                 if (per.Status != PromptStatus.OK) return false;
 
                 using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
-                    BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-                    BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                    bool ok = RecalculateRefrigerantNetworkFromRoot(db, tr, per.ObjectId, defaultLeafKw, h, out totalNetworkKw, out updatedCount, per.PickedPoint);
+                    if (!ok) return false;
+                    tr.Commit();
 
-                    Line rootLine = tr.GetObject(per.ObjectId, OpenMode.ForRead) as Line;
-                    if (rootLine == null || rootLine.IsErased) return false;
+                    ed.WriteMessage(string.Format(
+                        "\n[ĐHKK] Đã tính lại size toàn mạng ống gas thành công! Tổng công suất: {0:F1} kW (~{1:F1} HP), Cỡ chữ {2:F0}mm, Đã cập nhật {3} đoạn ống.",
+                        totalNetworkKw, totalNetworkKw / 2.8, h, updatedCount));
+                    return true;
+                }
+            }
+        }
 
+        /// <summary>
+        /// Tính toán lại công suất & cập nhật cỡ ống (Ø.../Ø...) cho toàn bộ cây ống gas liên thông từ 1 đoạn ống đầu nguồn (không hỏi chọn).
+        /// </summary>
+        internal static bool RecalculateRefrigerantNetworkFromRoot(
+            Database db,
+            Transaction tr,
+            ObjectId rootPipeId,
+            double defaultLeafKw,
+            double textHeight,
+            out double totalNetworkKw,
+            out int updatedCount,
+            Point3d? pickedNearOrigin = null)
+        {
+            totalNetworkKw = 0.0;
+            updatedCount = 0;
+            if (db == null || tr == null || rootPipeId.IsNull) return false;
+            double h = textHeight > 0 ? textHeight : 200.0;
+
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+            Entity rootEnt = tr.GetObject(rootPipeId, OpenMode.ForRead) as Entity;
+            if (rootEnt == null || rootEnt.IsErased) return false;
+
+                    Point3d rootStart, rootEnd;
+                    if (rootEnt is Polyline)
+                    {
+                        Polyline rpl = (Polyline)rootEnt;
+                        rootStart = rpl.StartPoint;
+                        rootEnd = rpl.EndPoint;
+                    }
+                    else if (rootEnt is Line)
+                    {
+                        Line rl = (Line)rootEnt;
+                        rootStart = rl.StartPoint;
+                        rootEnd = rl.EndPoint;
+                    }
+                    else return false;
+
+                    List<Polyline> polylines = new List<Polyline>();
                     List<Line> lines = new List<Line>();
                     List<Arc> arcs = new List<Arc>();
                     List<BlockReference> refnets = new List<BlockReference>();
@@ -2088,16 +3261,22 @@ namespace TaiAiAddin.Services
                     foreach (ObjectId id in btr)
                     {
                         string dxf = id.ObjectClass.DxfName;
-                        if (dxf == "LINE")
+                        if (dxf == "LWPOLYLINE")
+                        {
+                            Polyline pl = tr.GetObject(id, OpenMode.ForRead) as Polyline;
+                            if (pl != null && !pl.IsErased && IsGasPipeLayer(pl.Layer))
+                                polylines.Add(pl);
+                        }
+                        else if (dxf == "LINE")
                         {
                             Line l = tr.GetObject(id, OpenMode.ForRead) as Line;
-                            if (l != null && !l.IsErased && string.Equals(l.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase))
+                            if (l != null && !l.IsErased && IsGasPipeLayer(l.Layer))
                                 lines.Add(l);
                         }
                         else if (dxf == "ARC")
                         {
                             Arc a = tr.GetObject(id, OpenMode.ForRead) as Arc;
-                            if (a != null && !a.IsErased && string.Equals(a.Layer, LayerHvacGasPipe, StringComparison.OrdinalIgnoreCase))
+                            if (a != null && !a.IsErased && IsGasPipeLayer(a.Layer))
                                 arcs.Add(a);
                         }
                         else if (dxf == "INSERT")
@@ -2110,10 +3289,27 @@ namespace TaiAiAddin.Services
                         }
                     }
 
-                    Point3d originPt = (per.PickedPoint.DistanceTo(rootLine.StartPoint) <= per.PickedPoint.DistanceTo(rootLine.EndPoint))
-                        ? rootLine.StartPoint
-                        : rootLine.EndPoint;
-                    Point3d firstDownPt = (originPt == rootLine.StartPoint) ? rootLine.EndPoint : rootLine.StartPoint;
+                    Point3d originPt;
+                    if (pickedNearOrigin.HasValue)
+                    {
+                        originPt = (pickedNearOrigin.Value.DistanceTo(rootStart) <= pickedNearOrigin.Value.DistanceTo(rootEnd))
+                            ? rootStart
+                            : rootEnd;
+                    }
+                    else
+                    {
+                        // Tự xác định đầu nào nối vào đầu vào (Position) bộ chia -> đó là firstDownPt, đầu còn lại là originPt
+                        bool startAtRefInlet = false;
+                        bool endAtRefInlet = false;
+                        for (int r = 0; r < refnets.Count; r++)
+                        {
+                            Point3d rp = new Point3d(refnets[r].Position.X, refnets[r].Position.Y, 0.0);
+                            if (new Point3d(rootStart.X, rootStart.Y, 0.0).DistanceTo(rp) <= 60.0) startAtRefInlet = true;
+                            if (new Point3d(rootEnd.X, rootEnd.Y, 0.0).DistanceTo(rp) <= 60.0) endAtRefInlet = true;
+                        }
+                        originPt = (startAtRefInlet && !endAtRefInlet) ? rootEnd : rootStart;
+                    }
+                    Point3d firstDownPt = (originPt == rootStart) ? rootEnd : rootStart;
 
                     double tol = 35.0;
                     HashSet<ObjectId> visited = new HashSet<ObjectId>();
@@ -2122,9 +3318,9 @@ namespace TaiAiAddin.Services
                     List<ObjectId> postOrder = new List<ObjectId>();
 
                     Queue<KeyValuePair<ObjectId, Point3d>> bfs = new Queue<KeyValuePair<ObjectId, Point3d>>();
-                    visited.Add(rootLine.ObjectId);
-                    childrenMap[rootLine.ObjectId] = new List<ObjectId>();
-                    bfs.Enqueue(new KeyValuePair<ObjectId, Point3d>(rootLine.ObjectId, firstDownPt));
+                    visited.Add(rootEnt.ObjectId);
+                    childrenMap[rootEnt.ObjectId] = new List<ObjectId>();
+                    bfs.Enqueue(new KeyValuePair<ObjectId, Point3d>(rootEnt.ObjectId, firstDownPt));
 
                     while (bfs.Count > 0)
                     {
@@ -2132,6 +3328,21 @@ namespace TaiAiAddin.Services
                         ObjectId parentId = curr.Key;
                         Point3d tip = curr.Value;
                         postOrder.Add(parentId);
+
+                        for (int i = 0; i < polylines.Count; i++)
+                        {
+                            Polyline pl = polylines[i];
+                            if (visited.Contains(pl.ObjectId)) continue;
+                            bool hitA = pl.StartPoint.DistanceTo(tip) <= tol;
+                            bool hitB = pl.EndPoint.DistanceTo(tip) <= tol;
+                            if (hitA || hitB)
+                            {
+                                visited.Add(pl.ObjectId);
+                                childrenMap[parentId].Add(pl.ObjectId);
+                                childrenMap[pl.ObjectId] = new List<ObjectId>();
+                                bfs.Enqueue(new KeyValuePair<ObjectId, Point3d>(pl.ObjectId, hitA ? pl.EndPoint : pl.StartPoint));
+                            }
+                        }
 
                         for (int i = 0; i < lines.Count; i++)
                         {
@@ -2196,10 +3407,9 @@ namespace TaiAiAddin.Services
                         {
                             Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
                             double kw = GetPipeKwXData(ent);
-                            if (kw < 0 && ent is Line)
+                            if (kw < 0 && (ent is Polyline || ent is Line))
                             {
-                                Line l = (Line)ent;
-                                MText mt = FindGasLabelNearSegment(db, tr, l.StartPoint, l.EndPoint);
+                                MText mt = FindGasLabelNearEntity(db, tr, ent);
                                 kw = (mt != null) ? InferKwFromLabel(mt.Contents, defaultLeafKw) : defaultLeafKw;
                             }
                             if (kw <= 0) kw = defaultLeafKw;
@@ -2219,9 +3429,9 @@ namespace TaiAiAddin.Services
                     foreach (var kvp in nodeKw)
                     {
                         Entity ent = tr.GetObject(kvp.Key, OpenMode.ForRead) as Entity;
-                        if (ent is Line)
+                        if (ent is Polyline || ent is Line)
                         {
-                            UpdateExistingGasLineSize(db, btr, tr, (Line)ent, kvp.Value, true, h);
+                            UpdateExistingGasLineSize(db, btr, tr, ent, kvp.Value, true, h);
                             updatedCount++;
                         }
                         else if (ent is Arc)
@@ -2230,14 +3440,978 @@ namespace TaiAiAddin.Services
                         }
                     }
 
-                    totalNetworkKw = nodeKw.ContainsKey(rootLine.ObjectId) ? nodeKw[rootLine.ObjectId] : 0.0;
-                    tr.Commit();
+                    totalNetworkKw = nodeKw.ContainsKey(rootEnt.ObjectId) ? nodeKw[rootEnt.ObjectId] : 0.0;
+                    return true;
+        }
 
-                    ed.WriteMessage(string.Format(
-                        "\n[ĐHKK] Đã tính lại size toàn mạng ống gas thành công! Tổng công suất: {0:F1} kW (~{1:F1} HP), Cỡ chữ {2:F0}mm, Đã cập nhật {3} đoạn ống.",
-                        totalNetworkKw, totalNetworkKw / 2.8, h, updatedCount));
+        // =========================================================================
+        // --- TỰ ĐỘNG NỐI ỐNG GAS THEO CỤM (TRỤC ĐỨNG -> DÀN LẠNH, LAYER AI) ---
+        // =========================================================================
+        private class AutoFcuTarget
+        {
+            public ObjectId BlockId;
+            public string BlockName;
+            public Point3d Position;
+            public Point3d PortPt;
+            public Vector3d PortOutDir;
+            public double MinX;
+            public double MaxX;
+            public double MinY;
+            public double MaxY;
+            public double Kw;
+            public double SpineS;
+            public double PerpOffset;
+            public double BoxMinS;
+            public double BoxMaxS;
+            public double BoxMinPerp;
+            public double BoxMaxPerp;
+        }
+
+        private static double MapDaikinIndexToKw(int idx)
+        {
+            if (idx <= 20) return 2.2;
+            if (idx <= 25) return 2.8;
+            if (idx <= 32) return 3.6;
+            if (idx <= 40) return 4.5;
+            if (idx <= 50) return 5.6;
+            if (idx <= 63) return 7.1;
+            if (idx <= 71) return 8.0;
+            if (idx <= 80) return 9.0;
+            if (idx <= 100) return 11.2;
+            if (idx <= 125) return 14.0;
+            if (idx <= 140) return 16.0;
+            if (idx <= 200) return 22.4;
+            if (idx <= 250) return 28.0;
+            if (idx <= 400) return 45.0;
+            return 7.1;
+        }
+
+        private static bool TryParseCoolingKwFromText(string rawText, out double kw)
+        {
+            kw = 0.0;
+            if (string.IsNullOrWhiteSpace(rawText)) return false;
+
+            // 1. Công suất trực tiếp theo kW (vd: 5.6kW, 7.1 kW)
+            var mKw = System.Text.RegularExpressions.Regex.Match(rawText, @"(\d+(?:[\.,]\d+)?)\s*kw", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mKw.Success)
+            {
+                double v;
+                if (double.TryParse(mKw.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v) && v > 0.5 && v < 200.0)
+                {
+                    kw = v;
                     return true;
                 }
+            }
+
+            // 2. Công suất theo HP (vd: 2.0HP, 2.5 HP)
+            var mHp = System.Text.RegularExpressions.Regex.Match(rawText, @"(\d+(?:[\.,]\d+)?)\s*hp", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mHp.Success)
+            {
+                double v;
+                if (double.TryParse(mHp.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v) && v > 0.2 && v < 80.0)
+                {
+                    kw = v * 2.8;
+                    return true;
+                }
+            }
+
+            // 3. Công suất theo BTU (vd: 18000BTU, 24kBTU)
+            var mBtu = System.Text.RegularExpressions.Regex.Match(rawText, @"(\d+(?:[\.,]\d+)?)\s*(k?)btu", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mBtu.Success)
+            {
+                double v;
+                if (double.TryParse(mBtu.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v) && v > 0)
+                {
+                    bool isK = !string.IsNullOrEmpty(mBtu.Groups[2].Value) || v < 200.0;
+                    kw = isK ? v * 0.293 : v / 3412.14;
+                    if (kw > 0.5 && kw < 200.0) return true;
+                }
+            }
+
+            // 4. Mã model Daikin VRV (vd: FXSQ50, FXSQ63-80, FXMQ100-140, FXAQ32)
+            var mDkn = System.Text.RegularExpressions.Regex.Match(rawText, @"FX[A-Z]{2}\s*[-]?\s*(\d{2,3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (mDkn.Success)
+            {
+                int idx;
+                if (int.TryParse(mDkn.Groups[1].Value, out idx) && idx >= 15 && idx <= 500)
+                {
+                    kw = MapDaikinIndexToKw(idx);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string GetEffectiveBlockName(Transaction tr, BlockReference bref)
+        {
+            if (bref == null) return "";
+            try
+            {
+                if (bref.IsDynamicBlock && !bref.DynamicBlockTableRecord.IsNull)
+                {
+                    BlockTableRecord dynBtr = tr.GetObject(bref.DynamicBlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                    if (dynBtr != null) return dynBtr.Name;
+                }
+            }
+            catch { }
+            return bref.Name ?? "";
+        }
+
+        internal static void GetIndoorUnitGasPort(Transaction tr, BlockReference bref, out Point3d portPt, out Vector3d portOutDir)
+        {
+            portPt = bref != null ? bref.Position : Point3d.Origin;
+            portOutDir = new Vector3d(0, -1, 0);
+            if (bref == null) return;
+
+            try
+            {
+                BlockTableRecord btrDef = tr.GetObject(bref.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                if (btrDef != null)
+                {
+                    foreach (ObjectId entId in btrDef)
+                    {
+                        Entity e = tr.GetObject(entId, OpenMode.ForRead) as Entity;
+                        if (e == null || e.IsErased) continue;
+                        if (!string.Equals(e.Layer, "NODE_COPPER", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        if (e is Polyline)
+                        {
+                            Polyline pl = (Polyline)e;
+                            if (pl.NumberOfVertices >= 2)
+                            {
+                                Point3d pLast = pl.GetPoint3dAt(pl.NumberOfVertices - 1).TransformBy(bref.BlockTransform);
+                                Point3d pPrev = pl.GetPoint3dAt(pl.NumberOfVertices - 2).TransformBy(bref.BlockTransform);
+                                portPt = new Point3d(pLast.X, pLast.Y, 0.0);
+                                Vector3d v = new Vector3d(pLast.X - pPrev.X, pLast.Y - pPrev.Y, 0.0);
+                                if (v.Length > 0.5) portOutDir = v.GetNormal();
+                                return;
+                            }
+                        }
+                        else if (e is Line)
+                        {
+                            Line ln = (Line)e;
+                            Point3d pLast = ln.EndPoint.TransformBy(bref.BlockTransform);
+                            Point3d pPrev = ln.StartPoint.TransformBy(bref.BlockTransform);
+                            portPt = new Point3d(pLast.X, pLast.Y, 0.0);
+                            Vector3d v = new Vector3d(pLast.X - pPrev.X, pLast.Y - pPrev.Y, 0.0);
+                            if (v.Length > 0.5) portOutDir = v.GetNormal();
+                            return;
+                        }
+                        else if (e is DBPoint)
+                        {
+                            Point3d pLast = ((DBPoint)e).Position.TransformBy(bref.BlockTransform);
+                            portPt = new Point3d(pLast.X, pLast.Y, 0.0);
+                            return;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static double DetectIndoorUnitCapacityKw(Database db, Transaction tr, BlockReference bref, double defaultUnitKw)
+        {
+            if (bref == null) return defaultUnitKw;
+            double kw;
+
+            // Tầng 1: Đọc Attribute bên trong BlockReference
+            if (bref.AttributeCollection != null && bref.AttributeCollection.Count > 0)
+            {
+                foreach (ObjectId attId in bref.AttributeCollection)
+                {
+                    AttributeReference att = tr.GetObject(attId, OpenMode.ForRead) as AttributeReference;
+                    if (att == null || att.IsErased) continue;
+                    string tag = (att.Tag ?? "").ToUpperInvariant();
+                    string val = att.TextString ?? "";
+                    if (TryParseCoolingKwFromText(val, out kw)) return kw;
+                    if (tag.Contains("KW") || tag.Contains("CONG_SUAT") || tag.Contains("CAPACITY"))
+                    {
+                        double num;
+                        if (double.TryParse(val.Replace(',', '.').Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out num) && num > 0.5 && num < 200.0)
+                            return num;
+                    }
+                    if (tag.Contains("HP"))
+                    {
+                        double num;
+                        if (double.TryParse(val.Replace(',', '.').Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out num) && num > 0.2 && num < 80.0)
+                            return num * 2.8;
+                    }
+                }
+            }
+
+            // Tầng 2: Quét Text / MText gần Block nhất (< 1500mm)
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+            double bestDist = 1500.0;
+            double foundTextKw = -1.0;
+
+            foreach (ObjectId id in ms)
+            {
+                string dxf = id.ObjectClass.DxfName;
+                if (dxf == "MTEXT")
+                {
+                    MText mt = tr.GetObject(id, OpenMode.ForRead) as MText;
+                    if (mt == null || mt.IsErased || IsGasPipeLayer(mt.Layer)) continue;
+                    double d = mt.Location.DistanceTo(bref.Position);
+                    if (d < bestDist && TryParseCoolingKwFromText(mt.Text ?? mt.Contents, out kw))
+                    {
+                        bestDist = d;
+                        foundTextKw = kw;
+                    }
+                }
+                else if (dxf == "TEXT")
+                {
+                    DBText dt = tr.GetObject(id, OpenMode.ForRead) as DBText;
+                    if (dt == null || dt.IsErased || IsGasPipeLayer(dt.Layer)) continue;
+                    double d = dt.Position.DistanceTo(bref.Position);
+                    if (d < bestDist && TryParseCoolingKwFromText(dt.TextString, out kw))
+                    {
+                        bestDist = d;
+                        foundTextKw = kw;
+                    }
+                }
+            }
+            if (foundTextKw > 0) return foundTextKw;
+
+            // Tầng 3: Phân tích mã Daikin trong tên Block
+            string effName = GetEffectiveBlockName(tr, bref);
+            if (TryParseCoolingKwFromText(effName, out kw)) return kw;
+
+            // Tầng 4: Công suất mặc định
+            return defaultUnitKw;
+        }
+
+        private static int FindNextClusterIndex(Database db)
+        {
+            int maxIdx = 0;
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                string prefix = LayerHvacGasPipe + "_CUM";
+                foreach (ObjectId id in lt)
+                {
+                    LayerTableRecord ltr = tr.GetObject(id, OpenMode.ForRead) as LayerTableRecord;
+                    if (ltr != null && ltr.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        int n;
+                        if (int.TryParse(ltr.Name.Substring(prefix.Length), out n) && n > maxIdx)
+                            maxIdx = n;
+                    }
+                }
+                tr.Commit();
+            }
+            return maxIdx + 1;
+        }
+
+        private static void DrawGasPolylineWithCornerFillets(
+            Database db, BlockTableRecord btr, Transaction tr,
+            List<Point3d> rawPts, double kw, bool addAnnotations, double textHeight,
+            string layerName, short colorIndex)
+        {
+            AddGasPolylineWithLeadArcAndFillets(
+                db, btr, tr, false, Point3d.Origin, 0.0,
+                rawPts, kw, addAnnotations, textHeight, layerName, colorIndex, 100.0);
+        }
+
+        private static bool IsSpineCoordClearOfFcus(double candCoord, bool isHorizontal, List<AutoFcuTarget> targets, double margin)
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                double lo = (isHorizontal ? targets[i].MinY : targets[i].MinX) - margin;
+                double hi = (isHorizontal ? targets[i].MaxY : targets[i].MaxX) + margin;
+                if (candCoord >= lo && candCoord <= hi) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Kiểm tra xem đoạn ống thẳng đứng tại tọa độ dọc testS (từ trục chính đến maxPerpDist theo phía sign)
+        /// có cắt ngang khung bao của bất kỳ FCU nào khác không.
+        /// </summary>
+        private static bool HasBlockingFcuAtS(
+            List<AutoFcuTarget> targets,
+            AutoFcuTarget self,
+            double testS,
+            double sign,
+            double maxPerpDist,
+            double sideMargin,
+            out double blockMinS,
+            out double blockMaxS,
+            out double blockFarPerp)
+        {
+            blockMinS = double.MaxValue;
+            blockMaxS = double.MinValue;
+            blockFarPerp = 0.0;
+            bool hit = false;
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                AutoFcuTarget other = targets[i];
+                if (other == null || other == self) continue;
+
+                double otherNearPerp = (sign > 0) ? other.BoxMinPerp : -other.BoxMaxPerp;
+                double otherFarPerp = (sign > 0) ? other.BoxMaxPerp : -other.BoxMinPerp;
+
+                // Chỉ xét các FCU nằm cùng phía và nằm giữa trục chính với cổng của self
+                if (otherFarPerp <= 50.0) continue;
+                if (otherNearPerp >= maxPerpDist - 50.0) continue;
+
+                if (testS >= other.BoxMinS - sideMargin && testS <= other.BoxMaxS + sideMargin)
+                {
+                    hit = true;
+                    if (other.BoxMinS < blockMinS) blockMinS = other.BoxMinS;
+                    if (other.BoxMaxS > blockMaxS) blockMaxS = other.BoxMaxS;
+                    if (otherFarPerp > blockFarPerp) blockFarPerp = otherFarPerp;
+                }
+            }
+            return hit;
+        }
+
+        /// <summary>
+        /// Tìm tọa độ dọc clearS an toàn né toàn bộ khung bao FCU chắn đường (cách mép vỏ máy sideMargin mm).
+        /// Ưu tiên né thuận chiều trục chính (BoxMaxS + sideMargin) để tránh nhánh quay ngược đè trục chính.
+        /// </summary>
+        private static bool FindClearBranchRouteS(
+            List<AutoFcuTarget> targets,
+            AutoFcuTarget self,
+            double preferredS,
+            double minAllowedS,
+            double sign,
+            double maxPerpDist,
+            double sideMargin,
+            out double clearS,
+            out double blockerTopPerp)
+        {
+            clearS = preferredS;
+            blockerTopPerp = 0.0;
+
+            double bMinS, bMaxS, bFarPerp;
+            if (!HasBlockingFcuAtS(targets, self, preferredS, sign, maxPerpDist, sideMargin, out bMinS, out bMaxS, out bFarPerp))
+            {
+                return false;
+            }
+
+            blockerTopPerp = bFarPerp;
+
+            // 1. Ứng viên thuận chiều trục chính (phía sau FCU chắn)
+            double candFar = bMaxS + sideMargin;
+            for (int step = 0; step < 6; step++)
+            {
+                double tMin, tMax, tFar;
+                if (!HasBlockingFcuAtS(targets, self, candFar, sign, maxPerpDist, sideMargin, out tMin, out tMax, out tFar))
+                    break;
+                if (tFar > blockerTopPerp) blockerTopPerp = tFar;
+                candFar = tMax + sideMargin;
+            }
+
+            // 2. Ứng viên phía trước FCU chắn (chỉ dùng nếu >= minAllowedS và gần hơn đáng kể)
+            double candNear = bMinS - sideMargin;
+            bool nearValid = (candNear >= minAllowedS);
+            if (nearValid)
+            {
+                for (int step = 0; step < 6; step++)
+                {
+                    double tMin, tMax, tFar;
+                    if (!HasBlockingFcuAtS(targets, self, candNear, sign, maxPerpDist, sideMargin, out tMin, out tMax, out tFar))
+                        break;
+                    if (tFar > blockerTopPerp) blockerTopPerp = tFar;
+                    candNear = tMin - sideMargin;
+                    if (candNear < minAllowedS)
+                    {
+                        nearValid = false;
+                        break;
+                    }
+                }
+            }
+
+            if (nearValid && Math.Abs(candNear - preferredS) + 150.0 < Math.Abs(candFar - preferredS))
+            {
+                clearS = candNear;
+            }
+            else
+            {
+                clearS = Math.Max(minAllowedS, candFar);
+            }
+            return true;
+        }
+
+        private static double ChooseCorridorSpineCoord(double riserCoord, bool isHorizontal, List<AutoFcuTarget> targets)
+        {
+            double clearMargin = 250.0;
+            if (IsSpineCoordClearOfFcus(riserCoord, isHorizontal, targets, clearMargin))
+                return riserCoord;
+
+            double sumCenter = 0.0;
+            double allMin = double.MaxValue;
+            double allMax = double.MinValue;
+            List<double[]> intervals = new List<double[]>();
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                double lo = isHorizontal ? targets[i].MinY : targets[i].MinX;
+                double hi = isHorizontal ? targets[i].MaxY : targets[i].MaxX;
+                sumCenter += (lo + hi) * 0.5;
+                if (lo < allMin) allMin = lo;
+                if (hi > allMax) allMax = hi;
+                intervals.Add(new double[] { lo, hi });
+            }
+
+            double avgCenter = sumCenter / targets.Count;
+            if (IsSpineCoordClearOfFcus(avgCenter, isHorizontal, targets, clearMargin))
+                return avgCenter;
+
+            // Gộp các khoảng thân dàn lạnh theo phương vuông góc để tìm hành lang trống ở giữa
+            intervals.Sort((a, b) => a[0].CompareTo(b[0]));
+            List<double[]> merged = new List<double[]>();
+            for (int i = 0; i < intervals.Count; i++)
+            {
+                if (merged.Count == 0 || intervals[i][0] > merged[merged.Count - 1][1])
+                    merged.Add(new double[] { intervals[i][0], intervals[i][1] });
+                else if (intervals[i][1] > merged[merged.Count - 1][1])
+                    merged[merged.Count - 1][1] = intervals[i][1];
+            }
+
+            double bestGapMid = double.NaN;
+            double bestGapWidth = 450.0;
+            for (int i = 0; i < merged.Count - 1; i++)
+            {
+                double gapW = merged[i + 1][0] - merged[i][1];
+                if (gapW > bestGapWidth)
+                {
+                    bestGapWidth = gapW;
+                    bestGapMid = (merged[i][1] + merged[i + 1][0]) * 0.5;
+                }
+            }
+            if (!double.IsNaN(bestGapMid)) return bestGapMid;
+
+            // Nếu toàn bộ dàn nằm cùng 1 hàng (không có hành lang giữa), đặt trục ra phía gần Trục Đứng hơn
+            double outLow = allMin - 650.0;
+            double outHigh = allMax + 650.0;
+            return (Math.Abs(riserCoord - outLow) <= Math.Abs(riserCoord - outHigh)) ? outLow : outHigh;
+        }
+
+        private static void InsertRiserBlockAndAiNote(
+            Database db, BlockTableRecord btr, Transaction tr,
+            ObjectId riserBlockId, Point3d riserPt,
+            int clusterNum, double totalClusterKw, double textHeight)
+        {
+            EnsureLayer(db, tr, LayerHvacAiRiser, 4); // Cyan nổi bật trên nền tối
+            DaikinRefnetSpec rootSpec = GetDaikinRefnetByCapacity(totalClusterKw);
+
+            if (!riserBlockId.IsNull)
+            {
+                BlockReference bref = new BlockReference(riserPt, riserBlockId);
+                bref.Layer = LayerHvacAiRiser;
+                bref.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                btr.AppendEntity(bref);
+                tr.AddNewlyCreatedDBObject(bref, true);
+
+                BlockTableRecord blkDef = tr.GetObject(riserBlockId, OpenMode.ForRead) as BlockTableRecord;
+                if (blkDef != null)
+                {
+                    foreach (ObjectId attId in blkDef)
+                    {
+                        AttributeDefinition attDef = tr.GetObject(attId, OpenMode.ForRead) as AttributeDefinition;
+                        if (attDef != null && !attDef.Constant)
+                        {
+                            AttributeReference attRef = new AttributeReference();
+                            attRef.SetAttributeFromBlock(attDef, bref.BlockTransform);
+                            attRef.Layer = LayerHvacAiRiser;
+                            string tag = (attDef.Tag ?? "").ToUpperInvariant();
+                            if (tag == "TEN_TRUC") attRef.TextString = string.Format("CUM-{0}", clusterNum);
+                            else if (tag == "CONG_SUAT") attRef.TextString = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.#} kW", totalClusterKw);
+                            else if (tag == "ONG_HOI") attRef.TextString = string.Format(System.Globalization.CultureInfo.InvariantCulture, "%%C{0:0.##}", rootSpec.GasDiaMm);
+                            else if (tag == "ONG_LONG") attRef.TextString = string.Format(System.Globalization.CultureInfo.InvariantCulture, "%%C{0:0.##}", rootSpec.LiqDiaMm);
+                            else if (tag == "TANG") attRef.TextString = string.Format("CUM {0}", clusterNum);
+
+                            bref.AttributeCollection.AppendAttribute(attRef);
+                            tr.AddNewlyCreatedDBObject(attRef, true);
+                        }
+                    }
+                }
+            }
+
+            // Vẽ Leader + MText ghi chú Trục Đứng trên Layer AI (MEP_HVAC_AI_TRUC_DUNG)
+            double h = textHeight > 0 ? textHeight : 200.0;
+            Point3d pElbow = riserPt + new Vector3d(h * 1.8, h * 1.8, 0);
+            Point3d pEnd = pElbow + new Vector3d(h * 2.5, 0, 0);
+
+            Polyline leaderPl = new Polyline();
+            leaderPl.AddVertexAt(0, new Point2d(riserPt.X, riserPt.Y), 0, 0, 0);
+            leaderPl.AddVertexAt(1, new Point2d(pElbow.X, pElbow.Y), 0, 0, 0);
+            leaderPl.AddVertexAt(2, new Point2d(pEnd.X, pEnd.Y), 0, 0, 0);
+            leaderPl.Layer = LayerHvacAiRiser;
+            leaderPl.Color = Color.FromColorIndex(ColorMethod.ByAci, 4);
+            btr.AppendEntity(leaderPl);
+            tr.AddNewlyCreatedDBObject(leaderPl, true);
+
+            MText note = new MText();
+            note.Location = pEnd + new Vector3d(h * 0.25, 0, 0);
+            note.TextHeight = h;
+            note.Layer = LayerHvacAiRiser;
+            note.Color = Color.FromColorIndex(ColorMethod.ByAci, 4);
+            note.Attachment = AttachmentPoint.MiddleLeft;
+            note.Contents = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "TRỤC ĐỨNG GAS - CỤM {0}\\P({1:0.#} kW / {2:0.#} HP | Ø{3:0.##}/Ø{4:0.##})",
+                clusterNum, totalClusterKw, totalClusterKw / 2.8, rootSpec.GasDiaMm, rootSpec.LiqDiaMm);
+            btr.AppendEntity(note);
+            tr.AddNewlyCreatedDBObject(note, true);
+        }
+
+        public static bool AutoRouteRefrigerantClusters(Document doc, RefrigerantRoutingParams p, out int totalClusters, out int totalUnits)
+        {
+            totalClusters = 0;
+            totalUnits = 0;
+            if (doc == null || p == null) return false;
+
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+            double textHeight = p.TextHeight > 0 ? p.TextHeight : 200.0;
+            double defaultUnitKw = 7.1;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                // Nạp sẵn 2 Block chuẩn từ Thư Viện\DHKK trước khi mở Transaction vẽ
+                ObjectId refnetBlockId = EnsureBlockImported(db, "NTT-BOCHIAGA", "NTT-BOCHIAGA.dwg");
+                ObjectId riserBlockId = EnsureBlockImported(db, "NTT-TrucOngDong", "NTT-TrucOngDong.dwg");
+
+                int clusterNum = FindNextClusterIndex(db);
+                Matrix3d ucsToWcs = ed.CurrentUserCoordinateSystem;
+
+                while (true)
+                {
+                    PromptPointOptions ppoRiser = new PromptPointOptions(
+                        string.Format("\n[ĐHKK - CỤM {0}] Click chọn vị trí TRỤC ĐỨNG / DÀN NÓNG (ESC để dừng): ", clusterNum));
+                    PromptPointResult pprRiser = ed.GetPoint(ppoRiser);
+                    if (pprRiser.Status != PromptStatus.OK) break;
+
+                    Point3d riserPt = pprRiser.Value.TransformBy(ucsToWcs);
+
+                    PromptSelectionOptions pso = new PromptSelectionOptions();
+                    pso.MessageForAdding = string.Format("\n[ĐHKK - CỤM {0}] Quét chọn các Block Dàn Lạnh thuộc Cụm {0}: ", clusterNum);
+                    SelectionFilter filter = new SelectionFilter(new TypedValue[] {
+                        new TypedValue((int)DxfCode.Start, "INSERT")
+                    });
+                    PromptSelectionResult psr = ed.GetSelection(pso, filter);
+                    if (psr.Status != PromptStatus.OK || psr.Value == null || psr.Value.Count == 0)
+                    {
+                        ed.WriteMessage(string.Format("\n[ĐHKK] Đã hủy Cụm {0} (không có block dàn lạnh nào được chọn).", clusterNum));
+                        break;
+                    }
+
+                    double totalClusterKw = 0.0;
+                    int clusterUnitCount = 0;
+
+                    using (Transaction tr = db.TransactionManager.StartTransaction())
+                    {
+                        short clusterColor;
+                        string clusterLayer = GetClusterGasLayer(clusterNum, out clusterColor);
+                        EnsureLayer(db, tr, clusterLayer, clusterColor);
+                        EnsureLayer(db, tr, LayerHvacRefnet, 2);
+                        EnsureLayer(db, tr, LayerHvacAiRiser, 4);
+
+                        BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                        BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                        // 1. Trích xuất danh sách dàn lạnh + cổng NODE_COPPER + công suất đa tầng
+                        List<AutoFcuTarget> targets = new List<AutoFcuTarget>();
+                        foreach (SelectedObject so in psr.Value)
+                        {
+                            if (so == null || so.ObjectId.IsNull) continue;
+                            BlockReference br = tr.GetObject(so.ObjectId, OpenMode.ForRead) as BlockReference;
+                            if (br == null || br.IsErased) continue;
+
+                            string effName = GetEffectiveBlockName(tr, br);
+                            if (effName.IndexOf("BOCHIAGA", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                effName.IndexOf("TrucOngDong", StringComparison.OrdinalIgnoreCase) >= 0)
+                                continue;
+
+                            Point3d portPt;
+                            Vector3d portOutDir;
+                            GetIndoorUnitGasPort(tr, br, out portPt, out portOutDir);
+                            double kw = DetectIndoorUnitCapacityKw(db, tr, br, defaultUnitKw);
+
+                            double bMinX = br.Position.X - 500.0;
+                            double bMaxX = br.Position.X + 500.0;
+                            double bMinY = br.Position.Y - 500.0;
+                            double bMaxY = br.Position.Y + 500.0;
+                            try
+                            {
+                                Extents3d ext = br.GeometricExtents;
+                                bMinX = ext.MinPoint.X;
+                                bMaxX = ext.MaxPoint.X;
+                                bMinY = ext.MinPoint.Y;
+                                bMaxY = ext.MaxPoint.Y;
+                            }
+                            catch { }
+
+                            targets.Add(new AutoFcuTarget
+                            {
+                                BlockId = so.ObjectId,
+                                BlockName = effName,
+                                Position = br.Position,
+                                PortPt = portPt,
+                                PortOutDir = portOutDir,
+                                MinX = bMinX,
+                                MaxX = bMaxX,
+                                MinY = bMinY,
+                                MaxY = bMaxY,
+                                Kw = kw
+                            });
+                            totalClusterKw += kw;
+                        }
+
+                        if (targets.Count == 0)
+                        {
+                            tr.Commit();
+                            ed.WriteMessage(string.Format("\n[ĐHKK] Không tìm thấy block dàn lạnh hợp lệ cho Cụm {0}!", clusterNum));
+                            break;
+                        }
+
+                        clusterUnitCount = targets.Count;
+
+                        // 2. Chèn Block Trục đứng NTT-TrucOngDong + 5 Attribute + Leader trên Layer AI
+                        InsertRiserBlockAndAiNote(db, btr, tr, riserBlockId, riserPt, clusterNum, totalClusterKw, textHeight);
+
+                        // 3. Định tuyến Tuyến Xương Cá Vuông Góc (Orthogonal Corridor Spine + Né thân dàn lạnh + 1 LWPOLYLINE/đoạn)
+                        if (targets.Count == 1)
+                        {
+                            Point3d pEnd = targets[0].PortPt;
+                            Point3d corner = (Math.Abs(pEnd.X - riserPt.X) >= Math.Abs(pEnd.Y - riserPt.Y))
+                                ? new Point3d(pEnd.X, riserPt.Y, 0)
+                                : new Point3d(riserPt.X, pEnd.Y, 0);
+                            DrawGasPolylineWithCornerFillets(
+                                db, btr, tr,
+                                new List<Point3d> { riserPt, corner, pEnd },
+                                targets[0].Kw, p.AddAnnotations, textHeight, clusterLayer, clusterColor);
+                        }
+                        else
+                        {
+                            double minX = riserPt.X, maxX = riserPt.X, minY = riserPt.Y, maxY = riserPt.Y;
+                            double sumX = 0, sumY = 0;
+
+                            for (int i = 0; i < targets.Count; i++)
+                            {
+                                Point3d pt = targets[i].PortPt;
+                                if (pt.X < minX) minX = pt.X;
+                                if (pt.X > maxX) maxX = pt.X;
+                                if (pt.Y < minY) minY = pt.Y;
+                                if (pt.Y > maxY) maxY = pt.Y;
+                                sumX += pt.X;
+                                sumY += pt.Y;
+                            }
+
+                            bool isHorizontal = (maxX - minX) >= (maxY - minY);
+                            double avgX = sumX / targets.Count;
+                            double avgY = sumY / targets.Count;
+
+                            Vector3d uMain;
+                            double spineCoord;
+                            if (isHorizontal)
+                            {
+                                double dirSign = (avgX >= riserPt.X) ? 1.0 : -1.0;
+                                uMain = new Vector3d(dirSign, 0, 0);
+                                spineCoord = ChooseCorridorSpineCoord(riserPt.Y, true, targets);
+                            }
+                            else
+                            {
+                                double dirSign = (avgY >= riserPt.Y) ? 1.0 : -1.0;
+                                uMain = new Vector3d(0, dirSign, 0);
+                                spineCoord = ChooseCorridorSpineCoord(riserPt.X, false, targets);
+                            }
+
+                            Vector3d normal = new Vector3d(-uMain.Y, uMain.X, 0);
+                            Point3d spineOrigin = isHorizontal
+                                ? new Point3d(riserPt.X, spineCoord, 0)
+                                : new Point3d(spineCoord, riserPt.Y, 0);
+
+                            // Chiếu cổng NODE_COPPER và 4 góc khung bao từng dàn lạnh lên hệ (uMain, normal)
+                            for (int i = 0; i < targets.Count; i++)
+                            {
+                                AutoFcuTarget t = targets[i];
+                                Vector3d rel = t.PortPt - spineOrigin;
+                                t.SpineS = rel.DotProduct(uMain);
+                                t.PerpOffset = rel.DotProduct(normal);
+
+                                Point3d[] corners = new Point3d[]
+                                {
+                                    new Point3d(t.MinX, t.MinY, 0),
+                                    new Point3d(t.MaxX, t.MinY, 0),
+                                    new Point3d(t.MaxX, t.MaxY, 0),
+                                    new Point3d(t.MinX, t.MaxY, 0)
+                                };
+                                double bMinS = double.MaxValue, bMaxS = double.MinValue;
+                                double bMinP = double.MaxValue, bMaxP = double.MinValue;
+                                for (int c = 0; c < 4; c++)
+                                {
+                                    Vector3d rc = corners[c] - spineOrigin;
+                                    double cs = rc.DotProduct(uMain);
+                                    double cp = rc.DotProduct(normal);
+                                    if (cs < bMinS) bMinS = cs;
+                                    if (cs > bMaxS) bMaxS = cs;
+                                    if (cp < bMinP) bMinP = cp;
+                                    if (cp > bMaxP) bMaxP = cp;
+                                }
+                                t.BoxMinS = bMinS;
+                                t.BoxMaxS = bMaxS;
+                                t.BoxMinPerp = bMinP;
+                                t.BoxMaxPerp = bMaxP;
+                            }
+                            // Sort theo dọc trục chính; nếu 2 FCU xếp thẳng hàng dọc (|ΔS| <= 300mm) thì luôn xếp FCU gần trục trước, FCU xa trục sau
+                            targets.Sort((a, b) =>
+                            {
+                                if (Math.Abs(a.SpineS - b.SpineS) <= 300.0)
+                                {
+                                    return Math.Abs(a.PerpOffset).CompareTo(Math.Abs(b.PerpOffset));
+                                }
+                                return a.SpineS.CompareTo(b.SpineS);
+                            });
+
+                            double blockLen = 452.671;
+                            double branchArcR = 100.0;
+                            double sideClear = 350.0;
+                            double backClear = 400.0;
+                            double obstacleMargin = 300.0;
+                            double leadDist = riserPt.DistanceTo(spineOrigin);
+                            // Rule cứng: bộ chia đầu tiên cách góc cua / Trục đứng >= 500mm
+                            double minNextS = MinRefnetToElbowGapMm + blockLen;
+
+                            Point3d currSpinePt = spineOrigin;
+                            bool isFirstTrunk = true;
+                            double remainingKw = totalClusterKw;
+
+                            // Vẽ từng bộ chia NTT-BOCHIAGA + nhánh (1 LWPOLYLINE liền mạch có Bulge R=100 + 1 Text)
+                            for (int k = 0; k < targets.Count - 1; k++)
+                            {
+                                AutoFcuTarget u = targets[k];
+                                double sign = u.PerpOffset >= 0 ? 1.0 : -1.0;
+                                Vector3d perpDir = normal * sign;
+                                double portPerpDist = Math.Abs(u.PerpOffset);
+                                double boxFarPerp = (sign > 0) ? u.BoxMaxPerp : -u.BoxMinPerp;
+                                bool portFacesSpine = (u.PortOutDir.DotProduct(perpDir) < -0.25);
+
+                                double desiredArcEndS;
+                                bool hasBlocker = false;
+                                double blockerTopPerp = 0.0;
+                                if (portFacesSpine)
+                                {
+                                    // Kiểm tra né thân mọi FCU khác nằm chắn giữa trục chính và cổng u.PortPt (cách mép 300mm)
+                                    hasBlocker = FindClearBranchRouteS(
+                                        targets, u, u.SpineS, minNextS + branchArcR, sign, portPerpDist, obstacleMargin,
+                                        out desiredArcEndS, out blockerTopPerp);
+                                }
+                                else
+                                {
+                                    // Cổng quay ngược trục chính (như dàn dưới): đặt lệch mép ngoài thân dàn 350mm để ôm vòng né máy
+                                    double nearWrapS = u.BoxMinS - sideClear;
+                                    double farWrapS = u.BoxMaxS + sideClear;
+                                    desiredArcEndS = (nearWrapS - branchArcR >= minNextS) ? nearWrapS : farWrapS;
+                                }
+
+                                double projS = Math.Max(minNextS, desiredArcEndS - branchArcR);
+                                double actualArcEndS = projS + branchArcR;
+
+                                // Kiểm tra lại tại actualArcEndS phòng trường hợp bị minNextS đẩy đè vào 1 FCU chắn khác
+                                if (portFacesSpine)
+                                {
+                                    double reClearS;
+                                    double reTopPerp;
+                                    if (FindClearBranchRouteS(targets, u, actualArcEndS, actualArcEndS, sign, portPerpDist, obstacleMargin, out reClearS, out reTopPerp))
+                                    {
+                                        hasBlocker = true;
+                                        if (reTopPerp > blockerTopPerp) blockerTopPerp = reTopPerp;
+                                        actualArcEndS = reClearS;
+                                        projS = Math.Max(minNextS, actualArcEndS - branchArcR);
+                                        actualArcEndS = projS + branchArcR;
+                                    }
+                                }
+
+                                Point3d projPt = spineOrigin + uMain * projS;
+                                Point3d pIns = projPt - uMain * blockLen;
+
+                                // Đoạn trục chính dẫn tới đầu vào bộ chia (1 LWPOLYLINE nguyên khối, gộp cả đoạn dẫn từ Trục đứng nếu là đoạn đầu)
+                                if (isFirstTrunk)
+                                {
+                                    List<Point3d> trunkPts = new List<Point3d>();
+                                    trunkPts.Add(riserPt);
+                                    if (leadDist > 15.0) trunkPts.Add(spineOrigin);
+                                    trunkPts.Add(pIns);
+                                    DrawGasPolylineWithCornerFillets(db, btr, tr, trunkPts, remainingKw, p.AddAnnotations, textHeight, clusterLayer, clusterColor);
+                                    isFirstTrunk = false;
+                                }
+                                else if ((pIns - currSpinePt).DotProduct(uMain) > 2.0)
+                                {
+                                    AddGasPipeSegmentAndLabel(db, btr, tr, currSpinePt, pIns, remainingKw, p.AddAnnotations, textHeight, clusterLayer, clusterColor);
+                                }
+
+                                // Chèn bộ chia NTT-BOCHIAGA trên trục chính
+                                if (!refnetBlockId.IsNull)
+                                {
+                                    BlockReference bref = new BlockReference(pIns, refnetBlockId);
+                                    bref.Layer = LayerHvacRefnet;
+                                    bref.Rotation = Math.Atan2(uMain.Y, uMain.X);
+                                    bref.ScaleFactors = new Scale3d(1.0, sign, 1.0);
+                                    btr.AppendEntity(bref);
+                                    tr.AddNewlyCreatedDBObject(bref, true);
+                                }
+
+                                // Điểm bắt đầu cổng ra nhánh + cung bo R = 100 tích hợp thẳng vào LWPOLYLINE nhánh
+                                Point3d branchOutPt = projPt + perpDir * 122.834;
+                                Point3d arcEndPt = spineOrigin + uMain * actualArcEndS + perpDir * (122.834 + branchArcR);
+                                double leadBulge = sign * Math.Tan(Math.PI / 8.0);
+
+                                List<Point3d> branchPath = new List<Point3d>();
+                                branchPath.Add(arcEndPt);
+
+                                if (portFacesSpine)
+                                {
+                                    if (!hasBlocker && Math.Abs(u.SpineS - actualArcEndS) <= 15.0)
+                                    {
+                                        branchPath.Add(u.PortPt);
+                                    }
+                                    else
+                                    {
+                                        double midPerp;
+                                        if (hasBlocker && blockerTopPerp > 0.0)
+                                        {
+                                            // Vượt qua nóc FCU chắn ít nhất 300mm (hoặc nằm giữa khoảng hở 2 hàng FCU)
+                                            double clearOver = blockerTopPerp + obstacleMargin;
+                                            if (clearOver > portPerpDist - 180.0 && portPerpDist > blockerTopPerp + 120.0)
+                                            {
+                                                clearOver = (blockerTopPerp + portPerpDist) * 0.5;
+                                            }
+                                            midPerp = Math.Max(122.834 + branchArcR + 200.0, clearOver);
+                                        }
+                                        else
+                                        {
+                                            midPerp = Math.Max(122.834 + branchArcR + 200.0, portPerpDist - 250.0);
+                                            if (midPerp > portPerpDist - 120.0) midPerp = portPerpDist;
+                                        }
+                                        Point3d pJog1 = spineOrigin + uMain * actualArcEndS + perpDir * midPerp;
+                                        Point3d pJog2 = spineOrigin + uMain * u.SpineS + perpDir * midPerp;
+                                        branchPath.Add(pJog1);
+                                        branchPath.Add(pJog2);
+                                        branchPath.Add(u.PortPt);
+                                    }
+                                }
+                                else
+                                {
+                                    // Chạy vòng né khung bao thân dàn lạnh (cách mép bên 350mm, cách đáy 400mm, bo R=100 mọi góc)
+                                    double passPerp = Math.Max(portPerpDist, boxFarPerp) + backClear;
+                                    Point3d pWrap1 = spineOrigin + uMain * actualArcEndS + perpDir * passPerp;
+                                    Point3d pWrap2 = spineOrigin + uMain * u.SpineS + perpDir * passPerp;
+                                    branchPath.Add(pWrap1);
+                                    branchPath.Add(pWrap2);
+                                    branchPath.Add(u.PortPt);
+                                }
+
+                                AddGasPolylineWithLeadArcAndFillets(
+                                    db, btr, tr, true, branchOutPt, leadBulge,
+                                    branchPath, u.Kw, p.AddAnnotations, textHeight, clusterLayer, clusterColor, 100.0);
+
+                                remainingKw = Math.Max(1.0, remainingKw - u.Kw);
+                                currSpinePt = projPt;
+                                // Rule cứng bắt buộc: đoạn ống thẳng giữa 2 bộ chia liên tiếp LUÔN >= 1000mm
+                                minNextS = projS + blockLen + MinRefnetToRefnetGapMm;
+                            }
+
+                            // Dàn lạnh cuối cùng: 1 LWPOLYLINE liền mạch từ trục chính (né mọi FCU chắn, cấm quay ngược đè bộ chia)
+                            AutoFcuTarget lastU = targets[targets.Count - 1];
+                            double lastSign = lastU.PerpOffset >= 0 ? 1.0 : -1.0;
+                            Vector3d lastPerpDir = normal * lastSign;
+                            double lastPortPerpDist = Math.Abs(lastU.PerpOffset);
+                            double lastBoxFarPerp = (lastSign > 0) ? lastU.BoxMaxPerp : -lastU.BoxMinPerp;
+                            bool lastPortFacesSpine = (lastU.PortOutDir.DotProduct(lastPerpDir) < -0.25);
+
+                            double currS = (currSpinePt - spineOrigin).DotProduct(uMain);
+                            List<Point3d> tailPath = new List<Point3d>();
+                            if (isFirstTrunk)
+                            {
+                                tailPath.Add(riserPt);
+                                if (leadDist > 15.0) tailPath.Add(spineOrigin);
+                            }
+                            else
+                            {
+                                tailPath.Add(currSpinePt);
+                            }
+
+                            if (lastPortFacesSpine)
+                            {
+                                // Luôn đi thuận chiều uMain vượt qua đầu ra bộ chia tối thiểu 180mm — cấm quay ngược đè trục chính
+                                double minTailTurnS = currS + 180.0;
+                                double prefTailS = Math.Max(minTailTurnS, lastU.SpineS);
+                                double clearTailS;
+                                double tailBlockerTop;
+                                bool tailBlocked = FindClearBranchRouteS(
+                                    targets, lastU, prefTailS, minTailTurnS, lastSign, lastPortPerpDist, obstacleMargin,
+                                    out clearTailS, out tailBlockerTop);
+
+                                double lastTurnS = Math.Max(minTailTurnS, clearTailS);
+                                Point3d pLastTurn = spineOrigin + uMain * lastTurnS;
+                                tailPath.Add(pLastTurn);
+
+                                if (tailBlocked || Math.Abs(lastTurnS - lastU.SpineS) > 15.0)
+                                {
+                                    double midPerp;
+                                    if (tailBlocked && tailBlockerTop > 0.0)
+                                    {
+                                        double clearOver = tailBlockerTop + obstacleMargin;
+                                        if (clearOver > lastPortPerpDist - 180.0 && lastPortPerpDist > tailBlockerTop + 120.0)
+                                        {
+                                            clearOver = (tailBlockerTop + lastPortPerpDist) * 0.5;
+                                        }
+                                        midPerp = Math.Max(250.0, clearOver);
+                                    }
+                                    else
+                                    {
+                                        midPerp = Math.Max(250.0, lastPortPerpDist - 250.0);
+                                    }
+                                    tailPath.Add(spineOrigin + uMain * lastTurnS + lastPerpDir * midPerp);
+                                    tailPath.Add(spineOrigin + uMain * lastU.SpineS + lastPerpDir * midPerp);
+                                }
+                                tailPath.Add(lastU.PortPt);
+                            }
+                            else
+                            {
+                                double nearWrapS = lastU.BoxMinS - sideClear;
+                                double farWrapS = lastU.BoxMaxS + sideClear;
+                                double wrapS = (nearWrapS >= currS + 180.0) ? nearWrapS : Math.Max(currS + 180.0, farWrapS);
+                                double passPerp = Math.Max(lastPortPerpDist, lastBoxFarPerp) + backClear;
+
+                                tailPath.Add(spineOrigin + uMain * wrapS);
+                                tailPath.Add(spineOrigin + uMain * wrapS + lastPerpDir * passPerp);
+                                tailPath.Add(spineOrigin + uMain * lastU.SpineS + lastPerpDir * passPerp);
+                                tailPath.Add(lastU.PortPt);
+                            }
+
+                            DrawGasPolylineWithCornerFillets(db, btr, tr, tailPath, lastU.Kw, p.AddAnnotations, textHeight, clusterLayer, clusterColor);
+                        }
+
+                        tr.Commit();
+                    }
+
+                    totalClusters++;
+                    totalUnits += clusterUnitCount;
+                    ed.Regen();
+
+                    ed.WriteMessage(string.Format(
+                        "\n[ĐHKK] ✓ Đã hoàn tất CỤM {0}: {1} dàn lạnh | Tổng {2:0.#} kW (~{3:0.#} HP) | Layer: {4}_CUM{0} | Trục đứng: {5}",
+                        clusterNum, clusterUnitCount, totalClusterKw, totalClusterKw / 2.8, LayerHvacGasPipe, LayerHvacAiRiser));
+
+                    PromptKeywordOptions pko = new PromptKeywordOptions(
+                        string.Format("\n[ĐHKK] Tiếp tục vẽ CỤM {0}? ", clusterNum + 1));
+                    pko.Keywords.Add("Co", "Co", "Có");
+                    pko.Keywords.Add("Khong", "Khong", "Không");
+                    pko.Keywords.Default = "Co";
+                    PromptResult pkr = ed.GetKeywords(pko);
+                    if (pkr.Status != PromptStatus.OK || pkr.StringResult == "Khong") break;
+
+                    clusterNum++;
+                }
+
+                return totalClusters > 0;
             }
         }
 

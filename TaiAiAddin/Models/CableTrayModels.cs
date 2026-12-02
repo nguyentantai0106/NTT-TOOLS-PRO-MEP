@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace TaiAiAddin.Models
 {
@@ -20,6 +20,9 @@ namespace TaiAiAddin.Models
         public bool InsertSupports { get; set; }
         public bool AddAnnotations { get; set; }
         public double RungSpacingMm { get; set; } // Khoảng cách bậc thang Ladder
+        public string ElevationText { get; set; } // Cao độ lắp đặt TMC theo spec điện (VD: "+3.20m")
+        public double StandardLengthM { get; set; } // Chiều dài tiêu chuẩn 1 cây máng theo spec điện (m, VD: 2.5 hoặc 3.0)
+        public double TextHeightMm { get; set; } // Cỡ chữ ghi chú theo tỷ lệ bản vẽ (VD: 1/100 -> 200mm)
 
         public CableTrayParams()
         {
@@ -32,6 +35,9 @@ namespace TaiAiAddin.Models
             InsertSupports = true;
             AddAnnotations = true;
             RungSpacingMm = 250.0;
+            ElevationText = "+3.20m";
+            StandardLengthM = 2.5;
+            TextHeightMm = 200.0;
         }
     }
 
@@ -47,7 +53,11 @@ namespace TaiAiAddin.Models
         public int ElbowCount { get; set; }
         public int Elbow90Count { get; set; }
         public int Elbow45Count { get; set; }
+        public int TeeCount { get; set; }
         public int SegmentCount { get; set; }
         public double SheetMetalWeightKg { get; set; }
+        public double StandardLengthM { get; set; }
+        public int StandardStickCount { get; set; }
+        public string ElevationText { get; set; }
     }
 }

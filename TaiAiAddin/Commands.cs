@@ -25,12 +25,140 @@ namespace TaiAiAddin
         private static TaiAiPaletteControl _paletteControl;
         private static string _pendingPanelToOpen = null;
 
+        private const string SharedPaletteSlot = "TAIAI_SHARED_PALETTESET_V1";
+        private const string LatestCommandDispatcherSlot = "TAIAI_LATEST_CMD_DISPATCHER_V2";
+        private const string LatestAssemblySlot = "TAIAI_LATEST_ASSEMBLY_V2";
+        private const string LatestAsmNameSlot = "TAIAI_LATEST_ASM_NAME_V2";
+        private const string InitDoneSlot = "TAIAI_CORE_INIT_DONE_V2";
+        private const string SaveUiStateCallbackSlot = "TAIAI_SAVE_UI_STATE_CB_V2";
+        private const string UnhookPreviousSlot = "TAIAI_UNHOOK_PREVIOUS_V3";
+
+        private static void CleanupThisAssemblyOnHotReload()
+        {
+            try
+            {
+                Application.Idle -= OnIdleAutoRefreshPalette;
+                GasTrunkDragService.ForceUnhookAll();
+                if (TaiAiPaletteControl.Instance != null)
+                {
+                    TaiAiPaletteControl.Instance.SuppressSaveOnUnload();
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Chuyển tiếp lệnh sang bản Assembly Hot-Reload mới nhất trên AppDomain (nếu AutoCAD gọi nhầm bản cũ).
+        /// </summary>
+        private static bool TryForwardToLatest(string cmdKey)
+        {
+            try
+            {
+                Assembly myAsm = typeof(Commands).Assembly;
+                Assembly latestAsm = AppDomain.CurrentDomain.GetData(LatestAssemblySlot) as Assembly;
+                if (latestAsm != null && !object.ReferenceEquals(latestAsm, myAsm))
+                {
+                    Func<string, bool> dispatcher = AppDomain.CurrentDomain.GetData(LatestCommandDispatcherSlot) as Func<string, bool>;
+                    if (dispatcher != null)
+                    {
+                        return dispatcher(cmdKey);
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void RegisterAsLatestCommandDispatcher()
+        {
+            try
+            {
+                Assembly myAsm = typeof(Commands).Assembly;
+                AppDomain.CurrentDomain.SetData(LatestAssemblySlot, myAsm);
+                AppDomain.CurrentDomain.SetData(LatestAsmNameSlot, myAsm.ManifestModule.ModuleVersionId.ToString());
+                AppDomain.CurrentDomain.SetData(LatestCommandDispatcherSlot, new Func<string, bool>(ExecuteDispatchedCommand));
+            }
+            catch { }
+        }
+
+        private static bool ExecuteDispatchedCommand(string cmdKey)
+        {
+            try
+            {
+                Commands cmd = new Commands();
+                switch (cmdKey)
+                {
+                    case "PALETTE": cmd.ShowTaiAiPalette(); return true;
+                    case "DTG": cmd.RunDragMainGasTrunk(); return true;
+                    case "AUTOGAS": cmd.RunAutoRouteRefrigerantClusters(); return true;
+                    case "VG": cmd.RunRouteAllClusterGasGuides(); return true;
+                    case "SLD": cmd.ShowElectricalPanelDialog(); return true;
+                    case "RISER": cmd.DrawRiserDiagramCommand(); return true;
+                    case "DUCT": cmd.RouteDuctCommand(); return true;
+                    case "GAS": cmd.RouteGasCommand(); return true;
+                    case "DRAIN": cmd.RouteDrainCommand(); return true;
+                    case "ISONN": cmd.RunCondensateIsoFromPlan(); return true;
+                    case "ISONNMAU": cmd.RunCondensateIsoTypical(); return true;
+                    case "TMC": cmd.DrawTmcManualCommand(); return true;
+                    case "TMCTRAY": cmd.DrawTmcTrayCommand(); return true;
+                    case "TMCTRUNKING": cmd.DrawTmcTrunkingCommand(); return true;
+                    case "TMCLADDER": cmd.DrawTmcLadderCommand(); return true;
+                    case "TMCROUTE": cmd.RouteTmcAlongPolylineCommand(); return true;
+                    case "TMCBOM": cmd.DrawTmcBOMCommand(); return true;
+                    case "TMCUPDATE": cmd.UpdateTmcCommand(); return true;
+                    case "CONDUIT_RIGID": cmd.DrawConduitRigidCommand(); return true;
+                    case "CONDUIT_FLEX": cmd.DrawConduitFlexCommand(); return true;
+                    case "CONDUIT_CONN": cmd.InsertConduitConnCommand(); return true;
+                    case "CONDUIT_BOX": cmd.InsertConduitBoxCommand(); return true;
+                    case "CONDUIT_FLEXS": cmd.InsertConduitFlexSCommand(); return true;
+                    case "CONDUIT_JOIN": cmd.InsertConduitJoinCommand(); return true;
+                    case "CONDUIT_BOQ": cmd.DrawConduitBoqCommand(); return true;
+                    case "XLMB": cmd.XlmbPreprocessDialogCommand(); return true;
+                    case "TD": cmd.DrawEnclosureLayoutCommand(); return true;
+                    case "TDBATCH": cmd.DrawEnclosureLayoutBatchCommand(); return true;
+                    case "MCP": cmd.McpStatusCommand(); return true;
+                    case "MCP_START": cmd.McpStartCommand(); return true;
+                    case "MCP_STOP": cmd.McpStopCommand(); return true;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null && doc.Editor != null)
+                {
+                    doc.Editor.WriteMessage(string.Format("\n[NTT HOT-DISPATCH LỖI {0}] {1}\n", cmdKey, ex.Message));
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private static void OnIdleAutoRefreshPalette(object sender, EventArgs e)
+        {
+            try
+            {
+                Application.Idle -= OnIdleAutoRefreshPalette;
+                string myAsmName = typeof(Commands).Assembly.GetName().Name;
+                string latestName = AppDomain.CurrentDomain.GetData(LatestAsmNameSlot) as string;
+                if (!string.Equals(myAsmName, latestName, StringComparison.OrdinalIgnoreCase)) return;
+
+                PaletteSet ps = AppDomain.CurrentDomain.GetData(SharedPaletteSlot) as PaletteSet;
+                if (ps != null)
+                {
+                    Commands cmd = new Commands();
+                    cmd.ShowTaiAiPalette();
+                }
+            }
+            catch { }
+        }
+
                 #region LỆNH ĐIỀU KHIỂN MCP SERVER & AI REMOTE CONTROL
 
         [CommandMethod("NTTMCP")]
         [CommandMethod("NTT_MCP")]
         public void McpStatusCommand()
         {
+            if (TryForwardToLatest("MCP")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -51,6 +179,7 @@ namespace TaiAiAddin
         [CommandMethod("NTTMCP_ON")]
         public void McpStartCommand()
         {
+            if (TryForwardToLatest("MCP_START")) return;
             McpBridgeService.IsAuthorized = true;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc != null && doc.Editor != null) doc.Editor.WriteMessage("\n[NTT MCP] >>> ĐÃ CẤP QUYỀN ĐIỀU KHIỂN CHO AI (MCP Remote: ACTIVE) <<<\n");
@@ -60,6 +189,7 @@ namespace TaiAiAddin
         [CommandMethod("NTTMCP_OFF")]
         public void McpStopCommand()
         {
+            if (TryForwardToLatest("MCP_STOP")) return;
             McpBridgeService.IsAuthorized = false;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc != null && doc.Editor != null) doc.Editor.WriteMessage("\n[NTT MCP] >>> ĐÃ KHÓA QUYỀN ĐIỀU KHIỂN AI (MCP Remote: LOCKED) <<<\n");
@@ -71,14 +201,62 @@ namespace TaiAiAddin
         {
             try
             {
-                // Đăng ký sự kiện Double-Click để tự động mở đúng tủ điện được click trên CAD
-                Application.BeginDoubleClick += OnBeginDoubleClick;
+                Assembly myAsm = typeof(Commands).Assembly;
+                string myAsmName = myAsm.GetName().Name;
 
-                McpBridgeService.StartServer(5005);
-                SldLocalBridgeService.StartServer(19850);
+                // 1. Diệt sạch toàn bộ Zombie Hooks của bản assembly cũ trước khi bản mới tiếp quản
+                try
+                {
+                    Action prevUnhook = AppDomain.CurrentDomain.GetData(UnhookPreviousSlot) as Action;
+                    if (prevUnhook != null) prevUnhook();
+                }
+                catch { }
+                AppDomain.CurrentDomain.SetData(UnhookPreviousSlot, new Action(CleanupThisAssemblyOnHotReload));
+
+                // 2. Luôn đăng ký bản assembly hiện tại làm bản điều phối lệnh & MCP mới nhất trên AppDomain
+                AppDomain.CurrentDomain.SetData(LatestAssemblySlot, myAsm);
+                AppDomain.CurrentDomain.SetData(LatestAsmNameSlot, myAsmName);
+                AppDomain.CurrentDomain.SetData(LatestCommandDispatcherSlot, new Func<string, bool>(ExecuteDispatchedCommand));
+                McpBridgeService.RegisterAsLatestActionDispatcher();
+
+                // 3. Mặc định LUÔN BẬT Auto-Follow FCU/Refnet/Erase (chỉ tắt nếu người dùng chủ động đặt "0")
+                try
+                {
+                    string afState = AppDomain.CurrentDomain.GetData(GasTrunkDragService.AutoFollowAppDomainSlot) as string;
+                    if (afState != "0")
+                    {
+                        GasTrunkDragService.SetAutoFollowEnabled(true);
+                    }
+                }
+                catch { }
+
+                bool coreAlreadyInitialized = (AppDomain.CurrentDomain.GetData(InitDoneSlot) != null);
+                bool isHotAsm = coreAlreadyInitialized || (myAsmName.IndexOf("_Hot_", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                if (!coreAlreadyInitialized)
+                {
+                    // Chỉ gắn sự kiện hệ thống & mở server đúng 1 lần duy nhất khi khởi động AutoCAD
+                    Application.BeginDoubleClick += OnBeginDoubleClick;
+                    McpBridgeService.StartServer(5005);
+                    SldLocalBridgeService.StartServer(19850);
+                    AppDomain.CurrentDomain.SetData(InitDoneSlot, "1");
+                }
 
                 Editor ed = Application.DocumentManager.MdiActiveDocument != null ? Application.DocumentManager.MdiActiveDocument.Editor : null;
-                if (ed != null)
+                if (isHotAsm)
+                {
+                    // Bản Hot-Reload: tự động làm mới Palette trên Idle (không cần gõ thêm NTTRELOAD)
+                    if (AppDomain.CurrentDomain.GetData(SharedPaletteSlot) as PaletteSet != null)
+                    {
+                        Application.Idle -= OnIdleAutoRefreshPalette;
+                        Application.Idle += OnIdleAutoRefreshPalette;
+                    }
+                    if (ed != null)
+                    {
+                        ed.WriteMessage(string.Format("\n[NTT HOT-RELOAD] ✓ Đã nạp nóng [{0}] — toàn bộ lệnh & Palette đã đồng bộ bản mới nhất.\n", myAsmName));
+                    }
+                }
+                else if (ed != null)
                 {
                     ed.WriteMessage("\n=======================================================");
                     ed.WriteMessage("\n [NTT TOOLS] Khởi tạo thành công!");
@@ -224,10 +402,14 @@ namespace TaiAiAddin
                     }
                 }
 
-                ElectricalPanelDialog dialog = new ElectricalPanelDialog(panelToOpen);
-                dialog.ShowDialog();
+                System.Windows.Window dialog = CreateElectricalPanelDialog(panelToOpen);
+                if (dialog != null) dialog.ShowDialog();
             }
-            catch { }
+            catch (System.Exception ex)
+            {
+                System.Exception real = ex.InnerException ?? ex;
+                Application.ShowAlertDialog(string.Format("Lỗi mở sơ đồ tủ điện: {0}", real.Message));
+            }
         }
 
         /// <summary>
@@ -256,39 +438,73 @@ namespace TaiAiAddin
             }
         }
 
+        private const string LatestAsmCacheSlot = "TAIAI_LATEST_ASM_CACHE_V1";
+        private const string LatestDllPathSlot = "TAIAI_LATEST_DLL_PATH_V1";
+        private const string LatestDllTimeSlot = "TAIAI_LATEST_DLL_TIME_V1";
+        private static readonly object _asmCacheLock = new object();
+        private static readonly DateTime _startupSelfWriteUtc;
+        private static readonly long _startupSelfFileSize;
+
+        static Commands()
+        {
+            _startupSelfWriteUtc = DateTime.MinValue;
+            _startupSelfFileSize = -1;
+            try
+            {
+                string selfLoc = typeof(Commands).Assembly.Location;
+                if (!string.IsNullOrEmpty(selfLoc) && File.Exists(selfLoc))
+                {
+                    FileInfo fi = new FileInfo(selfLoc);
+                    _startupSelfWriteUtc = fi.LastWriteTimeUtc;
+                    _startupSelfFileSize = fi.Length;
+                }
+            }
+            catch { }
+        }
+
         public static Assembly LoadLatestAssembly()
         {
             DateTime ignored;
-            return LoadLatestAssembly(out ignored);
+            string ignoredPath;
+            return LoadLatestAssembly(out ignored, out ignoredPath);
         }
 
         public static Assembly LoadLatestAssembly(out DateTime dllWriteTimeUtc)
         {
+            string ignoredPath;
+            return LoadLatestAssembly(out dllWriteTimeUtc, out ignoredPath);
+        }
+
+        public static Assembly LoadLatestAssembly(out DateTime dllWriteTimeUtc, out string loadedDllPath)
+        {
             dllWriteTimeUtc = DateTime.MinValue;
+            loadedDllPath = null;
             try
             {
                 string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string selfLoc = typeof(Commands).Assembly.Location;
                 string[] candidates = new string[]
                 {
                     @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin\bin\x64\Release\TaiAiAddin.dll",
                     Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Windows\TaiAiAddin.dll"),
                     Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\TaiAiAddin.dll"),
-                    @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin.bundle\Contents\Windows\TaiAiAddin.dll",
-                    @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin.bundle\Contents\TaiAiAddin.dll",
-                    typeof(Commands).Assembly.Location
+                    selfLoc
                 };
 
                 string bestDllPath = null;
                 DateTime latestTime = DateTime.MinValue;
+                long latestSize = -1;
                 for (int i = 0; i < candidates.Length; i++)
                 {
                     string p = candidates[i];
                     if (!string.IsNullOrEmpty(p) && File.Exists(p) && !p.EndsWith(".old", StringComparison.OrdinalIgnoreCase))
                     {
-                        DateTime wt = File.GetLastWriteTimeUtc(p);
+                        FileInfo fi = new FileInfo(p);
+                        DateTime wt = fi.LastWriteTimeUtc;
                         if (wt > latestTime)
                         {
                             latestTime = wt;
+                            latestSize = fi.Length;
                             bestDllPath = p;
                         }
                     }
@@ -297,25 +513,157 @@ namespace TaiAiAddin
                 if (!string.IsNullOrEmpty(bestDllPath) && File.Exists(bestDllPath))
                 {
                     dllWriteTimeUtc = latestTime;
-                    byte[] rawBytes = File.ReadAllBytes(bestDllPath);
-                    return Assembly.Load(rawBytes);
+                    loadedDllPath = bestDllPath;
+                    lock (_asmCacheLock)
+                    {
+                        // Chia sẻ cache trên toàn AppDomain để tránh nạp trùng assembly khi đã NTTRELOAD
+                        object[] cached = AppDomain.CurrentDomain.GetData(LatestAsmCacheSlot) as object[];
+                        if (cached != null && cached.Length == 4)
+                        {
+                            DateTime cachedTime = (DateTime)cached[1];
+                            long cachedSize = (long)cached[2];
+                            Assembly cachedAsm = cached[3] as Assembly;
+                            if (cachedAsm != null && cachedTime == latestTime && cachedSize == latestSize)
+                            {
+                                AppDomain.CurrentDomain.SetData(LatestDllPathSlot, bestDllPath);
+                                AppDomain.CurrentDomain.SetData(LatestDllTimeSlot, latestTime);
+                                return ResolveLastMatchingAssembly(cachedAsm);
+                            }
+                        }
+
+                        // Nếu bản assembly khởi động (lúc AutoCAD mở) đã khớp đúng bản mới nhất trên đĩa, dùng trực tiếp.
+                        // QUAN TRỌNG: So với _startupSelfWriteUtc/_startupSelfFileSize chụp lúc khởi động, KHÔNG đọc lại FileInfo(selfLoc)
+                        // vì reload_palette.ps1 đã ghi đè file mới vào đúng selfLoc.
+                        if (_startupSelfFileSize > 0 && _startupSelfWriteUtc == latestTime && _startupSelfFileSize == latestSize)
+                        {
+                            AppDomain.CurrentDomain.SetData(LatestAsmCacheSlot, new object[] { selfLoc, latestTime, latestSize, typeof(Commands).Assembly });
+                            AppDomain.CurrentDomain.SetData(LatestDllPathSlot, selfLoc);
+                            AppDomain.CurrentDomain.SetData(LatestDllTimeSlot, latestTime);
+                            return ResolveLastMatchingAssembly(typeof(Commands).Assembly);
+                        }
+
+                        byte[] rawBytes;
+                        using (FileStream fs = new FileStream(bestDllPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        {
+                            rawBytes = new byte[fs.Length];
+                            int totalRead = 0;
+                            while (totalRead < rawBytes.Length)
+                            {
+                                int read = fs.Read(rawBytes, totalRead, rawBytes.Length - totalRead);
+                                if (read <= 0) break;
+                                totalRead += read;
+                            }
+                        }
+
+                        // Dọn hook/event của bản assembly trước khi kích hoạt bản mới
+                        try
+                        {
+                            Action prevUnhook = AppDomain.CurrentDomain.GetData(UnhookPreviousSlot) as Action;
+                            if (prevUnhook != null) prevUnhook();
+                        }
+                        catch { }
+
+                        Assembly loaded = Assembly.Load(rawBytes);
+                        AppDomain.CurrentDomain.SetData(LatestAsmCacheSlot, new object[] { bestDllPath, latestTime, latestSize, loaded });
+                        AppDomain.CurrentDomain.SetData(LatestDllPathSlot, bestDllPath);
+                        AppDomain.CurrentDomain.SetData(LatestDllTimeSlot, latestTime);
+                        try
+                        {
+                            Type loadedCmdType = loaded.GetType("TaiAiAddin.Commands");
+                            if (loadedCmdType != null)
+                            {
+                                var regMethod = loadedCmdType.GetMethod("RegisterAsLatestCommandDispatcher", BindingFlags.Public | BindingFlags.Static);
+                                if (regMethod != null) regMethod.Invoke(null, null);
+                            }
+                        }
+                        catch { }
+                        return ResolveLastMatchingAssembly(loaded);
+                    }
                 }
             }
             catch { }
             return typeof(Commands).Assembly;
         }
+
+        private static Assembly ResolveLastMatchingAssembly(Assembly targetAsm)
+        {
+            if (targetAsm == null) return null;
+            try
+            {
+                Guid targetMvid = targetAsm.ManifestModule.ModuleVersionId;
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = loaded.Length - 1; i >= 0; i--)
+                {
+                    Assembly a = loaded[i];
+                    if (a != null && string.Equals(a.GetName().Name, "TaiAiAddin", StringComparison.OrdinalIgnoreCase)
+                        && a.ManifestModule.ModuleVersionId == targetMvid)
+                    {
+                        return a;
+                    }
+                }
+            }
+            catch { }
+            return targetAsm;
+        }
+
+        public static System.Windows.Window CreateElectricalPanelDialog(string initialPanelName = null)
+        {
+            Assembly targetAsm = LoadLatestAssembly() ?? typeof(Commands).Assembly;
+            Type dlgType = targetAsm.GetType("TaiAiAddin.Views.ElectricalPanelDialog");
+            if (dlgType == null)
+            {
+                return string.IsNullOrEmpty(initialPanelName)
+                    ? new ElectricalPanelDialog()
+                    : new ElectricalPanelDialog(initialPanelName);
+            }
+            try
+            {
+                object instance = string.IsNullOrEmpty(initialPanelName)
+                    ? Activator.CreateInstance(dlgType)
+                    : Activator.CreateInstance(dlgType, new object[] { initialPanelName });
+                return instance as System.Windows.Window;
+            }
+            catch (System.Reflection.TargetInvocationException tie)
+            {
+                throw tie.InnerException ?? tie;
+            }
+        }
         /// <summary>
         /// Lệnh mở và nạp mới Palette bên hông AutoCAD
         /// </summary>
-        [CommandMethod("NTT")]
-        [CommandMethod("TaiAi")]
-        [CommandMethod("NTTRELOAD")]
-        [CommandMethod("NTT_RELOAD")]
-        [CommandMethod("TaiAiReload")]
+        [CommandMethod("NTT", CommandFlags.NoHistory)]
+        [CommandMethod("TaiAi", CommandFlags.NoHistory)]
+        [CommandMethod("NTTRELOAD", CommandFlags.NoHistory)]
+        [CommandMethod("NTT_RELOAD", CommandFlags.NoHistory)]
+        [CommandMethod("TaiAiReload", CommandFlags.NoHistory)]
         public void ShowTaiAiPalette()
         {
+            // Lưu toàn bộ trạng thái UI (Tab, Theme, Expander, thông số nhập liệu) của Palette cũ trước khi nạp bản mới
             try
             {
+                Action saveUiCb = AppDomain.CurrentDomain.GetData(SaveUiStateCallbackSlot) as Action;
+                if (saveUiCb != null) saveUiCb();
+            }
+            catch { }
+
+            // Tự động quét & nạp nóng bản TaiAiAddin.dll mới nhất từ thư mục (Release / Bundle)
+            DateTime latestDllTimeUtc = DateTime.MinValue;
+            string latestDllPath = null;
+            try
+            {
+                Assembly latestAsm = LoadLatestAssembly(out latestDllTimeUtc, out latestDllPath);
+                if (latestAsm != null && !object.ReferenceEquals(latestAsm, typeof(Commands).Assembly))
+                {
+                    if (TryForwardToLatest("PALETTE")) return;
+                }
+            }
+            catch { }
+
+            if (TryForwardToLatest("PALETTE")) return;
+            try
+            {
+                AppDomain.CurrentDomain.SetData(UnhookPreviousSlot, new Action(CleanupThisAssemblyOnHotReload));
+
                 bool wasLayoutDlgOpen = (_activeLayoutDialog != null && _activeLayoutDialog.IsLoaded);
                 if (wasLayoutDlgOpen)
                 {
@@ -327,44 +675,28 @@ namespace TaiAiAddin
 
                 if (_paletteSet == null)
                 {
+                    _paletteSet = AppDomain.CurrentDomain.GetData(SharedPaletteSlot) as PaletteSet;
+                }
+                if (_paletteSet == null)
+                {
                     _paletteSet = new PaletteSet("NTT TOOLS - Trợ Lý MEP", new Guid("3B1B916A-1B8C-4F7D-B2B2-747A9A167C55"));
                     _paletteSet.Style = PaletteSetStyles.ShowAutoHideButton |
                                         PaletteSetStyles.ShowCloseButton |
                                         PaletteSetStyles.ShowPropertiesMenu;
                     _paletteSet.MinimumSize = new Size(320, 500);
                     _paletteSet.Size = new Size(380, 650);
+                    AppDomain.CurrentDomain.SetData(SharedPaletteSlot, _paletteSet);
                 }
 
-                while (_paletteSet.Count > 0)
+                // Khởi tạo trước rồi mới hoán đổi để giảm tối đa nháy giao diện
+                TaiAiPaletteControl newControl = new TaiAiPaletteControl();
+                int oldCount = _paletteSet.Count;
+                _paletteSet.AddVisual("Thiết Kế / Shop / BKL", newControl);
+                for (int i = 0; i < oldCount; i++)
                 {
                     _paletteSet.Remove(0);
                 }
-
-                System.Windows.Media.Visual newVisual = null;
-                try
-                {
-                    Assembly latestAsm = LoadLatestAssembly();
-                    if (latestAsm != null)
-                    {
-                        Type ctrlType = latestAsm.GetType("TaiAiAddin.Views.TaiAiPaletteControl");
-                        if (ctrlType != null)
-                        {
-                            newVisual = Activator.CreateInstance(ctrlType) as System.Windows.Media.Visual;
-                        }
-                    }
-                }
-                catch { }
-
-                if (newVisual != null)
-                {
-                    _paletteSet.AddVisual("Thiết Kế / Shop / BKL", newVisual);
-                }
-                else
-                {
-                    _paletteControl = new TaiAiPaletteControl();
-                    _paletteSet.AddVisual("Thiết Kế / Shop / BKL", _paletteControl);
-                }
-
+                _paletteControl = newControl;
                 _paletteSet.Visible = true;
 
                 if (wasLayoutDlgOpen)
@@ -372,15 +704,184 @@ namespace TaiAiAddin
                     ShowLayoutProcessorModelessDialog();
                 }
 
+                string displayPath = latestDllPath ?? (AppDomain.CurrentDomain.GetData(LatestDllPathSlot) as string) ?? typeof(Commands).Assembly.Location;
+                DateTime displayTimeUtc = latestDllTimeUtc;
+                if (displayTimeUtc == DateTime.MinValue)
+                {
+                    object cachedTimeObj = AppDomain.CurrentDomain.GetData(LatestDllTimeSlot);
+                    if (cachedTimeObj is DateTime) displayTimeUtc = (DateTime)cachedTimeObj;
+                }
+                string timeLabel = (displayTimeUtc != DateTime.MinValue)
+                    ? displayTimeUtc.ToLocalTime().ToString("HH:mm:ss dd/MM/yyyy")
+                    : DateTime.Now.ToString("HH:mm:ss dd/MM/yyyy");
+                string sourceLabel = !string.IsNullOrEmpty(displayPath)
+                    ? Path.GetFileName(Path.GetDirectoryName(displayPath)) + "\\" + Path.GetFileName(displayPath)
+                    : typeof(Commands).Assembly.GetName().Name;
+
+                try
+                {
+                    newControl.SetReloadStatusMessage(string.Format("✓ Đã tải lại giao diện mới nhất ({0})", timeLabel));
+                }
+                catch { }
+
                 Editor ed = Application.DocumentManager.MdiActiveDocument != null ? Application.DocumentManager.MdiActiveDocument.Editor : null;
                 if (ed != null)
                 {
-                    ed.WriteMessage("\n[NTT TOOLS] Đã mở / làm mới Palette giao diện theo mã mới nhất (Lệnh: NTT, TaiAi, NTTRELOAD).");
+                    ed.WriteMessage(string.Format("\n[NTT TOOLS] ✓ Đã tải lại giao diện & mã nguồn mới nhất [{0}] (Build: {1})!\n", sourceLabel, timeLabel));
                 }
             }
             catch (System.Exception ex)
             {
                 Application.ShowAlertDialog(string.Format("Lỗi khi mở Palette NTT TOOLS: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// Lệnh ISONN / NTTISODRAIN: Dựng Sơ Đồ Isometric 30° hệ nước ngưng trực tiếp từ mặt bằng đã chọn
+        /// </summary>
+        [CommandMethod("ISONN")]
+        [CommandMethod("NTTISODRAIN")]
+        public void RunCondensateIsoFromPlan()
+        {
+            if (TryForwardToLatest("ISONN")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            double textH = 200.0;
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                    textH = TaiAiPaletteControl.Instance.GetCurrentRefTextHeight();
+            }
+            catch { }
+            TaiAiAddin.Services.CondensateIsometricService.GenerateIsometricFromPlan(doc, textH, 1.0);
+        }
+
+        /// <summary>
+        /// Lệnh ISONNMAU / NTTISODRAIN_TYPICAL: Vẽ trọn bộ Sơ Đồ Isometric Hệ Nước Ngưng Điển Hình chuẩn thi công
+        /// </summary>
+        [CommandMethod("ISONNMAU")]
+        [CommandMethod("NTTISODRAIN_TYPICAL")]
+        public void RunCondensateIsoTypical()
+        {
+            if (TryForwardToLatest("ISONNMAU")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            double textH = 200.0;
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                    textH = TaiAiPaletteControl.Instance.GetCurrentRefTextHeight();
+            }
+            catch { }
+            TaiAiAddin.Services.CondensateIsometricService.DrawTypicalCondensateIsometric(doc, textH, 1.0);
+        }
+
+        /// <summary>
+        /// Lệnh NTTAUTOGAS: Tự động nối ống gas từ Trục đứng đến các cụm Dàn lạnh (nhớ lệnh khi nhấn Enter/Space)
+        /// </summary>
+        [CommandMethod("NTTAUTOGAS")]
+        [CommandMethod("NTT_AUTO_GAS")]
+        public void RunAutoRouteRefrigerantClusters()
+        {
+            if (TryForwardToLatest("AUTOGAS")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+
+            TaiAiAddin.Services.RefrigerantRoutingParams p = null;
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                {
+                    p = TaiAiPaletteControl.Instance.GetRefParamsFromUi();
+                }
+            }
+            catch { }
+
+            if (p == null)
+            {
+                p = new TaiAiAddin.Services.RefrigerantRoutingParams
+                {
+                    TotalCoolingKw = 28.0,
+                    PipeSpacingMm = 60.0,
+                    InsertRefnetJoints = true,
+                    DrawCombinedDrain = false,
+                    AddAnnotations = true,
+                    TextHeight = 200.0
+                };
+            }
+
+            int totalClusters;
+            int totalUnits;
+            TaiAiAddin.Services.HvacService.AutoRouteRefrigerantClusters(doc, p, out totalClusters, out totalUnits);
+        }
+
+        /// <summary>
+        /// Lệnh DTG: Kéo / dời tuyến chính ống gas với Live DrawJig 60 FPS — toàn bộ bộ chia & nhánh con tự co dãn, bẻ góc theo
+        /// </summary>
+        [CommandMethod("DTG")]
+        [CommandMethod("NTTDOIGAS")]
+        public void RunDragMainGasTrunk()
+        {
+            if (TryForwardToLatest("DTG")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            double textH = 200.0;
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                    textH = TaiAiPaletteControl.Instance.GetCurrentRefTextHeight();
+            }
+            catch { }
+            TaiAiAddin.Services.GasTrunkDragService.DragMainGasTrunkInteractive(doc, textH);
+        }
+
+        /// <summary>
+        /// Lệnh VG (hỗ trợ quét chọn sẵn trục chính + nhánh để nối nhanh, hoặc không chọn gì để chuyển toàn bộ PL mồi MEP_HVAC_PL_MOI_* toàn bản vẽ)
+        /// </summary>
+        [CommandMethod("VG", CommandFlags.UsePickSet)]
+        [CommandMethod("NVG", CommandFlags.UsePickSet)]
+        [CommandMethod("NTTVEGAS", CommandFlags.UsePickSet)]
+        public void RunRouteAllClusterGasGuides()
+        {
+            if (TryForwardToLatest("VG")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            Editor ed = doc.Editor;
+
+            double textH = 200.0;
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                {
+                    textH = TaiAiPaletteControl.Instance.GetCurrentRefTextHeight();
+                }
+            }
+            catch { }
+
+            TaiAiAddin.Services.RefrigerantRoutingParams p = new TaiAiAddin.Services.RefrigerantRoutingParams
+            {
+                TotalCoolingKw = 28.0,
+                InsertRefnetJoints = true,
+                DrawCombinedDrain = false,
+                AddAnnotations = true,
+                TextHeight = textH > 0 ? textH : 200.0
+            };
+
+            int clusters, segs;
+            PromptSelectionResult implied = ed.SelectImplied();
+            if (implied.Status == PromptStatus.OK && implied.Value != null && implied.Value.Count > 0)
+            {
+                List<ObjectId> pickedIds = new List<ObjectId>();
+                foreach (SelectedObject so in implied.Value)
+                {
+                    if (so != null && !so.ObjectId.IsNull) pickedIds.Add(so.ObjectId);
+                }
+                ed.SetImpliedSelection(new ObjectId[0]);
+                TaiAiAddin.Services.HvacService.RouteSelectedGuidePolylinesSmart(doc, pickedIds, p, out clusters, out segs);
+            }
+            else
+            {
+                TaiAiAddin.Services.HvacService.RouteAllClusterGuidePolylines(doc, p, out clusters, out segs);
             }
         }
 
@@ -393,33 +894,16 @@ namespace TaiAiAddin
         [CommandMethod("TAIPANEL")]
         public void ShowElectricalPanelDialog()
         {
+            if (TryForwardToLatest("SLD")) return;
             try
             {
-                System.Windows.Window dialog = null;
-                try
-                {
-                    Assembly latestAsm = LoadLatestAssembly();
-                    if (latestAsm != null)
-                    {
-                        Type dlgType = latestAsm.GetType("TaiAiAddin.Views.ElectricalPanelDialog");
-                        if (dlgType != null)
-                        {
-                            dialog = Activator.CreateInstance(dlgType) as System.Windows.Window;
-                        }
-                    }
-                }
-                catch { }
-
-                if (dialog == null)
-                {
-                    dialog = new ElectricalPanelDialog();
-                }
-
-                dialog.ShowDialog();
+                System.Windows.Window dialog = CreateElectricalPanelDialog();
+                if (dialog != null) dialog.ShowDialog();
             }
             catch (System.Exception ex)
             {
-                Application.ShowAlertDialog(string.Format("Lỗi mở sơ đồ tủ điện: {0}", ex.Message));
+                System.Exception real = ex.InnerException ?? ex;
+                Application.ShowAlertDialog(string.Format("Lỗi mở sơ đồ tủ điện: {0}", real.Message));
             }
         }
 
@@ -429,6 +913,7 @@ namespace TaiAiAddin
         [CommandMethod("NTTRISER")]
         public void DrawRiserDiagramCommand()
         {
+            if (TryForwardToLatest("RISER")) return;
             try
             {
                 Document doc = Application.DocumentManager.MdiActiveDocument;
@@ -569,16 +1054,17 @@ namespace TaiAiAddin
         {
             try
             {
-                ElectricalPanelDialog dlg = new ElectricalPanelDialog();
-
-                // Test adding 3P and 1P loads
-                dlg.TestAddRows();
+                System.Windows.Window dlg = CreateElectricalPanelDialog();
+                if (dlg != null)
+                {
+                    var m = dlg.GetType().GetMethod("TestAddRows");
+                    if (m != null) m.Invoke(dlg, null);
+                }
                 Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] TestAddRows executed successfully!\n");
 
-                // Test re-initializing
-                ElectricalPanelDialog dlg2 = new ElectricalPanelDialog();
+                System.Windows.Window dlg2 = CreateElectricalPanelDialog();
                 Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Second ElectricalPanelDialog initialized successfully!\n");
-Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] ElectricalPanelDialog initialized successfully!\n");
+                Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] ElectricalPanelDialog initialized successfully!\n");
             }
             catch (System.Exception ex)
             {
@@ -799,6 +1285,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("TaiAiTD")]
         public void DrawEnclosureLayoutCommand()
         {
+            if (TryForwardToLatest("TD")) return;
             try
             {
                 EnclosureLayoutDialog dialog = new EnclosureLayoutDialog();
@@ -814,6 +1301,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTTTDBATCH")]
         public void DrawEnclosureLayoutBatchCommand()
         {
+            if (TryForwardToLatest("TDBATCH")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -837,6 +1325,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_DUCT")]
         public void RouteDuctCommand()
         {
+            if (TryForwardToLatest("DUCT")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -892,6 +1381,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_GAS")]
         public void RouteGasCommand()
         {
+            if (TryForwardToLatest("GAS")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -931,6 +1421,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_DRAIN")]
         public void RouteDrainCommand()
         {
+            if (TryForwardToLatest("DRAIN")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -977,26 +1468,242 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         private static CableTrayRouteResult _lastTmcResult = null;
         private static CableTrayParams _lastTmcParams = null;
 
-                [CommandMethod("NTTTMC")]
+        public static bool IsStartupCommandRegistered(string cmdName)
+        {
+            if (string.IsNullOrEmpty(cmdName)) return false;
+            try
+            {
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length; i++)
+                {
+                    Assembly a = loaded[i];
+                    if (a == null || !string.Equals(a.GetName().Name, "TaiAiAddin", StringComparison.OrdinalIgnoreCase)) continue;
+                    // Chỉ kiểm tra assembly đầu tiên AutoCAD đã đăng ký CommandTable (Location != "")
+                    if (string.IsNullOrEmpty(a.Location)) continue;
+                    Type t = a.GetType("TaiAiAddin.Commands");
+                    if (t == null) continue;
+                    var methods = t.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static);
+                    for (int m = 0; m < methods.Length; m++)
+                    {
+                        var attrs = methods[m].GetCustomAttributes(typeof(CommandMethodAttribute), false);
+                        for (int k = 0; k < attrs.Length; k++)
+                        {
+                            CommandMethodAttribute cma = attrs[k] as CommandMethodAttribute;
+                            if (cma != null && string.Equals(cma.GlobalName, cmdName, StringComparison.OrdinalIgnoreCase))
+                                return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        [CommandMethod("KC")]
+        [CommandMethod("NTTTMCTRAY")]
+        public void DrawTmcTrayCommand()
+        {
+            if (TryForwardToLatest("TMCTRAY")) return;
+            RunDrawTmcManualInternal(CableTrayType.Tray);
+        }
+
+        [CommandMethod("TK")]
+        [CommandMethod("NTTTMCTRUNKING")]
+        public void DrawTmcTrunkingCommand()
+        {
+            if (TryForwardToLatest("TMCTRUNKING")) return;
+            RunDrawTmcManualInternal(CableTrayType.Trunking);
+        }
+
+        [CommandMethod("TC")]
+        [CommandMethod("NTTTMCLADDER")]
+        public void DrawTmcLadderCommand()
+        {
+            if (TryForwardToLatest("TMCLADDER")) return;
+            RunDrawTmcManualInternal(CableTrayType.Ladder);
+        }
+
+        private static ConduitParams _lastConduitParams = new ConduitParams();
+
+        private ConduitParams ResolveActiveConduitParams(ConduitKind? forcedKind)
+        {
+            ConduitParams p = ConduitService.ConsumeActiveParams();
+            if (p == null)
+            {
+                p = (_lastConduitParams != null) ? _lastConduitParams.Clone() : new ConduitParams();
+            }
+            if (forcedKind.HasValue) p.Kind = forcedKind.Value;
+            _lastConduitParams = p.Clone();
+            return p;
+        }
+
+        [CommandMethod("OD")]
+        [CommandMethod("NTTCONDUITRIGID")]
+        public void DrawConduitRigidCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_RIGID")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(ConduitKind.Rigid);
+            ConduitService.DrawConduitLive(doc, p);
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("RG")]
+        [CommandMethod("NTTCONDUITFLEX")]
+        public void DrawConduitFlexCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_FLEX")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(ConduitKind.Flex);
+            ConduitService.DrawConduitLive(doc, p);
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("DNR")]
+        [CommandMethod("NTTCONDUITCONN")]
+        public void InsertConduitConnCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_CONN")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            ConduitService.InsertStandaloneFitting(doc, p, "CONN");
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("BV")]
+        [CommandMethod("NTTCONDUITBOX")]
+        public void InsertConduitBoxCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_BOX")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            ConduitService.InsertStandaloneFitting(doc, p, "BOX");
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("RGS")]
+        [CommandMethod("NTTCONDUITFLEXS")]
+        public void InsertConduitFlexSCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_FLEXS")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(ConduitKind.Flex);
+            ConduitService.InsertStandaloneFitting(doc, p, "FLEXS");
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("CRG")]
+        [CommandMethod("NTTCONDUITJOIN")]
+        public void InsertConduitJoinCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_JOIN")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            ConduitService.InsertStandaloneFitting(doc, p, "JOIN");
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("BQOD")]
+        [CommandMethod("NTTCONDUITBOQ")]
+        public void DrawConduitBoqCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_BOQ")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            ConduitService.DrawConduitBOQTableInCad(doc, p);
+        }
+
+        public const string PendingConduitActionSlot = "NTT_PENDING_CONDUIT_ACTION_V1";
+        public const string LastHotConduitActionSlot = "NTT_LAST_HOT_CONDUIT_ACTION_V1";
+
+        [CommandMethod("NTTTMC")]
         [CommandMethod("NTT_TMC")]
         [CommandMethod("NTTTMCJIG")]
         public void DrawTmcManualCommand()
         {
+            if (TryForwardToLatest("TMC")) return;
+
+            // 1. Cầu nối Hot-Reload từ nút Palette Ống Điện (OD/RG/DNR/BV/RGS/CRG/BQOD)
+            string pendingAction = AppDomain.CurrentDomain.GetData(PendingConduitActionSlot) as string;
+            if (!string.IsNullOrEmpty(pendingAction))
+            {
+                AppDomain.CurrentDomain.SetData(PendingConduitActionSlot, null);
+                AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, pendingAction);
+                if (ExecuteDispatchedCommand(pendingAction)) return;
+            }
+
+            // 2. Cầu nối từ lệnh tắt LISP (gõ OD/RG/DNR/BV/RGS/CRG/BQOD trên phiên đang mở)
+            try
+            {
+                string u1 = Application.GetSystemVariable("USERS1") as string;
+                if (!string.IsNullOrEmpty(u1) && u1.StartsWith("CONDUIT_", StringComparison.OrdinalIgnoreCase))
+                {
+                    string act = u1.ToUpperInvariant();
+                    Application.SetSystemVariable("USERS1", "");
+                    AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, act);
+                    if (ExecuteDispatchedCommand(act)) return;
+                }
+            }
+            catch { }
+
+            // 3. Khi vẽ xong Ống Điện/Ruột Gà bấm ENTER hoặc SPACE -> AutoCAD lặp lại NTTTMC -> tự lặp đúng lệnh Ống Điện vừa vẽ!
+            string lastConduitAction = AppDomain.CurrentDomain.GetData(LastHotConduitActionSlot) as string;
+            if (!string.IsNullOrEmpty(lastConduitAction))
+            {
+                if (ExecuteDispatchedCommand(lastConduitAction)) return;
+            }
+
+            RunDrawTmcManualInternal(null);
+        }
+
+        private void RunDrawTmcManualInternal(CableTrayType? forcedType)
+        {
+            try { AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, null); } catch { }
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
 
-            // 1. Ưu tiên lấy thông số vừa chọn trên Palette (nếu có)
-            CableTrayParams p = CableTrayService.ActiveParams;
-            CableTrayService.ActiveParams = null; // Tiêu thụ 1 lần
+            // 1. Ưu tiên lấy thông số mới nhất vừa bấm trên Palette (xuyên suốt cả Hot-Reload AppDomain)
+            CableTrayParams p = CableTrayService.ConsumeActiveParams();
 
-            // 2. Nếu chưa có từ Palette thì lấy thông số lần trước (User Settings Persistence)
+            // 2. Nếu chưa có từ Palette (VD: người dùng gõ trực tiếp lệnh hoặc Enter lặp lại) -> lấy cấu hình gần nhất
             if (p == null)
             {
-                p = _lastTmcParams;
+                if (_lastTmcParams != null)
+                {
+                    p = new CableTrayParams
+                    {
+                        Type = _lastTmcParams.Type,
+                        WidthMm = _lastTmcParams.WidthMm,
+                        HeightMm = _lastTmcParams.HeightMm,
+                        ThicknessMm = _lastTmcParams.ThicknessMm,
+                        SupportSpacingM = _lastTmcParams.SupportSpacingM,
+                        BendRadiusMm = _lastTmcParams.BendRadiusMm,
+                        InsertSupports = _lastTmcParams.InsertSupports,
+                        AddAnnotations = _lastTmcParams.AddAnnotations,
+                        RungSpacingMm = _lastTmcParams.RungSpacingMm,
+                        ElevationText = _lastTmcParams.ElevationText,
+                        StandardLengthM = _lastTmcParams.StandardLengthM,
+                        TextHeightMm = _lastTmcParams.TextHeightMm > 0.5 ? _lastTmcParams.TextHeightMm : 200.0
+                    };
+                }
             }
 
-            // 3. Nếu chạy lệnh lần đầu tiên mà chưa có thông số thì mới prompt hỏi người dùng
+            // 3. Nếu chạy từ 1 trong 3 lệnh độc lập lần đầu -> không hỏi lại loại máng
+            if (p == null && forcedType.HasValue)
+            {
+                p = new CableTrayParams { Type = forcedType.Value };
+            }
+
+            // 4. Nếu chạy NTTTMC lần đầu tiên mà chưa có thông số -> prompt hỏi người dùng
             if (p == null)
             {
                 PromptKeywordOptions pko = new PromptKeywordOptions("\n[NTT TOOLS] Chọn loại Thang Máng Cáp [Trunking/Ladder/tRay] <Trunking>: ");
@@ -1034,18 +1741,30 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
                     ThicknessMm = 1.5,
                     SupportSpacingM = 1.5,
                     InsertSupports = true,
-                    AddAnnotations = true
+                    AddAnnotations = true,
+                    ElevationText = "+3.20m",
+                    StandardLengthM = 2.5
                 };
             }
 
+            if (forcedType.HasValue)
+            {
+                p.Type = forcedType.Value;
+            }
+
             _lastTmcParams = p;
-            CableTrayService.DrawCableTrayManualWithJig(doc, p);
+            CableTrayRouteResult res = CableTrayService.DrawCableTrayManualWithJigEx(doc, p);
+            if (res != null)
+            {
+                _lastTmcResult = res;
+            }
         }
 
         [CommandMethod("NTTTMCROUTE")]
         [CommandMethod("NTT_TMC_ROUTE")]
         public void RouteTmcAlongPolylineCommand()
         {
+            if (TryForwardToLatest("TMCROUTE")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -1133,6 +1852,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_TMC_BOM")]
         public void DrawTmcBOMCommand()
         {
+            if (TryForwardToLatest("TMCBOM")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -1194,6 +1914,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_TMC_UPDATE")]
         public void UpdateTmcCommand()
         {
+            if (TryForwardToLatest("TMCUPDATE")) return;
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             Editor ed = doc.Editor;
@@ -1298,6 +2019,7 @@ Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\n[TEST] Elec
         [CommandMethod("NTT_BAOPHONG")]
         public void XlmbPreprocessDialogCommand()
         {
+            if (TryForwardToLatest("XLMB")) return;
             ShowLayoutProcessorModelessDialog();
         }
 

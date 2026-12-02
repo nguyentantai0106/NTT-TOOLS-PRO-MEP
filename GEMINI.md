@@ -62,14 +62,17 @@ Tài liệu này là quy chuẩn kỹ thuật bắt buộc khi phát triển add
 * **Document Lock:** Bắt buộc dùng `using (DocumentLock docLock = doc.LockDocument())` trước khi mở Transaction từ Palette/Modeless Window để chống lỗi `eLockViolation`.
 * **Commit/Abort an toàn:** Luôn gọi `tr.Commit()` ở dòng cuối của `try`. Bọc `using (Transaction tr = ...)` để tự động `Abort()` nếu có ngoại lệ.
 * **Hệ tọa độ WCS $\leftrightarrow$ UCS:** Lấy điểm từ Editor (UCS) phải `.TransformBy(ed.CurrentUserCoordinateSystem)` về Database (WCS) và ngược lại bằng `.Inverse()`.
+* **Đường dẫn khi Hot-Reload (`NTTRELOAD`):** Assembly nạp từ `Assembly.Load(byte[])` có `Assembly.Location == ""`. Luôn kiểm tra `!string.IsNullOrEmpty(asmLoc)` trước `Path.GetDirectoryName(...)` và fallback về `%APPDATA%\Autodesk\ApplicationPlugins\TaiAiAddin.bundle` hoặc thư mục dự án.
+* **Nạp Block DWG an toàn:** Luôn Preload block từ file `.dwg` **trước** khi mở Transaction chính; nếu `sourceDb` đã chứa `BlockTableRecord` trùng tên, dùng `WblockCloneObjects` thay cho `Database.Insert` để tránh `eSelfReference`.
 * **Biến hệ thống & Undo:** Lưu và hoàn trả biến CAD (`OSMODE`, `CMDECHO`) trong khối `finally`. Gom cụm thao tác nhiều bước vào 1 mốc Undo (`Ctrl+Z`).
+* **Chuẩn lịch sử lệnh `Enter / Space` của AutoCAD:** Mọi lệnh mở/làm mới giao diện (`NTT`, `NTTRELOAD`) bắt buộc gắn **`CommandFlags.NoHistory`** để nhấn `Enter` không bao giờ lặp lại reload; các nút chức năng trên Palette phải kích hoạt qua `doc.SendStringToExecute("<CMD> ", true, false, true)` thay vì gọi trực tiếp hàm C# ngầm để AutoCAD nhớ và lặp đúng lệnh vừa thao tác.
+* **Kiểm chứng XAML `StaticResource` trước khi biên dịch:** Khi thêm nút/control mới vào `TaiAiPaletteControl.xaml`, bắt buộc tra cứu đúng tên `StaticResource` đang tồn tại trong file (VD: `FluidConfigButtonStyle`, `PrimaryCyanButtonStyle`) để tránh lỗi runtime `StaticResourceExtension`.
 * **Đa phiên bản:** Multi-targeting `<TargetFrameworks>net48;net8.0-windows</TargetFrameworks>` (.NET 4.8 cho CAD 2021–2024, .NET 8 cho CAD 2025–2026).
 
-### 4.4. Tự Động Cập Nhật Palette (Hot-Reload NTTRELOAD)
+### 4.4. Quy Trình Biên Dịch & Triển Khai 1 File Chính Duy Nhất (Không Tạo File Hot Tạm)
 Sau mỗi lần sửa mã nguồn hoặc giao diện Palette:
-1. Biên dịch Release x64 đảm bảo **0 lỗi**.
-2. Safe-Copy DLL: Ghi đè file DLL vào bundle dự án và `%APPDATA%\Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\`.
-3. Kích hoạt lệnh `NTTRELOAD` qua MCP tool `send_command` để nạp in-memory byte loader (`Assembly.Load(rawBytes)`), cập nhật tức thì trên CAD mà không cần khởi động lại.
+1. Lưu UTF-8 with BOM và chạy `.agents\skills\cad-palette-updater\scripts\reload_palette.ps1` (biên dịch Release x64 **0 lỗi** 1 lần duy nhất — chú ý MSBuild v4.0.30319 dùng **C# 5**, Safe-Copy trực tiếp vào **1 file chính & 1 bundle duy nhất**: `%APPDATA%\Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Windows\TaiAiAddin.dll`).
+2. **CẤM** tạo thêm file `TaiAiAddin_Hot_*.dll` hay bất kỳ bản bundle trùng nào khác. Người dùng làm mới trực tiếp bằng nút **🔄** trên Palette (`NTTRELOAD`) hoặc mở lại AutoCAD để nạp bản chính mới nhất.
 
 ---
 

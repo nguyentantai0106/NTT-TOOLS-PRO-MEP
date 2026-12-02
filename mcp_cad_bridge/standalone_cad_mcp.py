@@ -15,6 +15,8 @@ import queue
 import logging
 import threading
 import subprocess
+import urllib.request
+import urllib.error
 
 import win32service
 import win32con
@@ -29,10 +31,37 @@ if hasattr(sys.stderr, "reconfigure"):
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {
-    "name": "standalone-cad-bridge",
-    "version": "3.0.0",
-    "description": "Cầu nối trực tiếp AutoCAD COM Automation - Độc lập 100% không dùng Add-in"
+    "name": "ntt-cad-bridge",
+    "version": "4.0.0",
+    "description": "NTT TOOLS MCP Server V4 - Kết hợp REST API cổng 5005 (Add-in TaiAiAddin) & Direct COM Automation"
 }
+
+NTT_REST_BASE = "http://127.0.0.1:5005/api"
+
+def call_ntt_rest(endpoint, method="GET", payload=None, timeout=30):
+    """Gọi trực tiếp REST API của NTT TOOLS Add-in (cổng 5005) trên AutoCAD."""
+    url = f"{NTT_REST_BASE}/{endpoint.lstrip('/')}"
+    data_bytes = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw)
+    except urllib.error.HTTPError as he:
+        try:
+            err_body = he.read().decode("utf-8", errors="replace")
+            return json.loads(err_body)
+        except Exception:
+            return {"success": False, "error": f"HTTP {he.code}: {he.reason}"}
+    except Exception as ex:
+        return {
+            "success": False,
+            "error": f"Không kết nối được NTT TOOLS REST (localhost:5005): {ex}. Hãy chắc chắn AutoCAD đã mở và nạp TaiAiAddin."
+        }
 
 # Logger ghi ra stderr để không làm hỏng luồng stdio JSON-RPC
 logging.basicConfig(
@@ -343,6 +372,104 @@ TOOLS_METADATA = [
                 "height_mm": {"type": "number", "default": 100.0}
             }
         }
+    },
+    {
+        "name": "ntt_reload_status",
+        "description": "Kiểm tra trạng thái NTT TOOLS MCP cổng 5005, tên bản DLL đang chạy sống trong AutoCAD, bản vẽ hiện hành và trạng thái Auto-Follow.",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+        "name": "ntt_get_layers",
+        "description": "Lấy toàn bộ danh sách Layer trong bản vẽ AutoCAD hiện hành (tên, mã màu ACI, bật/tắt, đóng băng, khóa).",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+        "name": "ntt_get_blocks_summary",
+        "description": "Thống kê tất cả các Block đang có trong ModelSpace (tên Block chuẩn kể cả Dynamic Block và số lượng).",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+        "name": "ntt_hvac_scan_fcu",
+        "description": "Quét toàn bộ dàn lạnh FCU và số lượng bộ chia gas NTT-BOCHIAGA trên bản vẽ kèm tọa độ cổng ống đồng NODE_COPPER.",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+        "name": "ntt_hvac_search_library",
+        "description": "Tìm kiếm trong thư viện 880+ Block ĐHKK thật (Thư Viện\\DHKK) theo từ khóa (tên model, Daikin, FCU, Refnet, Miệng gió...).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "keyword": {"type": "string", "description": "Từ khóa tìm kiếm (để trống để liệt kê đầu danh mục)."},
+                "limit": {"type": "integer", "default": 30}
+            }
+        }
+    },
+    {
+        "name": "ntt_hvac_insert_block",
+        "description": "Chèn Block DWG thật từ Thư Viện\\DHKK vào tọa độ (x, y) trên AutoCAD (tuân thủ 100% Strict Block Enforcement).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "block_name": {"type": "string", "description": "Tên Block hoặc tên file DWG trong Thư Viện\\DHKK."},
+                "x": {"type": "number", "default": 0.0},
+                "y": {"type": "number", "default": 0.0},
+                "rotation_deg": {"type": "number", "default": 0.0},
+                "scale": {"type": "number", "default": 1.0}
+            },
+            "required": ["block_name"]
+        }
+    },
+    {
+        "name": "ntt_boq_summary",
+        "description": "Bóc tách nhanh khối lượng BOQ từ bản vẽ hiện hành: tổng chiều dài (m) theo từng Layer ống/dây/máng và số lượng từng Block thiết bị.",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+        "name": "ntt_query_entities",
+        "description": "Lọc và trích xuất danh sách đối tượng trong ModelSpace theo tên Layer và loại đối tượng DXF (LWPOLYLINE, LINE, INSERT, MTEXT, TEXT).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer": {"type": "string", "description": "Từ khóa lọc tên Layer (tùy chọn)."},
+                "dxf_type": {"type": "string", "description": "Loại DXF: LWPOLYLINE, LINE, INSERT, MTEXT, TEXT (tùy chọn)."},
+                "limit": {"type": "integer", "default": 150}
+            }
+        }
+    },
+    {
+        "name": "ntt_run_hvac_command",
+        "description": "Kích hoạt nhanh lệnh chuyên ngành ĐHKK của NTT TOOLS trong AutoCAD (NTTAUTOGAS, VG, DTG, NTTDUCT, NTTDRAIN, NTTGAS, NTTSLD, NTT).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Tên lệnh NTT TOOLS (VD: NTTAUTOGAS, VG, DTG, NTTDUCT, NTTSLD)."}
+            },
+            "required": ["command"]
+        }
+    },
+    {
+        "name": "ntt_hvac_recalc_gas",
+        "description": "Kích hoạt lệnh kiểm tra/tính lại cỡ ống gas (NTTGAS / Recalc) hoặc gửi lệnh tùy biến qua cầu nối NTT MCP.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "default": "NTTAUTOGAS"}
+            }
+        }
+    },
+    {
+        "name": "ntt_hot_reload",
+        "description": "Tự động biên dịch bản Hot-Reload (đồng bộ 1 bundle duy nhất) và nạp nóng trực tiếp vào AutoCAD đang mở mà không cần tắt CAD.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rebuild": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "True = biên dịch lại từ mã nguồn rồi NETLOAD; False = chỉ làm mới nhanh Palette (NTTRELOAD)."
+                }
+            }
+        }
     }
 ]
 
@@ -400,8 +527,77 @@ def handle_tool_call(name, args):
         cmd = f'(princ "\\n[CABLE TRAY] Ve tuyen mang cap W={w} H={h}...\\n") '
         res = execute_in_cad_thread(_cad_run_command_impl, cmd)
         return {"success": True, "message": f"Đã gửi lệnh vẽ máng cáp W={w} H={h}"}
+    elif name == "ntt_reload_status":
+        return call_ntt_rest("status", method="GET")
+    elif name == "ntt_get_layers":
+        return call_ntt_rest("action", method="POST", payload={"action": "get_layers", "params": {}})
+    elif name == "ntt_get_blocks_summary":
+        return call_ntt_rest("action", method="POST", payload={"action": "get_blocks_summary", "params": {}})
+    elif name == "ntt_hvac_scan_fcu":
+        return call_ntt_rest("action", method="POST", payload={"action": "hvac_scan_fcu", "params": {}})
+    elif name == "ntt_hvac_search_library":
+        return call_ntt_rest("action", method="POST", payload={"action": "hvac_search_library", "params": args or {}})
+    elif name == "ntt_hvac_insert_block":
+        return call_ntt_rest("action", method="POST", payload={"action": "hvac_insert_block", "params": args or {}})
+    elif name == "ntt_boq_summary":
+        return call_ntt_rest("action", method="POST", payload={"action": "boq_summary", "params": {}})
+    elif name == "ntt_query_entities":
+        return call_ntt_rest("action", method="POST", payload={"action": "query_entities", "params": args or {}})
+    elif name == "ntt_run_hvac_command":
+        cmd = (args or {}).get("command", "NTT")
+        res = execute_in_cad_thread(_cad_run_command_impl, f"{cmd} ")
+        if res.get("success"):
+            return {"success": True, **res.get("data")}
+        return {"success": False, "error": res.get("error")}
+    elif name == "ntt_hvac_recalc_gas":
+        cmd = (args or {}).get("command", "NTTAUTOGAS")
+        res = execute_in_cad_thread(_cad_run_command_impl, f"{cmd} ")
+        if res.get("success"):
+            return {"success": True, **res.get("data")}
+        return {"success": False, "error": res.get("error")}
+    elif name == "ntt_hot_reload":
+        return _ntt_hot_reload_impl(rebuild=bool((args or {}).get("rebuild", True)))
     else:
         return {"success": False, "error": f"Tool '{name}' không được hỗ trợ."}
+
+def _ntt_hot_reload_impl(rebuild=True):
+    """Biên dịch tích hợp thẳng vào 1 file chính TaiAiAddin.dll duy nhất và gửi NTTRELOAD làm mới Palette."""
+    if rebuild:
+        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ps_script = os.path.join(project_root, ".agents", "skills", "cad-palette-updater", "scripts", "reload_palette.ps1")
+        if not os.path.exists(ps_script):
+            return {"success": False, "error": f"Không tìm thấy script biên dịch: {ps_script}"}
+
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=90
+            )
+        except Exception as ex:
+            return {"success": False, "error": f"Lỗi chạy reload_palette.ps1: {ex}"}
+
+        if proc.returncode != 0:
+            return {
+                "success": False,
+                "error": "Biên dịch thất bại!",
+                "stdout": (proc.stdout or "")[-1500:],
+                "stderr": (proc.stderr or "")[-1500:]
+            }
+
+    res = execute_in_cad_thread(_cad_run_command_impl, "NTTRELOAD ")
+    if res.get("success"):
+        return {
+            "success": True,
+            "rebuilt": rebuild,
+            "message": "Đã cập nhật file chính TaiAiAddin.dll duy nhất và làm mới Palette (NTTRELOAD).",
+            **res.get("data")
+        }
+    return {"success": False, "rebuilt": rebuild, "error": res.get("error")}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # JSON-RPC 2.0 PROTOCOL LOOP

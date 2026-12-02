@@ -82,6 +82,26 @@ namespace TaiAiAddin.Services
         {
             if (panel == null || panel.Loads == null || panel.Loads.Count == 0) return;
 
+            if (panel.IsSinglePhasePanel)
+            {
+                panel.VoltageV = 220;
+                panel.HasCapacitorBank = false;
+            }
+            else if (panel.VoltageV <= 240)
+            {
+                panel.VoltageV = 380;
+            }
+            if (panel.IsSinglePhasePanel)
+            {
+                foreach (ElectricalLoad ld in panel.Loads)
+                {
+                    ld.Phase = PhaseType.SinglePhase;
+                    ld.AssignedPhase = "1P";
+                }
+                CalculatePanel(panel);
+                return;
+            }
+
             // 1. Phân loại phụ tải thành 3 nhóm: 3P thường, 1P thường, Dự phòng
             List<ElectricalLoad> threePhaseLoads = new List<ElectricalLoad>();
             List<ElectricalLoad> singlePhaseLoads = new List<ElectricalLoad>();
@@ -205,7 +225,7 @@ namespace TaiAiAddin.Services
 
         {
 
-            if (panel == null) return 0;
+            if (panel == null || panel.IsSinglePhasePanel) return 0;
 
             double avg = (panel.PhasePowerR + panel.PhasePowerY + panel.PhasePowerB) / 3.0;
 
@@ -243,6 +263,16 @@ namespace TaiAiAddin.Services
 
             if (panel == null || panel.Loads == null || panel.Loads.Count == 0) return;
 
+            if (panel.IsSinglePhasePanel)
+            {
+                panel.VoltageV = 220;
+                panel.HasCapacitorBank = false;
+            }
+            else if (panel.VoltageV <= 240)
+            {
+                panel.VoltageV = 380;
+            }
+
             double sumR = 0;
 
             double sumY = 0;
@@ -260,6 +290,11 @@ namespace TaiAiAddin.Services
             {
 
                 load.Stt = circuitIdx++;
+                if (panel.IsSinglePhasePanel)
+                {
+                    load.Phase = PhaseType.SinglePhase;
+                    load.AssignedPhase = "1P";
+                }
 
                 bool isSpare = load.IsSpare || (!string.IsNullOrEmpty(load.LoadName) && (load.LoadName.ToUpper().Contains("SPARE") || load.LoadName.ToUpper().Contains("DỰ PHÒNG")));
 
@@ -295,7 +330,10 @@ namespace TaiAiAddin.Services
 
                     }
 
-                    load.CableSpec = "-";
+                    if (string.IsNullOrEmpty(load.CableSpec))
+                    {
+                        load.CableSpec = "-";
+                    }
 
                     if (!load.DrawOutgoingWire)
 
@@ -309,7 +347,10 @@ namespace TaiAiAddin.Services
 
                 }
 
-                load.CircuitNumber = string.Format("C{0:D2}", load.Stt);
+                if (string.IsNullOrEmpty(load.CircuitNumber) || System.Text.RegularExpressions.Regex.IsMatch(load.CircuitNumber.Trim(), @"^C\d{1,3}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    load.CircuitNumber = string.Format("C{0:D2}", load.Stt);
+                }
 
                 if (string.IsNullOrEmpty(load.CableType))
 
@@ -507,17 +548,15 @@ namespace TaiAiAddin.Services
 
             panel.PhasePowerB = sumB;
 
-            // Dòng điện tổng tủ: Itt = Ptt / (sqrt(3) * 380 * cosPhi)
+            // Dòng điện tổng tủ: 3P = Ptt / (sqrt(3)*380*cosPhi) | 1P = Ptt / (220*cosPhi)
+            panel.TotalCurrentA = panel.IsSinglePhasePanel
+                ? (panel.TotalCalculatedPowerKW * 1000.0) / (220.0 * panel.PowerFactor)
+                : (panel.TotalCalculatedPowerKW * 1000.0) / (Math.Sqrt(3.0) * panel.VoltageV * panel.PowerFactor);
 
-            panel.TotalCurrentA = (panel.TotalCalculatedPowerKW * 1000.0) / (Math.Sqrt(3.0) * panel.VoltageV * panel.PowerFactor);
-
-            // Chọn Main MCCB & Cáp nguồn tổng
-
+            // Chọn Main CB & Cáp nguồn tổng
             int mainCbRating;
-
-            panel.MainBreakerSpec = SelectMainBreaker(panel.TotalCurrentA, out mainCbRating);
-
-            panel.MainCableSpec = SelectMainCable(mainCbRating, panel.DefaultCableType);
+            panel.MainBreakerSpec = SelectMainBreaker(panel.TotalCurrentA, out mainCbRating, panel.IsSinglePhasePanel);
+            panel.MainCableSpec = SelectMainCable(mainCbRating, panel.DefaultCableType, panel.IsSinglePhasePanel);
 
             // Tính toán tụ bù công suất phản kháng (Capacitor Bank)
 
@@ -877,9 +916,10 @@ namespace TaiAiAddin.Services
                     }
                     else
                     {
-                        if (string.IsNullOrEmpty(load.BreakerType))
+                        if (string.IsNullOrEmpty(load.BreakerType) || load.BreakerType.Contains("1P") || load.BreakerType.Contains("2P"))
                         {
-                            load.BreakerType = (cbRating <= 63) ? "MCB 3P" : "MCCB 3P";
+                            bool isRcbo = !string.IsNullOrEmpty(load.BreakerType) && (load.BreakerType.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerType.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0);
+                            load.BreakerType = isRcbo ? "RCBO 4P" : ((cbRating <= 63) ? "MCB 3P" : "MCCB 3P");
                         }
                         load.UpdateBreakerSpecFromType(cbRating);
                     }
@@ -919,9 +959,10 @@ namespace TaiAiAddin.Services
                     }
                     else
                     {
-                        if (string.IsNullOrEmpty(load.BreakerType))
+                        if (string.IsNullOrEmpty(load.BreakerType) || load.BreakerType.Contains("3P") || load.BreakerType.Contains("4P"))
                         {
-                            load.BreakerType = (cbRating <= 63) ? "MCB 1P" : "MCB 2P";
+                            bool isRcbo = !string.IsNullOrEmpty(load.BreakerType) && (load.BreakerType.IndexOf("RCBO", StringComparison.OrdinalIgnoreCase) >= 0 || load.BreakerType.IndexOf("RCCB", StringComparison.OrdinalIgnoreCase) >= 0);
+                            load.BreakerType = isRcbo ? "RCBO 2P" : ((cbRating <= 63) ? "MCB 1P" : "MCCB 2P");
                         }
                         load.UpdateBreakerSpecFromType(cbRating);
                     }
@@ -947,41 +988,47 @@ namespace TaiAiAddin.Services
 
         }
 
-        private string SelectMainBreaker(double totalCurrent, out int cbRating)
-
+        private string SelectMainBreaker(double totalCurrent, out int cbRating, bool isSinglePhase = false)
         {
-
             double target = totalCurrent * 1.25;
-
             cbRating = 800;
-
             foreach (int rating in StandardBreakerRatings)
-
             {
-
                 if (rating >= target)
-
                 {
-
                     cbRating = rating;
-
                     break;
-
                 }
+            }
 
+            if (isSinglePhase)
+            {
+                string icu1P = cbRating <= 63 ? "10kA" : (cbRating >= 250 ? "36kA" : "25kA");
+                string type1P = cbRating <= 63 ? "MCB 2P" : "MCCB 2P";
+                return string.Format("{0}-{1} {2}A", type1P, icu1P, cbRating);
             }
 
             string icu = cbRating >= 630 ? "50kA" : (cbRating >= 250 ? "36kA" : "25kA");
-
             return string.Format("MCCB 3P-{0} {1}A", icu, cbRating);
-
         }
 
-        public string SelectMainCable(int cbRating, string cableType)
-
+        public string SelectMainCable(int cbRating, string cableType, bool isSinglePhase = false)
         {
-
             if (string.IsNullOrEmpty(cableType)) cableType = "Cu/XLPE/PVC";
+            if (isSinglePhase)
+            {
+                string spec1P = "2x1Cx6mm2 + E6mm2";
+                if (cbRating <= 20) spec1P = "2x1Cx2.5mm2 + E2.5mm2";
+                else if (cbRating <= 25) spec1P = "2x1Cx4mm2 + E4mm2";
+                else if (cbRating <= 32) spec1P = "2x1Cx6mm2 + E6mm2";
+                else if (cbRating <= 50) spec1P = "2x1Cx10mm2 + E10mm2";
+                else if (cbRating <= 63) spec1P = "2x1Cx16mm2 + E16mm2";
+                else if (cbRating <= 80) spec1P = "2x1Cx25mm2 + E16mm2";
+                else if (cbRating <= 100) spec1P = "2x1Cx35mm2 + E16mm2";
+                else if (cbRating <= 125) spec1P = "2x1Cx50mm2 + E25mm2";
+                else spec1P = "2x1Cx70mm2 + E35mm2";
+                return string.Format("{0} {1}", cableType, spec1P);
+            }
 
             string spec = "";
 

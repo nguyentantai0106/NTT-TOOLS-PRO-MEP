@@ -487,6 +487,9 @@
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
 
+                        <Button x:Name="btnScanFromCad" Content="🔍 Quét SLD Từ CAD"
+                                Style="{StaticResource OutlineBtn}" Click="BtnScanFromCad_Click" Margin="0,0,5,0" FontWeight="Bold" Foreground="#D81B60" ToolTip="Quét ngược Sơ đồ nguyên lý / Bảng phụ tải bất kỳ trên bản vẽ AutoCAD để chuyển sang SLD của Tools"/>
+
                         <Button x:Name="btnImportExcel" Content="📥 Nhập Excel" 
 
                                 Style="{StaticResource OutlineBtn}" Click="BtnImportExcel_Click" Margin="0,0,5,0" FontWeight="SemiBold" Foreground="#007ACC" ToolTip="Nhập danh sách tải từ file Excel (.xls) hoặc CSV"/>
@@ -557,6 +560,12 @@
 
                         <TextBox x:Name="txtCosPhi" Text="0.85" Width="36" Height="26" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,8,0"/>
 
+                        <TextBlock Text="Tỷ lệ CAD (x):" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
+
+                        <TextBox x:Name="txtCadDrawScale" Text="55" Width="40" Height="26" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,8,0"
+                                 ToolTip="Hệ số phóng SLD khi vẽ vào AutoCAD (Mặc định: 55x; khung Preview giữ nguyên 1:1)"
+                                 TextChanged="CadDrawScale_TextChanged"/>
+
                         <!-- Loại cáp mặc định cho toàn tủ -->
 
                         <TextBlock Text="Loại Cáp Tủ:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -571,6 +580,14 @@
 
                             <ComboBoxItem Content="Cu/PVC" Tag="Cu/PVC"/>
 
+                        </ComboBox>
+
+                        <!-- Hệ tủ 3 Pha / 1 Pha -->
+                        <TextBlock Text="Hệ Tủ:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                        <ComboBox x:Name="cboPanelPhaseSystem" Width="115" Height="26" VerticalContentAlignment="Center"
+                                  SelectionChanged="CboPanelPhaseSystem_SelectionChanged" FontWeight="Bold" FontSize="11" Foreground="#005A9E">
+                            <ComboBoxItem Content="3 Pha (380V)" Tag="ThreePhase" IsSelected="True"/>
+                            <ComboBoxItem Content="1 Pha (220V)" Tag="SinglePhase"/>
                         </ComboBox>
 
                         <!-- Nguồn vào Incomer -->
@@ -1253,13 +1270,14 @@
 
                                 <TextBlock Text="🔌 Khối thiết bị:" FontWeight="Bold" Foreground="#1E1E1E" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
-                                <CheckBox x:Name="chkIncludeFuse" Content="Cầu chì (FUSE)" IsChecked="True" FontWeight="SemiBold" Foreground="#007ACC"
-
-                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,12,0"/>
-
-                                <CheckBox x:Name="chkIncludeLamps" Content="Đèn báo pha (R-Y-B)" IsChecked="True" FontWeight="SemiBold" Foreground="#C71585"
-
-                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,12,0"/>
+                                <CheckBox x:Name="chkIncludeFuse" Content="FUSE 1" IsChecked="True" FontWeight="SemiBold" Foreground="#007ACC"
+                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,10,0" ToolTip="Cầu chì nhánh Đèn 1 (Sau CB Tổng)"/>
+                                <CheckBox x:Name="chkIncludeLamps" Content="Đèn 1 (Sau CB)" IsChecked="True" FontWeight="SemiBold" Foreground="#C71585"
+                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,12,0" ToolTip="Đèn báo pha 1 đặt sau CB Tổng (phía Busbar)"/>
+                                <CheckBox x:Name="chkIncludeFuse2" Content="FUSE 2" IsChecked="True" FontWeight="SemiBold" Foreground="#007ACC"
+                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,10,0" ToolTip="Cầu chì nhánh Đèn 2 (Trước CB Tổng)"/>
+                                <CheckBox x:Name="chkIncludeLamps2" Content="Đèn 2 (Trước CB)" IsChecked="True" FontWeight="SemiBold" Foreground="#D81B60"
+                                          VerticalAlignment="Center" Checked="ChkAccessories_Changed" Unchecked="ChkAccessories_Changed" Margin="0,0,12,0" ToolTip="Đèn báo pha 2 đặt trước CB Tổng (phía Đầu vào)"/>
 
                                 <CheckBox x:Name="chkIncludeRelay" Content="Rơ le bảo vệ (OV/UV/EF/OC)" IsChecked="True" FontWeight="SemiBold" Foreground="#2E7D32"
 

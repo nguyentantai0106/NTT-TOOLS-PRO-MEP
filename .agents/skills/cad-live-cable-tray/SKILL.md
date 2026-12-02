@@ -1,4 +1,4 @@
----
+﻿---
 name: cad-live-cable-tray
 description: Thiết kế và lập trình chức năng vẽ Thang Máng Cáp (Cable Tray / Trunking / Ladder) hiển thị Block động trực tiếp theo con trỏ chuột trong thời gian thực (Live Dynamic Block Jig) và chèn hiển thị tức thì từng đốt máng, co rẽ lên bản vẽ CAD mà không cần chờ kết thúc lệnh.
 ---
@@ -165,12 +165,12 @@ public class CableTrayDrawJig : DrawJig
 
 Quy tắc bất di bất dịch (Tuân thủ 100% Skill `cad-strict-block-enforcement`):
 * **Không để người dùng chờ đến khi kết thúc lệnh mới chèn Block**.
-* **100% sử dụng Block DWG từ thư viện** (`HTS Cable tray.dwg`, `HTS Ladder.dwg`, `HTS Elbow...dwg`, `HTS Reducer...dwg`). **CẤM TỰ TẠO BLOCK** hoặc vẽ LINE thay thế.
+* **100% sử dụng Block DWG từ thư viện** (`NTT Cable tray.dwg`, `NTT Ladder.dwg`, `NTT Elbow...dwg`, `NTT Reducer...dwg`). **CẤM TỰ TẠO BLOCK** hoặc vẽ LINE thay thế.
 
 Mỗi lần `ed.Drag()` trả về `PromptStatus.OK`:
 1. Giao dịch nguyên tử xóa các thực thể tạm thời của bước trước (`oldEntitiesToErase`).
 2. Tính góc bẻ hướng tại đỉnh gần nhất; nếu có góc rẽ thì chèn Co góc (90° hoặc 45°) với khoảng lùi tiêu chuẩn.
-3. Chèn `BlockReference` thân máng động (`HTS Cable tray` hoặc `HTS Ladder` nạp từ thư viện), gán `AttributeReference` kích thước `W{W}xH{H}`, tim máng và giá đỡ Unistrut.
+3. Chèn `BlockReference` thân máng động (`NTT Cable tray` hoặc `NTT Ladder` nạp từ thư viện), gán `AttributeReference` kích thước `W{W}xH{H}`, tim máng và giá đỡ Unistrut.
 4. `tr.Commit()` ngay lập tức và gọi `ed.UpdateScreen()`.
 
 ```csharp
