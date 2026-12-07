@@ -637,28 +637,201 @@ namespace TaiAiAddin.Views
             if (txtStatus != null) txtStatus.Text = "Đã mở thư mục Thư Viện Thang Máng Cáp trong File Explorer.";
         }
 
-        #region Nghiệp Vụ Ống Điện Cứng & Ống Ruột Gà (D16-D40)
+        #region Nghiệp Vụ Ống Điện Cứng & Ống Ruột Gà (uPVC D16-D40 | Thép EMT & IMC D20-D50)
+
+        private ConduitMaterial _selectedConduitMaterial = ConduitMaterial.Pvc;
+
+        private void BtnConduitMaterial_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string tag = (btn != null && btn.Tag != null) ? btn.Tag.ToString().ToUpperInvariant() : "PVC";
+            ConduitMaterial mat = ConduitMaterial.Pvc;
+            if (tag == "EMT") mat = ConduitMaterial.SteelEmt;
+            else if (tag == "IMC") mat = ConduitMaterial.SteelImc;
+            ApplyConduitMaterialToUi(mat);
+        }
+
+        private void ApplyConduitMaterialToUi(ConduitMaterial mat)
+        {
+            int prevDiam = ReadSelectedConduitDiameterFromCombo();
+            int prevJuncIdx = (cbConduitJunctionMode != null && cbConduitJunctionMode.SelectedIndex >= 0) ? cbConduitJunctionMode.SelectedIndex : 0;
+            int prevClampIdx = (cbConduitClampKind != null && cbConduitClampKind.SelectedIndex >= 0) ? cbConduitClampKind.SelectedIndex : 0;
+
+            _selectedConduitMaterial = mat;
+            bool isSteel = (mat == ConduitMaterial.SteelEmt || mat == ConduitMaterial.SteelImc);
+
+            // 1. Làm nổi bật nút Hệ ống đang chọn
+            Button[] matBtns = new Button[] { btnConduitMatPvc, btnConduitMatEmt, btnConduitMatImc };
+            for (int i = 0; i < matBtns.Length; i++)
+            {
+                if (matBtns[i] == null) continue;
+                matBtns[i].ClearValue(Button.BackgroundProperty);
+                matBtns[i].ClearValue(Button.BorderBrushProperty);
+                matBtns[i].ClearValue(Button.ForegroundProperty);
+                matBtns[i].FontWeight = FontWeights.Normal;
+            }
+            Button activeMatBtn = (mat == ConduitMaterial.Pvc) ? btnConduitMatPvc
+                : (mat == ConduitMaterial.SteelEmt ? btnConduitMatEmt : btnConduitMatImc);
+            if (activeMatBtn != null)
+            {
+                if (mat == ConduitMaterial.Pvc)
+                {
+                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 34, 16));
+                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 145, 0));
+                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 183, 77));
+                }
+                else if (mat == ConduitMaterial.SteelEmt)
+                {
+                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 42, 54));
+                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 229, 255));
+                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 229, 255));
+                }
+                else
+                {
+                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 36, 62));
+                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
+                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252));
+                }
+                activeMatBtn.FontWeight = FontWeights.SemiBold;
+            }
+
+            // 2. Đồng bộ dải đường kính theo vật liệu
+            if (cbConduitDiam != null)
+            {
+                cbConduitDiam.Items.Clear();
+                if (!isSteel)
+                {
+                    int[] pvcD = new int[] { 16, 20, 25, 32, 40 };
+                    int pick = 1;
+                    for (int i = 0; i < pvcD.Length; i++)
+                    {
+                        ComboBoxItem ci = new ComboBoxItem();
+                        ci.Content = string.Format("D{0} (Ø{0}mm)", pvcD[i]);
+                        ci.Tag = pvcD[i].ToString(CultureInfo.InvariantCulture);
+                        cbConduitDiam.Items.Add(ci);
+                        if (pvcD[i] == prevDiam) pick = i;
+                    }
+                    cbConduitDiam.SelectedIndex = pick;
+                }
+                else
+                {
+                    int[] stlD = new int[] { 20, 25, 32, 40, 50 };
+                    string[] inchLbl = new string[] { "1/2\"", "3/4\"", "1\"", "1-1/4\"", "1-1/2\"" };
+                    int pick = 0;
+                    for (int i = 0; i < stlD.Length; i++)
+                    {
+                        ComboBoxItem ci = new ComboBoxItem();
+                        ci.Content = string.Format("D{0} ({1})", stlD[i], inchLbl[i]);
+                        ci.Tag = stlD[i].ToString(CultureInfo.InvariantCulture);
+                        cbConduitDiam.Items.Add(ci);
+                        if (stlD[i] == prevDiam) pick = i;
+                    }
+                    cbConduitDiam.SelectedIndex = pick;
+                }
+            }
+
+            // 3. Đồng bộ Góc cua & Rẽ nhánh
+            if (cbConduitJunctionMode != null)
+            {
+                cbConduitJunctionMode.Items.Clear();
+                if (!isSteel)
+                {
+                    cbConduitJunctionMode.Items.Add(new ComboBoxItem { Content = "Uốn/Co góc + Rẽ nhánh Box V240" });
+                    cbConduitJunctionMode.Items.Add(new ComboBoxItem { Content = "Toàn bộ Hộp chia ngả V240 (2L/3)" });
+                }
+                else
+                {
+                    cbConduitJunctionMode.Items.Add(new ComboBoxItem { Content = "Uốn/Co góc + Hộp chia ngả thép" });
+                    cbConduitJunctionMode.Items.Add(new ComboBoxItem { Content = "Toàn bộ Hộp chia ngả thép tròn" });
+                }
+                cbConduitJunctionMode.SelectedIndex = Math.Min(prevJuncIdx, cbConduitJunctionMode.Items.Count - 1);
+            }
+
+            // 4. Đồng bộ Loại kẹp giữ ống (Thép bổ sung Kẹp treo ty ren SKI/Clevis)
+            if (cbConduitClampKind != null)
+            {
+                cbConduitClampKind.Items.Clear();
+                if (!isSteel)
+                {
+                    cbConduitClampKind.Items.Add(new ComboBoxItem { Content = "Kẹp chữ C đế vít (V280)" });
+                    cbConduitClampKind.Items.Add(new ComboBoxItem { Content = "Kẹp Omega 2 tai" });
+                }
+                else
+                {
+                    cbConduitClampKind.Items.Add(new ComboBoxItem { Content = "Kẹp chữ C thép có đế" });
+                    cbConduitClampKind.Items.Add(new ComboBoxItem { Content = "Kẹp Omega 2 tai thép" });
+                    cbConduitClampKind.Items.Add(new ComboBoxItem { Content = "Kẹp treo ty ren (SKI / Clevis)" });
+                }
+                cbConduitClampKind.SelectedIndex = Math.Min(prevClampIdx, cbConduitClampKind.Items.Count - 1);
+            }
+
+            // 5. Đồng bộ chiều dài 1 cây ống chuẩn & mô tả nhãn
+            if (txtConduitStickLen != null)
+            {
+                txtConduitStickLen.Text = isSteel ? "3.05" : "2.92";
+            }
+            if (chkConduitAnnot != null)
+            {
+                if (mat == ConduitMaterial.SteelEmt)
+                    chkConduitAnnot.Content = "Tự động đánh nhãn gọn (EMT Ø / FMC Ø)";
+                else if (mat == ConduitMaterial.SteelImc)
+                    chkConduitAnnot.Content = "Tự động đánh nhãn gọn (IMC Ø / FMC Ø)";
+                else
+                    chkConduitAnnot.Content = "Tự động đánh nhãn gọn (PVC Ø / FLEX Ø)";
+            }
+
+            if (txtStatus != null)
+            {
+                string matName = (mat == ConduitMaterial.SteelEmt) ? "Ống thép trơn EMT + Ruột gà lõi thép FMC (D20–D50, cây 3.05m)"
+                    : (mat == ConduitMaterial.SteelImc ? "Ống thép ren IMC + Ruột gà lõi thép FMC (D20–D50, cây 3.05m)"
+                    : "Ống nhựa uPVC + Ruột gà nhựa (D16–D40, cây 2.92m)");
+                txtStatus.Text = "Đã chuyển hệ ống: " + matName;
+            }
+        }
+
+        private int ReadSelectedConduitDiameterFromCombo()
+        {
+            if (cbConduitDiam == null) return 20;
+            ComboBoxItem selItem = cbConduitDiam.SelectedItem as ComboBoxItem;
+            if (selItem != null && selItem.Tag != null)
+            {
+                int dTag;
+                if (int.TryParse(selItem.Tag.ToString(), out dTag)) return dTag;
+            }
+            int idx = cbConduitDiam.SelectedIndex;
+            if (_selectedConduitMaterial == ConduitMaterial.Pvc)
+            {
+                if (idx == 0) return 16;
+                if (idx == 1) return 20;
+                if (idx == 2) return 25;
+                if (idx == 3) return 32;
+                if (idx == 4) return 40;
+            }
+            else
+            {
+                if (idx == 0) return 20;
+                if (idx == 1) return 25;
+                if (idx == 2) return 32;
+                if (idx == 3) return 40;
+                if (idx == 4) return 50;
+            }
+            return 20;
+        }
 
         private ConduitParams GetConduitParamsFromUi(ConduitKind? forcedKind = null)
         {
-            int diam = 20;
-            if (cbConduitDiam != null)
-            {
-                int idx = cbConduitDiam.SelectedIndex;
-                if (idx == 0) diam = 16;
-                else if (idx == 1) diam = 20;
-                else if (idx == 2) diam = 25;
-                else if (idx == 3) diam = 32;
-                else if (idx == 4) diam = 40;
-            }
+            int diam = ConduitParams.NormalizeDiameterForMaterial(ReadSelectedConduitDiameterFromCombo(), _selectedConduitMaterial);
 
             ConduitJunctionMode jMode = (cbConduitJunctionMode != null && cbConduitJunctionMode.SelectedIndex == 1)
                 ? ConduitJunctionMode.JunctionBoxV240
                 : ConduitJunctionMode.ElbowAndTee;
 
-            ConduitClampKind cKind = (cbConduitClampKind != null && cbConduitClampKind.SelectedIndex == 1)
-                ? ConduitClampKind.Omega
-                : ConduitClampKind.ClipC_V280;
+            ConduitClampKind cKind = ConduitClampKind.ClipC_V280;
+            if (cbConduitClampKind != null)
+            {
+                if (cbConduitClampKind.SelectedIndex == 1) cKind = ConduitClampKind.Omega;
+                else if (cbConduitClampKind.SelectedIndex == 2) cKind = ConduitClampKind.HangerSki;
+            }
 
             string elev = (txtConduitElevation != null && !string.IsNullOrWhiteSpace(txtConduitElevation.Text))
                 ? txtConduitElevation.Text.Trim()
@@ -671,15 +844,17 @@ namespace TaiAiAddin.Views
                 if (clampSp < 0.2) clampSp = 1.2;
             }
 
-            double stickM = 2.92;
+            double defaultStick = (_selectedConduitMaterial == ConduitMaterial.Pvc) ? 2.92 : 3.05;
+            double stickM = defaultStick;
             if (txtConduitStickLen != null)
             {
                 double.TryParse(txtConduitStickLen.Text.Replace(",", "."), NumberStyles.Any, CultureInfo.InvariantCulture, out stickM);
-                if (stickM < 0.5) stickM = 2.92;
+                if (stickM < 0.5) stickM = defaultStick;
             }
 
             return new ConduitParams
             {
+                Material = _selectedConduitMaterial,
                 Kind = forcedKind.HasValue ? forcedKind.Value : ConduitKind.Rigid,
                 DiameterMm = diam,
                 JunctionMode = jMode,
@@ -690,45 +865,75 @@ namespace TaiAiAddin.Views
                 InsertCouplings = chkConduitCouplings == null || chkConduitCouplings.IsChecked == true,
                 InsertClamps = chkConduitClamps == null || chkConduitClamps.IsChecked == true,
                 AddAnnotations = chkConduitAnnot == null || chkConduitAnnot.IsChecked == true,
-                TextHeightMm = GetTextHeightFromScaleCombo(cbConduitDrawScale, 200.0)
+                TextHeightMm = GetActiveConduitTextHeightMm()
             };
         }
 
-        private void CbConduitDrawScale_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private bool _syncingConduitTextHeight = false;
+
+        private double GetActiveConduitTextHeightMm()
         {
-            if (!IsLoaded) return;
+            if (txtConduitTextHeight != null && !string.IsNullOrWhiteSpace(txtConduitTextHeight.Text))
+            {
+                double customH;
+                if (double.TryParse(txtConduitTextHeight.Text.Trim().Replace(",", "."), NumberStyles.Any, CultureInfo.InvariantCulture, out customH) && customH > 0.1)
+                    return customH;
+            }
+            return GetTextHeightFromScaleCombo(cbConduitDrawScale, 200.0);
+        }
+
+        private void ApplyConduitTextHeightImmediately(double th)
+        {
             Document doc = Application.DocumentManager.MdiActiveDocument;
-            if (doc == null) return;
-            double th = GetTextHeightFromScaleCombo(cbConduitDrawScale, 200.0);
+            if (doc == null || th <= 0.1) return;
             try
             {
                 int cnt = ConduitService.UpdateConduitTextScaleOnDrawing(doc, th, false);
                 if (txtStatus != null)
                 {
                     txtStatus.Text = cnt > 0
-                        ? string.Format("Đã đổi cỡ chữ {0:0.#}mm cho {1} nhãn Ống Điện trên bản vẽ!", th, cnt)
-                        : string.Format("Đã đặt cỡ chữ Ống Điện mới: {0:0.#}mm.", th);
+                        ? string.Format("Đã đổi cỡ chữ {0:0.#}mm cho {1} đối tượng chữ trên bản vẽ!", th, cnt)
+                        : string.Format("Đã đặt cỡ chữ Ống Điện mới: {0:0.#}mm (bấm 🔄 hoặc CCOD để quét chọn chữ bất kỳ).", th);
                 }
             }
             catch { }
         }
 
+        private void CbConduitDrawScale_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _syncingConduitTextHeight) return;
+            double th = GetTextHeightFromScaleCombo(cbConduitDrawScale, 200.0);
+            if (txtConduitTextHeight != null)
+            {
+                _syncingConduitTextHeight = true;
+                try { txtConduitTextHeight.Text = th.ToString("0.#", CultureInfo.InvariantCulture); }
+                finally { _syncingConduitTextHeight = false; }
+            }
+            ApplyConduitTextHeightImmediately(th);
+        }
+
+        private void TxtConduitTextHeight_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                double th = GetActiveConduitTextHeightMm();
+                ApplyConduitTextHeightImmediately(th);
+                e.Handled = true;
+            }
+        }
+
+        private void TxtConduitTextHeight_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded || _syncingConduitTextHeight) return;
+            double th = GetActiveConduitTextHeightMm();
+            ApplyConduitTextHeightImmediately(th);
+        }
+
         private void BtnApplyConduitTextScale_Click(object sender, RoutedEventArgs e)
         {
-            Document doc = Application.DocumentManager.MdiActiveDocument;
-            if (doc == null) return;
-            double th = GetTextHeightFromScaleCombo(cbConduitDrawScale, 200.0);
-            try
-            {
-                Application.MainWindow.Focus();
-                int cnt = ConduitService.UpdateConduitTextScaleOnDrawing(doc, th, true);
-                if (txtStatus != null)
-                    txtStatus.Text = string.Format("Đã áp dụng cỡ chữ {0:0.#}mm cho {1} nhãn Ống Điện!", th, cnt);
-            }
-            catch (Exception ex)
-            {
-                if (txtStatus != null) txtStatus.Text = "Lỗi cập nhật cỡ chữ Ống Điện: " + ex.Message;
-            }
+            ConduitParams p = GetConduitParamsFromUi(ConduitKind.Rigid);
+            DispatchConduitCommand("CONDUIT_TEXT_SCALE", "CCOD", p,
+                string.Format("Quét chọn BẤT KỲ chữ/MLeader/Block nào để đổi cỡ {0:0.#}mm (hoặc ENTER toàn bộ nhãn Ống Điện — Lệnh tắt: CCOD)", p.TextHeightMm));
         }
 
         private void HighlightActiveConduitButton(Button activeBtn)
@@ -761,7 +966,9 @@ namespace TaiAiAddin.Views
             {
                 ConduitService.PublishActiveParams(p);
                 if (txtStatus != null) txtStatus.Text = statusMsg;
-                Application.MainWindow.Focus();
+                try { System.Windows.Input.Keyboard.ClearFocus(); } catch { }
+                try { Application.MainWindow.Focus(); } catch { }
+                try { Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView(); } catch { }
 
                 // Nếu đang chạy ở chế độ Hot-Reload (Location == ""), chuyển tiếp qua NTTTMC để chạy tức thì không cần tắt CAD
                 bool isHotLoaded = string.IsNullOrEmpty(typeof(Commands).Assembly.Location);
@@ -785,16 +992,19 @@ namespace TaiAiAddin.Views
         {
             ConduitParams p = GetConduitParamsFromUi(ConduitKind.Rigid);
             HighlightActiveConduitButton(btnDrawConduitRigid);
+            string label = (p.Material == ConduitMaterial.SteelEmt) ? "Ống Thép EMT"
+                : (p.Material == ConduitMaterial.SteelImc ? "Ống Thép IMC" : "Ống Cứng uPVC");
             DispatchConduitCommand("CONDUIT_RIGID", "OD", p,
-                string.Format("Đang vẽ Ống Cứng uPVC Ø{0} (EL {1}) — Lệnh tắt: OD", p.DiameterMm, p.ElevationText));
+                string.Format("Đang vẽ {0} Ø{1} (EL {2}) — Lệnh tắt: OD", label, p.DiameterMm, p.ElevationText));
         }
 
         private void BtnDrawConduitFlex_Click(object sender, RoutedEventArgs e)
         {
             ConduitParams p = GetConduitParamsFromUi(ConduitKind.Flex);
             HighlightActiveConduitButton(btnDrawConduitFlex);
+            string label = p.IsSteel ? "Ruột Gà Lõi Thép FMC" : "Ống Ruột Gà";
             DispatchConduitCommand("CONDUIT_FLEX", "RG", p,
-                string.Format("Đang vẽ Ống Ruột Gà Ø{0} (EL {1}) — Lệnh tắt: RG", p.DiameterMm, p.ElevationText));
+                string.Format("Đang vẽ {0} Ø{1} (EL {2}) — Lệnh tắt: RG", label, p.DiameterMm, p.ElevationText));
         }
 
         private void BtnConduitConn_Click(object sender, RoutedEventArgs e)
@@ -830,6 +1040,42 @@ namespace TaiAiAddin.Views
             ConduitParams p = GetConduitParamsFromUi(ConduitKind.Rigid);
             DispatchConduitCommand("CONDUIT_BOQ", "BQOD", p,
                 "Quét chọn vùng thống kê BOQ Ống Điện & Phụ kiện — Lệnh tắt: BQOD");
+        }
+
+        private void ChkConduitAutoErase_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                bool enabled = (chkConduitAutoErase != null && chkConduitAutoErase.IsChecked == true);
+                ConduitAutoEraseService.SetEnabled(enabled);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = enabled
+                        ? "Đã BẬT Auto-Erase: Xóa ống điện sẽ tự động xóa sạch toàn bộ phụ kiện đường đó."
+                        : "Đã TẮT Auto-Erase: Xóa ống chỉ xóa riêng đối tượng đang chọn.";
+                }
+            }
+            catch { }
+        }
+
+        private void BtnConduitFillet_Click(object sender, RoutedEventArgs e)
+        {
+            ConduitParams p = GetConduitParamsFromUi(ConduitKind.Rigid);
+            DispatchConduitCommand("CONDUIT_FI", "FI", p,
+                "Đang chạy lệnh FI — Chọn 2 đoạn ống điện rời để nối bo cong liền mạch (Lệnh tắt: FI)");
+        }
+
+        private void BtnSearchConduitBlocks_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Commands.OpenQuickBlockSearchDialog("ELEC", "Ống điện");
+                if (txtStatus != null) txtStatus.Text = "Đang mở Tìm Kiếm & Chèn Nhanh 107 Block Ống Điện.";
+            }
+            catch (System.Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi mở tìm kiếm Block Ống Điện: " + ex.Message;
+            }
         }
 
         private void BtnOpenConduitLib_Click(object sender, RoutedEventArgs e)

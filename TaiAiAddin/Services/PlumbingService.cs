@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -83,10 +83,10 @@ namespace TaiAiAddin.Services
             if (Directory.Exists(primary)) return primary;
 
             string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\CTN");
+                @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\CTN");
             if (Directory.Exists(appData)) return appData;
 
-            string localBundle = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"Thu Viện\CTN");
+            string localBundle = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"Thư Viện\CTN");
             if (Directory.Exists(localBundle)) return localBundle;
 
             return primary;
@@ -160,7 +160,7 @@ namespace TaiAiAddin.Services
             if (!File.Exists(filePath))
             {
                 string altDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\CTN");
+                    @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\CTN");
                 string altPath = Path.Combine(altDir, dwgFileName);
                 if (File.Exists(altPath)) filePath = altPath;
             }

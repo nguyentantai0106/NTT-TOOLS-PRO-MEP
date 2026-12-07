@@ -758,9 +758,13 @@
 
 
 
-                <!-- Nút Reload & Về Hệ Điện -->
+                <!-- Nút Tìm Block, Reload & Cài đặt -->
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+
+                    <Button x:Name="btnQuickBlockSearch" Content="🔍" ToolTip="Tìm kiếm &amp; Chèn nhanh Block theo Tab phân hệ đang chọn (Lệnh tắt: NTTBLK / TB)"
+                            Width="28" Height="28" Style="{StaticResource FluidConfigButtonStyle}"
+                            Padding="0" Click="BtnQuickBlockSearch_Click" Margin="0,0,4,0"/>
 
                     <Button x:Name="btnReloadPalette" Content="🔄" ToolTip="Tải lại giao diện &amp; mã nguồn mới nhất từ thư mục (NTTRELOAD)" 
 
@@ -868,134 +872,85 @@
 
 
 
-                        <!-- Lưới 5 nút co dãn theo tỷ lệ 1:1:1:1:1 -->
-
+                        <!-- Lưới 2 hàng x 3 cột rộng rãi (ĐHKK | Cấp Thoát | Hệ Điện / PCCC | XLMB | Tiện ích) -->
                         <Grid HorizontalAlignment="Stretch">
-
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="5"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-
                                 <ColumnDefinition Width="*"/>
-
-                                <ColumnDefinition Width="3"/>
-
+                                <ColumnDefinition Width="5"/>
                                 <ColumnDefinition Width="*"/>
-
-                                <ColumnDefinition Width="3"/>
-
+                                <ColumnDefinition Width="5"/>
                                 <ColumnDefinition Width="*"/>
-
-                                <ColumnDefinition Width="3"/>
-
-                                <ColumnDefinition Width="*"/>
-
-                                <ColumnDefinition Width="3"/>
-
-                                <ColumnDefinition Width="*"/>
-
                             </Grid.ColumnDefinitions>
 
-
-
-                            <!-- Phân hệ 1: DHKK (Đã kích hoạt chức năng định tuyến) -->
-
-                            <Button Grid.Column="0" x:Name="btnMepHvac" Style="{StaticResource FluidMepButtonStyle}" 
-
+                            <!-- Hàng 1 - Cột 1: ĐHKK -->
+                            <Button Grid.Row="0" Grid.Column="0" x:Name="btnMepHvac" Style="{StaticResource FluidMepButtonStyle}"
                                     Click="BtnMepHvac_Click" ToolTip="Phân hệ Điều hòa không khí &amp; Thông gió (Vẽ ống gió, Ống đồng Daikin, Nước ngưng)">
-
                                 <Grid HorizontalAlignment="Center">
-
                                     <StackPanel HorizontalAlignment="Center">
-
                                         <TextBlock Text="❄️" FontSize="13" HorizontalAlignment="Center"/>
-
                                         <TextBlock Text="ĐHKK" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-
                                     </StackPanel>
-
                                     <Border Background="{DynamicResource AccentCyan}" CornerRadius="3" Padding="2,0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-6,0">
-
                                         <TextBlock Text="MỚI" FontSize="7" FontWeight="ExtraBold" Foreground="{DynamicResource BgPrimary}"/>
-
                                     </Border>
-
                                 </Grid>
-
                             </Button>
 
-
-
-                            <!-- Phân hệ 2: Cấp Thoát Nước -->
-
-                            <Button Grid.Column="2" x:Name="btnMepPlumbing" Style="{StaticResource FluidMepButtonStyle}" 
-
+                            <!-- Hàng 1 - Cột 2: Cấp Thoát Nước -->
+                            <Button Grid.Row="0" Grid.Column="2" x:Name="btnMepPlumbing" Style="{StaticResource FluidMepButtonStyle}"
                                     Click="BtnMepPlumbing_Click" ToolTip="Phân hệ Cấp thoát nước">
-
                                 <StackPanel HorizontalAlignment="Center">
-
                                     <TextBlock Text="💧" FontSize="13" HorizontalAlignment="Center"/>
-
-                                    <TextBlock Text="Cấp Thoát" FontSize="9.5" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-
+                                    <TextBlock Text="Cấp Thoát" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
-
                             </Button>
 
-
-
-                            <!-- Phân hệ 3: Điện (Đã kích hoạt) -->
-
-                            <Button Grid.Column="4" x:Name="btnMepElectrical" Style="{StaticResource FluidMepButtonStyle}" 
-
-                                    Click="BtnMepElectrical_Click" ToolTip="Phân hệ Hệ Thống Điện (Đã nạp đầy đủ code)"
-
+                            <!-- Hàng 1 - Cột 3: Hệ Điện -->
+                            <Button Grid.Row="0" Grid.Column="4" x:Name="btnMepElectrical" Style="{StaticResource FluidMepButtonStyle}"
+                                    Click="BtnMepElectrical_Click" ToolTip="Phân hệ Hệ Thống Điện (SLD, Thang máng cáp, Ống điện &amp; Ống thép)"
                                     Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1.5">
-
                                 <StackPanel HorizontalAlignment="Center">
-
                                     <TextBlock Text="⚡" FontSize="13" HorizontalAlignment="Center" Foreground="#FFD600"/>
-
                                     <TextBlock Text="Hệ Điện" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-
                                 </StackPanel>
-
                             </Button>
 
-
-
-                            <!-- Phân hệ 4: PCCC -->
-
-                            <Button Grid.Column="6" x:Name="btnMepFire" Style="{StaticResource FluidMepButtonStyle}" 
-
+                            <!-- Hàng 2 - Cột 1: PCCC -->
+                            <Button Grid.Row="2" Grid.Column="0" x:Name="btnMepFire" Style="{StaticResource FluidMepButtonStyle}"
                                     Click="BtnMepFire_Click" ToolTip="Phân hệ Phòng cháy chữa cháy">
-
                                 <StackPanel HorizontalAlignment="Center">
-
                                     <TextBlock Text="🔥" FontSize="13" HorizontalAlignment="Center"/>
-
                                     <TextBlock Text="PCCC" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-
                                 </StackPanel>
-
                             </Button>
 
-
-
-                            <!-- Phân hệ 5: XLMB (Xử Lý Mặt Bằng) -->
-
-                            <Button Grid.Column="8" x:Name="btnMepXlmb" Style="{StaticResource FluidMepButtonStyle}" 
-
+                            <!-- Hàng 2 - Cột 2: XLMB -->
+                            <Button Grid.Row="2" Grid.Column="2" x:Name="btnMepXlmb" Style="{StaticResource FluidMepButtonStyle}"
                                     Click="BtnMepXlmb_Click" ToolTip="Xử lý mặt bằng: Tự động nhận diện tường, cột &amp; vẽ đường bao phòng">
-
                                 <StackPanel HorizontalAlignment="Center">
-
                                     <TextBlock Text="📐" FontSize="13" HorizontalAlignment="Center"/>
-
                                     <TextBlock Text="XLMB" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-
                                 </StackPanel>
-
                             </Button>
 
+                            <!-- Hàng 2 - Cột 3: Tiện ích (3D MEP Studio & Đồng bộ Cao độ) -->
+                            <Button Grid.Row="2" Grid.Column="4" x:Name="btnMepUtilities" Style="{StaticResource FluidMepButtonStyle}"
+                                    Click="BtnMepUtilities_Click" ToolTip="Tiện ích MEP: Cửa sổ chuyên chạy 3D (Thang máng cáp, Ống điện, Ống gió, PCCC, CTN), kiểm tra va chạm &amp; gán cao độ EL">
+                                <Grid HorizontalAlignment="Center">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="🧊" FontSize="13" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Tiện ích" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                    <Border Background="#FF9100" CornerRadius="3" Padding="3,0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-8,0">
+                                        <TextBlock Text="3D" FontSize="7" FontWeight="ExtraBold" Foreground="#12161F"/>
+                                    </Border>
+                                </Grid>
+                            </Button>
                         </Grid>
 
                     </StackPanel>
@@ -2837,81 +2792,54 @@
 
                             <StackPanel>
 
-
-
-                                <TextBlock Text="Đường dẫn thư mục Block ĐHKK:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
-
-                                <TextBox x:Name="txtHvacLibPath" Style="{StaticResource DarkTextBoxStyle}" IsReadOnly="True" 
-
-                                         Text="D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện\DHKK" Margin="0,0,0,6" FontSize="10.5"/>
-
-
-
-                                <Grid Margin="0,0,0,8">
-
-                                    <Grid.ColumnDefinitions>
-
-                                        <ColumnDefinition Width="*"/>
-
-                                        <ColumnDefinition Width="6"/>
-
-                                        <ColumnDefinition Width="*"/>
-
-                                    </Grid.ColumnDefinitions>
-
-                                    <Button Grid.Column="0" x:Name="btnOpenHvacFolder" Content="📁 Mở Thư Mục Thư Viện" 
-
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenHvacFolder_Click"/>
-
-                                    <Button Grid.Column="2" x:Name="btnReloadHvacCatalog" Content="🔄 Tải Lại Thư Viện" 
-
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnReloadHvacCatalog_Click"/>
-
-                                </Grid>
-
-
-
                                 <Grid Margin="0,0,0,6">
-
                                     <Grid.ColumnDefinitions>
-
                                         <ColumnDefinition Width="*"/>
-
                                         <ColumnDefinition Width="6"/>
-
-                                        <ColumnDefinition Width="*"/>
-
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-
-                                    <StackPanel Grid.Column="0">
-
-                                        <TextBlock Text="Lọc theo Nhóm / Thư mục:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                        <ComboBox x:Name="cbHvacCategory" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbHvacCategory_SelectionChanged"/>
-
-                                    </StackPanel>
-
-                                    <StackPanel Grid.Column="2">
-
-                                        <TextBlock Text="Tìm nhanh Block (từ khóa):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                        <TextBox x:Name="txtHvacSearch" Style="{StaticResource DarkTextBoxStyle}" TextChanged="TxtHvacSearch_TextChanged"
-
-                                                 ToolTip="Nhập từ khóa lọc nhanh (vd: VRV, FCU, VCD, CD3, Kruger...)"/>
-
-                                    </StackPanel>
-
+                                    <Button Grid.Column="0" x:Name="btnSearchHvacBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block ĐHKK"
+                                            Tag="HVAC|ALL" Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnOpenQuickBlockByTag_Click"
+                                            ToolTip="Tìm kiếm tiếng Việt không dấu, xem trước Thumbnail DWG &amp; chèn nhanh 880+ Block ĐHKK"/>
+                                    <Button Grid.Column="2" x:Name="btnOpenHvacFolder" Content="📂" Width="34"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenHvacFolder_Click"
+                                            ToolTip="Mở thư mục Thư Viện ĐHKK trong File Explorer"/>
                                 </Grid>
 
-                                <TextBlock Text="Chọn Block ĐHKK / Bộ chia gas cần chèn vào CAD:" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="❄️ Thiết Bị FCU/VRV" Tag="HVAC|Thiết bị"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="2" Content="🌀 Miệng Gió" Tag="HVAC|Miệng gió"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                </Grid>
 
-                                <ComboBox x:Name="cbHvacCatalog" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="🔧 Van Gió" Tag="HVAC|Van gió"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="2" Content="🔩 Phụ Kiện Ống Gió" Tag="HVAC|Phụ kiện"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                </Grid>
 
-
-
-                                <Button x:Name="btnInsertHvacBlock" Content="⚡ Chọn Điểm Đặt &amp; Chèn Block Vào CAD" 
-
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnInsertHvacBlock_Click"/>
+                                <!-- Giữ tương thích ẩn cho các handler cũ -->
+                                <StackPanel Visibility="Collapsed">
+                                    <TextBox x:Name="txtHvacLibPath" Text=""/>
+                                    <Button x:Name="btnReloadHvacCatalog" Click="BtnReloadHvacCatalog_Click"/>
+                                    <ComboBox x:Name="cbHvacCategory" SelectionChanged="CbHvacCategory_SelectionChanged"/>
+                                    <TextBox x:Name="txtHvacSearch" TextChanged="TxtHvacSearch_TextChanged"/>
+                                    <ComboBox x:Name="cbHvacCatalog"/>
+                                    <Button x:Name="btnInsertHvacBlock" Click="BtnInsertHvacBlock_Click"/>
+                                </StackPanel>
 
                             </StackPanel>
 
@@ -3778,37 +3706,26 @@
                                 </DockPanel>
                             </Expander.Header>
                             <StackPanel>
-                                <TextBlock Text="Đường dẫn thư mục Block CTN:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
-                                <TextBox x:Name="txtPlumbingLibPath" Style="{StaticResource DarkTextBoxStyle}" IsReadOnly="True" 
-                                         Text="D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện\CTN" Margin="0,0,0,6" FontSize="10.5"/>
-                                <Grid Margin="0,0,0,8">
+                                <Grid Margin="0,0,0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="6"/>
-                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" x:Name="btnOpenPlumbingFolder" Content="📁 Mở Thư Mục Thư Viện" 
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenPlumbingFolder_Click"/>
-                                    <Button Grid.Column="2" x:Name="btnReloadPlumbingCatalog" Content="🔄 Tải Lại Thư Viện" 
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnReloadPlumbingCatalog_Click"/>
+                                    <Button Grid.Column="0" x:Name="btnSearchPlumbingBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block CTN &amp; TBVS"
+                                            Tag="CTN|ALL" Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnOpenQuickBlockByTag_Click"
+                                            ToolTip="Tìm kiếm tiếng Việt không dấu, xem trước Thumbnail DWG &amp; chèn nhanh Block Cấp Thoát Nước / Thiết bị vệ sinh"/>
+                                    <Button Grid.Column="2" x:Name="btnOpenPlumbingFolder" Content="📂" Width="34"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenPlumbingFolder_Click"
+                                            ToolTip="Mở thư mục Thư Viện CTN trong File Explorer"/>
                                 </Grid>
-                                <TextBlock Text="Chọn Block Thiết Bị CTN cần chèn vào bản vẽ:" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
-                                <ComboBox x:Name="cbPlumbingCatalog" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,0,8">
-                                    <ComboBoxItem Content="[Thiết Bị Vệ Sinh] Bàn cầu kết hợp két nước (Ban_Cau_Ket_Hop.dwg)" IsSelected="True"/>
-                                    <ComboBoxItem Content="[Thiết Bị Vệ Sinh] Chậu rửa mặt Lavabo (Chau_Rua_Lavabo.dwg)"/>
-                                    <ComboBoxItem Content="[Thiết Bị Vệ Sinh] Chậu rửa bát đôi nhà bếp (Chau_Rua_Bat_KitchenSink.dwg)"/>
-                                    <ComboBoxItem Content="[Thiết Bị Vệ Sinh] Cây sen tắm đứng nóng lạnh (Sen_Tam_Dung.dwg)"/>
-                                    <ComboBoxItem Content="[Thiết Bị Vệ Sinh] Bồn tiểu nam treo tường (Tieu_Nam_Treo_Tuong.dwg)"/>
-                                    <ComboBoxItem Content="[Thoát Nước] Phễu thu sàn ngăn mùi D60/D90 (Pheu_Thu_San_FloorDrain.dwg)"/>
-                                    <ComboBoxItem Content="[Thoát Nước] Hố ga bê tông thu nước thải (Ho_Ga_Thu_Nuoc_Thai.dwg)"/>
-                                    <ComboBoxItem Content="[Cấp Nước] Cụm đồng hồ đo nước D15 (Dong_Ho_Do_Nuoc_D15.dwg)"/>
-                                    <ComboBoxItem Content="[Cấp Nước] Cụm bơm cấp nước Booster biến tần (Cum_Bom_Cap_Nuoc_Booster.dwg)"/>
-                                    <ComboBoxItem Content="[Cấp Nước] Van cổng ren khóa đường ống nước (Van_Cong_Khoa_Nuoc.dwg)"/>
-                                    <ComboBoxItem Content="[Cấp Nước] Van một chiều chống chảy ngược (Van_Mot_Chieu_CheckValve.dwg)"/>
-                                    <ComboBoxItem Content="[Thoát Nước] Bể tự hoại 3 ngăn xử lý nước thải (Be_Tu_Hoai_SepticTank.dwg)"/>
-                                </ComboBox>
-                                <Button x:Name="btnInsertPlumbingBlock" Content="⚡ Chọn Điểm Đặt &amp; Chèn Thiết Bị Vào CAD" 
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnInsertPlumbingBlock_Click"/>
+                                <StackPanel Visibility="Collapsed">
+                                    <TextBox x:Name="txtPlumbingLibPath" Text=""/>
+                                    <Button x:Name="btnReloadPlumbingCatalog" Click="BtnReloadPlumbingCatalog_Click"/>
+                                    <ComboBox x:Name="cbPlumbingCatalog"/>
+                                    <Button x:Name="btnInsertPlumbingBlock" Click="BtnInsertPlumbingBlock_Click"/>
+                                </StackPanel>
                             </StackPanel>
                         </Expander>
 
@@ -4333,85 +4250,27 @@
                             </Expander.Header>
 
                             <StackPanel>
-
-
-
-                                <TextBlock Text="Đường dẫn thư mục Block PCCC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
-
-                                <TextBox x:Name="txtPcccLibPath" Style="{StaticResource DarkTextBoxStyle}" IsReadOnly="True" 
-
-                                         Text="D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện\PCCC" Margin="0,0,0,6" FontSize="10.5"/>
-
-
-
-                                <Grid Margin="0,0,0,8">
-
+                                <Grid Margin="0,0,0,2">
                                     <Grid.ColumnDefinitions>
-
                                         <ColumnDefinition Width="*"/>
-
                                         <ColumnDefinition Width="6"/>
-
-                                        <ColumnDefinition Width="*"/>
-
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-
-                                    <Button Grid.Column="0" x:Name="btnOpenPcccFolder" Content="📁 Mở Thư Mục Thư Viện" 
-
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenPcccFolder_Click"/>
-
-                                    <Button Grid.Column="2" x:Name="btnReloadPcccCatalog" Content="🔄 Tải Lại Thư Viện" 
-
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnReloadPcccCatalog_Click"/>
-
+                                    <Button Grid.Column="0" x:Name="btnSearchPcccBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block Đầu Phun &amp; PCCC"
+                                            Tag="PCCC|ALL" Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnOpenQuickBlockByTag_Click"
+                                            ToolTip="Tìm kiếm tiếng Việt không dấu, xem trước Thumbnail DWG &amp; chèn nhanh Block Đầu phun, Tủ PCCC, Bình chữa cháy, Báo cháy"/>
+                                    <Button Grid.Column="2" x:Name="btnOpenPcccFolder" Content="📂" Width="34"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenPcccFolder_Click"
+                                            ToolTip="Mở thư mục Thư Viện PCCC trong File Explorer"/>
                                 </Grid>
-
-
-
-                                <TextBlock Text="Chọn Block PCCC cần chèn vào bản vẽ:" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
-
-                                <ComboBox x:Name="cbPcccCatalog" Style="{StaticResource DarkComboBoxStyle}" Margin="0,0,0,6">
-
-                                    <ComboBoxItem Content="[Sprinkler] Đầu phun Sprinkler quay xuống (Sprinkler_Pendant.dwg)" IsSelected="True"/>
-
-                                    <ComboBoxItem Content="[Sprinkler] Đầu phun Sprinkler quay lên (Sprinkler_Upright.dwg)"/>
-
-                                    <ComboBoxItem Content="[Sprinkler] Đầu phun Sprinkler gắn tường (Sprinkler_Sidewall.dwg)"/>
-
-                                    <ComboBoxItem Content="[Vách Tường] Tủ chữa cháy vách tường 800x600 (Tu_Chua_Chay_Vach_Tuong.dwg)"/>
-
-                                    <ComboBoxItem Content="[Bình Cứu Hỏa] Bình bột ABC MFZ4 (Binh_MFZ4_Bot.dwg)"/>
-
-                                    <ComboBoxItem Content="[Bình Cứu Hỏa] Bình khí CO2 MT3 (Binh_MT3_CO2.dwg)"/>
-
-                                    <ComboBoxItem Content="[Van PCCC] Cụm van báo động Alarm Valve (Van_Bao_Dong.dwg)"/>
-
-                                    <ComboBoxItem Content="[Van PCCC] Cụm van giảm áp đường ống (Van_Giam_Ap.dwg)"/>
-
-                                    <ComboBoxItem Content="[Ngoài Nhà] Họng tiếp nước 2 ngã D65 (Hong_Tiep_Nuoc_2Nga.dwg)"/>
-
-                                    <ComboBoxItem Content="[Báo Cháy] Đầu báo khói quang điện (Dau_Bao_Khoi.dwg)"/>
-
-                                    <ComboBoxItem Content="[Báo Cháy] Đầu báo nhiệt gia tăng (Dau_Bao_Nhiet.dwg)"/>
-
-                                    <ComboBoxItem Content="[Báo Cháy] Nút nhấn báo cháy khẩn cấp (Nut_Nhan_Khan.dwg)"/>
-
-                                    <ComboBoxItem Content="[Báo Cháy] Cụm chuông - đèn báo cháy (Chuong_Den_Bao_Chay.dwg)"/>
-
-                                </ComboBox>
-
-
-
-                                <CheckBox x:Name="chkDrawBlockCoverage" Content="Vẽ kèm vòng tròn bán kính bảo vệ (R) trên layer PCCC_BAN_KINH_BAO_VE" 
-
-                                          Foreground="{DynamicResource TextSecondary}" FontSize="10" IsChecked="True" Margin="0,0,0,8"/>
-
-
-
-                                <Button x:Name="btnInsertPcccBlock" Content="⚡ Chọn Điểm Đặt &amp; Chèn Block Vào CAD" 
-
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnInsertPcccBlock_Click"/>
-
+                                <StackPanel Visibility="Collapsed">
+                                    <TextBox x:Name="txtPcccLibPath" Text=""/>
+                                    <Button x:Name="btnReloadPcccCatalog" Click="BtnReloadPcccCatalog_Click"/>
+                                    <ComboBox x:Name="cbPcccCatalog"/>
+                                    <CheckBox x:Name="chkDrawBlockCoverage" IsChecked="True"/>
+                                    <Button x:Name="btnInsertPcccBlock" Click="BtnInsertPcccBlock_Click"/>
+                                </StackPanel>
                             </StackPanel>
 
                         </Expander>
@@ -4940,6 +4799,167 @@
 
 
 
+                <!-- 4R. GIAO DIỆN TAB TIỆN ÍCH (CỬA SỔ CHUYÊN CHẠY 3D MEP & ĐỒNG BỘ CAO ĐỘ) -->
+                <Border x:Name="pnlMepUtilities" Style="{StaticResource FluidCardStyle}" Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Stretch">
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🧊 TIỆN ÍCH 3D &amp; KIỂM TRA MEP" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentCyan}"/>
+                                <Border Background="#FF9100" CornerRadius="3" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="3D STUDIO" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                </Border>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Nhóm 1: Cửa sổ chuyên chạy 3D MEP -->
+                        <Expander x:Name="expUtilities3D" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True" Margin="0,0,0,8">
+                            <Expander.Header>
+                                <DockPanel HorizontalAlignment="Stretch">
+                                    <TextBlock Text="🧊 XEM 3D &amp; KIỂM TRA VA CHẠM 5 HỆ MEP" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource AccentCyan}"/>
+                                    <Border Background="#00E676" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="6,0,0,0">
+                                        <TextBlock Text="60 FPS" FontSize="8" FontWeight="Bold" Foreground="#12161F"/>
+                                    </Border>
+                                </DockPanel>
+                            </Expander.Header>
+                            <StackPanel HorizontalAlignment="Stretch">
+                                <TextBlock Text="Dựng trực tiếp mô hình 3D cho Thang máng cáp, Ống điện (uPVC/EMT/IMC/FMC), Ống gió &amp; Ống đồng ĐHKK, PCCC, Cấp thoát nước kèm nền 2D (Z=0) và phát hiện va chạm tự động."
+                                           FontSize="9.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                <!-- Nút mở BIM 3D Studio PBR chuẩn Revit (App GPU WebGL2 + Cầu nối 2 chiều AutoCAD) -->
+                                <Button x:Name="btnOpenMep3DAll" Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnOpenMep3DAll_Click" Padding="8,10" Margin="0,0,0,6"
+                                        ToolTip="Mở Cửa sổ BIM 3D Studio chuẩn Revit/BIM 360 (GPU PBR ánh kim, bóng đổ mềm, viền nét CAD, TMC rỗng chữ U + Co cong mượt 24 đoạn, ViewCube, Đo 3D, Section Cut, đồng bộ 2 chiều AutoCAD) — Lệnh tắt: NTT3D">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="🧊 MỞ BIM 3D STUDIO (REVIT PBR) [NTT3D]" FontWeight="Bold" FontSize="11" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="LOD400 • Ánh kim PBR • Bóng đổ • ViewCube • Đo 3D • Live CAD" FontSize="8.5" Opacity="0.88" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- 2 nút phụ: Quét vùng chọn & WPF 3D Offline -->
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnOpenMep3DSelection" Content="🎯 3D Vùng Chọn"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,7" FontSize="10.5" FontWeight="SemiBold"
+                                            Click="BtnOpenMep3DSelection_Click"
+                                            ToolTip="Quét chọn 1 vùng/phòng trên CAD để mở BIM 3D Studio cực nhanh (Lệnh NTT3DSEL)"/>
+                                    <Button Grid.Column="2" x:Name="btnOpenMep3DWebGL" Content="🪟 WPF 3D (Offline)"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,7" FontSize="10.5" FontWeight="SemiBold"
+                                            BorderBrush="#FF9100" Foreground="#FFB74D"
+                                            Click="BtnOpenMep3DWebGL_Click"
+                                            ToolTip="Mở cửa sổ WPF 3D Native DirectX chạy 100% offline trực tiếp bên trong AutoCAD"/>
+                                </Grid>
+
+                                <!-- Ngăn kéo thu gọn: Cao độ mặc định & cài đặt 3D -->
+                                <Expander x:Name="exp3DDefaultElevs" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,2">
+                                    <Expander.Header>
+                                        <TextBlock Text="⚙ Cao độ mặc định &amp; Cài đặt Va chạm 3D" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Expander.Header>
+                                    <StackPanel Margin="0,4,0,0">
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Thang máng cáp (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevTmc" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Ống điện (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevConduit" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Ống gió ĐHKK (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevDuct" Style="{StaticResource DarkTextBoxStyle}" Text="+3.00m"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Ống đồng ĐHKK (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevHvacPipe" Style="{StaticResource DarkTextBoxStyle}" Text="+3.10m"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Ống PCCC (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevFire" Style="{StaticResource DarkTextBoxStyle}" Text="+3.40m"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Cấp nước CTN (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevSupply" Style="{StaticResource DarkTextBoxStyle}" Text="+3.30m"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Thoát nước CTN (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DElevDrain" Style="{StaticResource DarkTextBoxStyle}" Text="+2.85m"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Trần tham chiếu (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                                <TextBox x:Name="txt3DCeilingHeight" Style="{StaticResource DarkTextBoxStyle}" Text="+3.60m"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Margin="0,0,0,6">
+                                            <TextBlock Text="Dung sai kiểm tra va chạm (mm):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="txt3DClashTol" Style="{StaticResource DarkTextBoxStyle}" Text="10"/>
+                                        </StackPanel>
+
+                                        <CheckBox x:Name="chk3DIncludeArch" Content="Hiển thị nền mặt bằng kiến trúc 2D tại Z=0"
+                                                  IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="10.5"/>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Nhóm 2: Gán nhanh Cao độ EL hàng loạt cho đối tượng CAD -->
+                        <Expander x:Name="expUtilitiesBatchElev" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
+                            <Expander.Header>
+                                <TextBlock Text="📏 GÁN NHANH CAO ĐỘ (EL) HÀNG LOẠT [NTTEL]" FontWeight="Bold" FontSize="10.5" Foreground="#FF9100"/>
+                            </Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Gán/cập nhật cao độ EL (XData chuẩn 3D) cho nhiều đoạn ống gió, PCCC, CTN, TMC hoặc ống điện cùng lúc trên bản vẽ."
+                                           FontSize="9.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" x:Name="txtBatchElevAssign" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                             ToolTip="Nhập cao độ cần gán (VD: +3.20m, +2.85m, +3400mm)"/>
+                                    <Button Grid.Column="2" x:Name="btnBatchAssignElev" Content="📌 Quét Chọn &amp; Gán"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="10,6" FontSize="10.5" FontWeight="SemiBold"
+                                            Click="BtnBatchAssignElev_Click"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+
                 <!-- 4P. PHÂN HỆ ĐIỆN (ĐÃ NẠP CODE ĐẦY ĐỦ - HOẠT ĐỘNG HOÀN TOÀN) -->
 
                 <StackPanel x:Name="pnlModuleElectrical" Visibility="Visible" HorizontalAlignment="Stretch">
@@ -4961,377 +4981,227 @@
 
                         <StackPanel HorizontalAlignment="Stretch">
 
-                            <!-- 1-Click Action: Vẽ Thang Máng Cáp Live Block Động -->
-                            <Button x:Name="btnQuickRouteTmc" Style="{StaticResource FluidConfigButtonStyle}" 
-                                    Click="BtnQuickRouteTmc_Click" ToolTip="Vẽ Thang Máng Cáp trực quan thời gian thực (Live Dynamic Jig): Rê chuột dãn máng, click hiện ngay" 
-                                    Padding="8,8" Margin="0,0,0,8"
-                                    Background="#004D40" BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1.2">
-                                <Grid HorizontalAlignment="Stretch">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="⚡" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="#FFD600"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="VẼ THANG MÁNG CÁP (LIVE JIG ĐỘNG)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}"/>
-                                        <TextBlock Text="Kéo dãn Block động theo con trỏ chuột trong thời gian thực" FontSize="9" Foreground="#94A3B8"/>
-                                    </StackPanel>
-                                    <Border Grid.Column="2" Background="{DynamicResource AccentCyan}" CornerRadius="3" Padding="4,1" VerticalAlignment="Center">
-                                        <TextBlock Text="LIVE JIG" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource BgPrimary}"/>
-                                    </Border>
-                                </Grid>
-                            </Button>
-
-
-
-                            <!-- Loại Máng Cáp (Ẩn đi vì đã chuyển thành 3 nút bấm trực tiếp bên ngoài) -->
-
+                            <!-- Loại Máng Cáp (Ẩn đi vì đã chuyển thành 3 nút bấm trực tiếp bên dưới) -->
                             <ComboBox x:Name="cbTmcType" Visibility="Collapsed">
-
                                 <ComboBoxItem Content="Máng cáp (Cable Trunking - Kín trơn có nắp)" IsSelected="True"/>
-
                                 <ComboBoxItem Content="Thang cáp (Cable Ladder - Bậc thang đều 250mm)"/>
-
                                 <ComboBoxItem Content="Khay cáp (Perforated Tray - Đột lỗ thoát nhiệt)"/>
-
                             </ComboBox>
 
-
-
-                            <!-- Thông số Kích thước W x H -->
-
-                            <Grid Margin="0,0,0,6">
-
+                            <!-- Hàng 1: Thông số Kích thước W x H -->
+                            <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
-
                                     <ColumnDefinition Width="*"/>
-
                                     <ColumnDefinition Width="6"/>
-
                                     <ColumnDefinition Width="*"/>
-
                                 </Grid.ColumnDefinitions>
-
                                 <StackPanel Grid.Column="0">
-
                                     <TextBlock Text="Bề rộng W (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
                                     <ComboBox x:Name="cbTmcWidth" Style="{StaticResource DarkComboBoxStyle}" IsEditable="True"
-
                                               SelectionChanged="OnTmcDimensionSelectionChanged" LostFocus="OnTmcDimensionChanged">
-
                                         <ComboBoxItem Content="100"/>
-
                                         <ComboBoxItem Content="150"/>
-
                                         <ComboBoxItem Content="200"/>
-
                                         <ComboBoxItem Content="250"/>
-
                                         <ComboBoxItem Content="300" IsSelected="True"/>
-
                                         <ComboBoxItem Content="350"/>
-
                                         <ComboBoxItem Content="400"/>
-
                                         <ComboBoxItem Content="450"/>
-
                                         <ComboBoxItem Content="500"/>
-
                                         <ComboBoxItem Content="600"/>
-
                                         <ComboBoxItem Content="800"/>
-
                                         <ComboBoxItem Content="1000"/>
-
                                     </ComboBox>
-
                                 </StackPanel>
-
                                 <StackPanel Grid.Column="2">
-
                                     <TextBlock Text="Chiều cao H (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
                                     <ComboBox x:Name="cbTmcHeight" Style="{StaticResource DarkComboBoxStyle}" IsEditable="True"
-
                                               SelectionChanged="OnTmcDimensionSelectionChanged" LostFocus="OnTmcDimensionChanged">
-
                                         <ComboBoxItem Content="50"/>
-
                                         <ComboBoxItem Content="75"/>
-
                                         <ComboBoxItem Content="100" IsSelected="True"/>
-
                                         <ComboBoxItem Content="150"/>
-
                                         <ComboBoxItem Content="200"/>
-
                                     </ComboBox>
-
                                 </StackPanel>
-
                             </Grid>
 
-
-
-                            <!-- Nút cập nhật kích thước Block đang chọn -->
-
-                            <Button x:Name="btnUpdateSelectedTmc" Content="🔄 Cập Nhật Kích Thước Block Đang Chọn" 
-
-                                    Style="{StaticResource FluidConfigButtonStyle}" 
-
-                                    Background="#00838F" Foreground="White" BorderThickness="0"
-
-                                    Click="BtnUpdateSelectedTmc_Click" Margin="0,0,0,8"
-
-                                    ToolTip="Cập nhật kích thước Block Thang Máng Cáp trên bản vẽ theo đúng thông số W x H vừa chọn/nhập (Lệnh NTTTMCUPDATE)"/>
-
-
-
-                            <!-- Bước giá treo ti ren Unistrut -->
-
-                            <Grid Margin="0,0,0,8">
-
-                                <Grid.ColumnDefinitions>
-
-                                    <ColumnDefinition Width="*"/>
-
-                                    <ColumnDefinition Width="6"/>
-
-                                    <ColumnDefinition Width="*"/>
-
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0">
-
-                                    <TextBlock Text="Khoảng cách giá treo (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                    <TextBox x:Name="txtTmcSupportSpacing" Style="{StaticResource DarkTextBoxStyle}" Text="1.5"/>
-
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2">
-
-                                    <TextBlock Text="Độ dày tole tôn (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                    <TextBox x:Name="txtTmcThickness" Style="{StaticResource DarkTextBoxStyle}" Text="1.5"/>
-
-                                </StackPanel>
-
-                            </Grid>
-
-                            <!-- Cao độ lắp đặt TMC & Chiều dài 1 cây máng chuẩn theo spec điện -->
-
-                            <Grid Margin="0,0,0,8">
-
-                                <Grid.ColumnDefinitions>
-
-                                    <ColumnDefinition Width="*"/>
-
-                                    <ColumnDefinition Width="6"/>
-
-                                    <ColumnDefinition Width="*"/>
-
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0">
-
-                                    <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                    <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                             ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
-
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2">
-
-                                    <TextBlock Text="Chiều dài 1 cây (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-
-                                    <TextBox x:Name="txtTmcStandardLength" Style="{StaticResource DarkTextBoxStyle}" Text="2.5"
-                                             ToolTip="Chiều dài tiêu chuẩn 1 cây thang/máng theo spec điện (VD: 2.5m hoặc 3.0m) để chia số cây trong bảng BOQ"/>
-
-                                </StackPanel>
-
-                            </Grid>
-
-
-
-                            <CheckBox x:Name="chkTmcInsertSupports" Content="Tự động rải Block giá treo Unistrut (NTT-GIADO)" 
-
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
-
-                            <CheckBox x:Name="chkTmcAddAnnotations" Content="Tự động đánh nhãn kích thước WxH &amp; Cao độ" 
-
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
-
-                            <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú TMC (áp dụng cho cả tuyến mới & nhãn đã vẽ) -->
+                            <!-- Hàng 2: Cao độ lắp đặt (EL/BOP) đưa ra ngoài ngay dưới W x H -->
                             <StackPanel Margin="0,0,0,8">
-                                <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox Grid.Column="0" x:Name="cbTmcDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbTmcDrawScale_SelectionChanged">
-                                        <ComboBoxItem Content="1/1 (Cỡ chữ 2.5mm)" Tag="2.5"/>
-                                        <ComboBoxItem Content="1/10 (Cỡ chữ 25mm)" Tag="25"/>
-                                        <ComboBoxItem Content="1/20 (Cỡ chữ 50mm)" Tag="50"/>
-                                        <ComboBoxItem Content="1/50 (Cỡ chữ 100mm)" Tag="100"/>
-                                        <ComboBoxItem Content="1/100 (Cỡ chữ 200mm - Chuẩn MB)" Tag="200" IsSelected="True"/>
-                                        <ComboBoxItem Content="1/150 (Cỡ chữ 300mm)" Tag="300"/>
-                                        <ComboBoxItem Content="1/200 (Cỡ chữ 400mm)" Tag="400"/>
-                                    </ComboBox>
-                                    <Button Grid.Column="2" x:Name="btnApplyTmcTextScale" Content="🔄" Width="32"
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyTmcTextScale_Click"
-                                            ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ TMC vừa chọn"/>
-                                </Grid>
+                                <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                         ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
                             </StackPanel>
 
+                            <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Giá treo, Dày tôn, Dài cây, Nhãn, Cỡ chữ, Tiện ích) -->
+                            <Expander x:Name="expTmcAdvanced" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,8">
+                                <Expander.Header>
+                                    <TextBlock Text="⚙ Tùy chọn nâng cao (Giá treo, Dày tôn, Cỡ chữ, Tiện ích)" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                </Expander.Header>
+                                <StackPanel Margin="0,4,0,0">
+                                    <!-- Bước giá treo ti ren Unistrut & Độ dày tole -->
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Khoảng cách giá treo (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="txtTmcSupportSpacing" Style="{StaticResource DarkTextBoxStyle}" Text="1.5"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Độ dày tole tôn (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="txtTmcThickness" Style="{StaticResource DarkTextBoxStyle}" Text="1.5"/>
+                                        </StackPanel>
+                                    </Grid>
 
+                                    <!-- Chiều dài 1 cây chuẩn theo spec điện -->
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="Chiều dài 1 cây (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <TextBox x:Name="txtTmcStandardLength" Style="{StaticResource DarkTextBoxStyle}" Text="2.5"
+                                                 ToolTip="Chiều dài tiêu chuẩn 1 cây thang/máng theo spec điện (VD: 2.5m hoặc 3.0m) để chia số cây trong bảng BOQ"/>
+                                    </StackPanel>
 
-                            <!-- 3 Nút Vẽ TMC theo từng loại: Khay cáp, Trunking, Thang điện (Xếp 1 hàng ngang bo góc 6px) -->
+                                    <CheckBox x:Name="chkTmcInsertSupports" Content="Tự động rải Block giá treo Unistrut (NTT-GIADO)"
+                                              IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
+                                    <CheckBox x:Name="chkTmcAddAnnotations" Content="Tự động đánh nhãn kích thước WxH &amp; Cao độ"
+                                              IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
 
+                                    <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú TMC -->
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="5"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0" x:Name="cbTmcDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbTmcDrawScale_SelectionChanged">
+                                                <ComboBoxItem Content="1/1 (Cỡ chữ 2.5mm)" Tag="2.5"/>
+                                                <ComboBoxItem Content="1/10 (Cỡ chữ 25mm)" Tag="25"/>
+                                                <ComboBoxItem Content="1/20 (Cỡ chữ 50mm)" Tag="50"/>
+                                                <ComboBoxItem Content="1/50 (Cỡ chữ 100mm)" Tag="100"/>
+                                                <ComboBoxItem Content="1/100 (Cỡ chữ 200mm - Chuẩn MB)" Tag="200" IsSelected="True"/>
+                                                <ComboBoxItem Content="1/150 (Cỡ chữ 300mm)" Tag="300"/>
+                                                <ComboBoxItem Content="1/200 (Cỡ chữ 400mm)" Tag="400"/>
+                                            </ComboBox>
+                                            <Button Grid.Column="2" x:Name="btnApplyTmcTextScale" Content="🔄" Width="32"
+                                                    Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyTmcTextScale_Click"
+                                                    ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ TMC vừa chọn"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- Tiện ích phụ: Cập nhật Block đang chọn, Vẽ theo Polyline, Live Jig -->
+                                    <Button x:Name="btnUpdateSelectedTmc" Content="🔄 Cập Nhật Kích Thước Block Đang Chọn"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            Background="#00838F" Foreground="White" BorderThickness="0"
+                                            Click="BtnUpdateSelectedTmc_Click" Margin="0,0,0,6"
+                                            ToolTip="Cập nhật kích thước Block Thang Máng Cáp trên bản vẽ theo đúng thông số W x H vừa chọn/nhập (Lệnh NTTTMCUPDATE)"/>
+
+                                    <Button x:Name="btnRouteTmcAlongPl"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            Background="#E65100" Foreground="White" BorderThickness="0"
+                                            Click="BtnRouteTmcAlongPl_Click" Margin="0,0,0,6"
+                                            Padding="8,6"
+                                            ToolTip="Chọn đường Polyline tim máng: Tự động chạy Block động, bo co 90/45 và rải giá treo 1.5m (Lệnh NTTTMCROUTE)">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="📐" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Vẽ Tuyến TMC Theo Polyline (Tự Bo Co &amp; Giá Đỡ)" FontWeight="SemiBold" FontSize="11"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button x:Name="btnQuickRouteTmc" Style="{StaticResource FluidConfigButtonStyle}"
+                                            Click="BtnQuickRouteTmc_Click" ToolTip="Vẽ Thang Máng Cáp trực quan thời gian thực (Live Dynamic Jig): Rê chuột dãn máng, click hiện ngay"
+                                            Padding="8,7" Margin="0,0,0,2"
+                                            Background="#004D40" BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1.2">
+                                        <Grid HorizontalAlignment="Stretch">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="⚡" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="#FFD600"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="VẼ THANG MÁNG CÁP (LIVE JIG ĐỘNG)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}"/>
+                                                <TextBlock Text="Kéo dãn Block động theo con trỏ chuột trong thời gian thực" FontSize="9" Foreground="#94A3B8"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Background="{DynamicResource AccentCyan}" CornerRadius="3" Padding="4,1" VerticalAlignment="Center">
+                                                <TextBlock Text="LIVE JIG" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource BgPrimary}"/>
+                                            </Border>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Expander>
+
+                            <!-- 3 Nút Vẽ TMC theo từng loại: Khay cáp, Trunking, Thang điện -->
                             <Grid Margin="0,0,0,8" HorizontalAlignment="Stretch">
-
                                 <Grid.ColumnDefinitions>
-
                                     <ColumnDefinition Width="*"/>
-
                                     <ColumnDefinition Width="5"/>
-
                                     <ColumnDefinition Width="*"/>
-
                                     <ColumnDefinition Width="5"/>
-
                                     <ColumnDefinition Width="*"/>
-
                                 </Grid.ColumnDefinitions>
 
-
-
                                 <!-- Nút 1: Khay Cáp -->
-
-                                <Button Grid.Column="0" x:Name="btnDrawTray" 
-
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" 
-
-                                        Click="BtnDrawTray_Click" 
-
+                                <Button Grid.Column="0" x:Name="btnDrawTray"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnDrawTray_Click"
                                         Padding="2,7"
-
                                         ToolTip="Vẽ Khay Cáp (Perforated Cable Tray) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: KC / NTTTMCTRAY)">
-
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-
                                         <TextBlock Text="📐" FontSize="13" HorizontalAlignment="Center"/>
-
                                         <TextBlock Text="Khay Cáp [KC]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
-
                                     </StackPanel>
-
                                 </Button>
-
-
 
                                 <!-- Nút 2: Trunking -->
-
-                                <Button Grid.Column="2" x:Name="btnDrawTrunking" 
-
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" 
-
-                                        Click="BtnDrawTrunking_Click" 
-
+                                <Button Grid.Column="2" x:Name="btnDrawTrunking"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnDrawTrunking_Click"
                                         Padding="2,7"
-
                                         ToolTip="Vẽ Máng Cáp (Cable Trunking) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: TK / NTTTMCTRUNKING)">
-
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-
                                         <TextBlock Text="⚡" FontSize="13" HorizontalAlignment="Center"/>
-
                                         <TextBlock Text="Trunking [TK]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
-
                                     </StackPanel>
-
                                 </Button>
-
-
 
                                 <!-- Nút 3: Thang Điện -->
-
-                                <Button Grid.Column="4" x:Name="btnDrawLadder" 
-
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" 
-
-                                        Click="BtnDrawLadder_Click" 
-
+                                <Button Grid.Column="4" x:Name="btnDrawLadder"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}"
+                                        Click="BtnDrawLadder_Click"
                                         Padding="2,7"
-
                                         ToolTip="Vẽ Thang Điện (Cable Ladder) độc lập — bấm chuyển hệ ngay không cần ESC (Lệnh tắt: TC / NTTTMCLADDER)">
-
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-
                                         <TextBlock Text="🚀" FontSize="13" HorizontalAlignment="Center"/>
-
                                         <TextBlock Text="Thang [TC]" FontWeight="Bold" FontSize="10.5" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
-
                                     </StackPanel>
-
                                 </Button>
-
                             </Grid>
 
-
-
-                            <!-- Nút vẽ tự động theo Polyline -->
-
-                            <Button x:Name="btnRouteTmcAlongPl" 
-
-                                    Style="{StaticResource FluidConfigButtonStyle}" 
-
-                                    Background="#E65100" Foreground="White" BorderThickness="0"
-
-                                    Click="BtnRouteTmcAlongPl_Click" Margin="0,0,0,6"
-
-                                    Padding="8,6"
-
-                                    ToolTip="Chọn đường Polyline tim máng: Tự động chạy Block động, bo co 90/45 và rải giá treo 1.5m (Lệnh NTTTMCROUTE)">
-
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-
-                                    <TextBlock Text="📐" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-
-                                    <TextBlock Text="Vẽ Tuyến TMC Theo Polyline (Tự Bo Co &amp; Giá Đỡ)" FontWeight="SemiBold" FontSize="11"/>
-
-                                </StackPanel>
-
-                            </Button>
-
-
-
                             <!-- Nút xuất bảng bóc tách khối lượng -->
-
-                            <Button x:Name="btnDrawTmcBOMTable" Content="📋 Xuất Bảng Bóc Tách Khối Lượng Vào CAD" 
-
-                                    Style="{StaticResource FluidConfigButtonStyle}" 
-
+                            <Button x:Name="btnDrawTmcBOMTable" Content="📋 Xuất Bảng Bóc Tách Khối Lượng Vào CAD"
+                                    Style="{StaticResource FluidConfigButtonStyle}"
                                     Click="BtnDrawTmcBOMTable_Click" Margin="0,0,0,4"
-
                                     ToolTip="Bóc tách tổng chiều dài, số lượng phụ kiện co/cút, số giá treo và xuất Table CAD (Lệnh NTTTMCBOM)"/>
 
-
-
-                            <!-- Nút mở thư viện block Điện / Thang máng -->
-
-                            <Button x:Name="btnOpenTmcFolder" Content="📂 Mở Thư Viện Block Thang Máng Cáp" 
-
-                                    Style="{StaticResource FluidConfigButtonStyle}" 
-
-                                    Click="BtnOpenTmcFolder_Click" Margin="0,0,0,2"
-
-                                    ToolTip="Mở thư mục chứa các Block DWG Thang máng, co lượn, tê cút, giá treo"/>
+                            <!-- Tìm kiếm & Chèn nhanh Block Thang Máng Cáp -->
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" x:Name="btnSearchTmcBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block Thang Máng Cáp"
+                                        Tag="ELEC|Thang máng" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnOpenQuickBlockByTag_Click"
+                                        ToolTip="Tìm kiếm &amp; chèn nhanh Block Thang cáp, Máng cáp, Co lượn, Tê, Côn thu, Giá đỡ (có Thumbnail DWG)"/>
+                                <Button Grid.Column="2" x:Name="btnOpenTmcFolder" Content="📂" Width="34"
+                                        Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenTmcFolder_Click"
+                                        ToolTip="Mở thư mục Thư Viện Thang Máng Cáp trong File Explorer"/>
+                            </Grid>
 
                         </StackPanel>
 
@@ -5432,6 +5302,11 @@
                                 </Grid>
 
                             </Button>
+
+                            <Button x:Name="btnSearchPanelBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block Tủ Điện / Box / Thiết Bị SĐNL"
+                                    Tag="ELEC|Box &amp; Tủ điện" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Click="BtnOpenQuickBlockByTag_Click" Margin="0,8,0,0"
+                                    ToolTip="Mở nhanh trình tìm kiếm Block Box điện, Vỏ tủ, MCB/MCCB, Đèn báo pha..."/>
 
                         </StackPanel>
 
@@ -5617,109 +5492,147 @@
                     <Expander x:Name="expElectricalConduit" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
                         <Expander.Header>
                             <DockPanel HorizontalAlignment="Stretch">
-                                <TextBlock Text="🔌 THIẾT KẾ &amp; VẼ ỐNG ĐIỆN &amp; RUỘT GÀ (D16–D40)" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentCyan}"/>
+                                <TextBlock Text="🔌 THIẾT KẾ &amp; VẼ ỐNG ĐIỆN &amp; ỐNG THÉP (D16–D50)" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource AccentCyan}"/>
                                 <Border Background="#FF9100" CornerRadius="4" Padding="5,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBlock Text="107 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="267 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
                                 </Border>
                             </DockPanel>
                         </Expander.Header>
 
                         <StackPanel HorizontalAlignment="Stretch">
-                            <!-- Hàng 1: Đường kính & Chế độ góc/nhánh -->
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="0.75*"/>
-                                    <ColumnDefinition Width="6"/>
-                                    <ColumnDefinition Width="1.25*"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Đường kính ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <ComboBox x:Name="cbConduitDiam" Style="{StaticResource DarkComboBoxStyle}">
-                                        <ComboBoxItem Content="D16 (Ø16mm)"/>
-                                        <ComboBoxItem Content="D20 (Ø20mm)" IsSelected="True"/>
-                                        <ComboBoxItem Content="D25 (Ø25mm)"/>
-                                        <ComboBoxItem Content="D32 (Ø32mm)"/>
-                                        <ComboBoxItem Content="D40 (Ø40mm)"/>
-                                    </ComboBox>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Góc cua &amp; Rẽ nhánh:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <ComboBox x:Name="cbConduitJunctionMode" Style="{StaticResource DarkComboBoxStyle}">
-                                        <ComboBoxItem Content="Uốn/Co góc + Rẽ nhánh Box V240" IsSelected="True"/>
-                                        <ComboBoxItem Content="Toàn bộ Hộp chia ngả V240 (2L/3)"/>
-                                    </ComboBox>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Hàng 2: Loại kẹp & Cao độ -->
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.15*"/>
-                                    <ColumnDefinition Width="6"/>
-                                    <ColumnDefinition Width="0.85*"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Loại kẹp giữ ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <ComboBox x:Name="cbConduitClampKind" Style="{StaticResource DarkComboBoxStyle}">
-                                        <ComboBoxItem Content="Kẹp chữ C đế vít (V280)" IsSelected="True"/>
-                                        <ComboBoxItem Content="Kẹp Omega 2 tai"/>
-                                    </ComboBox>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Cao độ (EL):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <TextBox x:Name="txtConduitElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                             ToolTip="Cao độ tuyến ống điện (mặc định +3.20m khớp với TMC) — chỉ đấu nối &amp; chèn đầu răng TMC khi cùng cao độ"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Hàng 3: Bước kẹp & Chiều dài 1 cây ống -->
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="6"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Bước rải kẹp (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <TextBox x:Name="txtConduitClampSpacing" Style="{StaticResource DarkTextBoxStyle}" Text="1.2"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Dài 1 cây ống (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <TextBox x:Name="txtConduitStickLen" Style="{StaticResource DarkTextBoxStyle}" Text="2.92"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Tùy chọn tự động rải phụ kiện -->
-                            <CheckBox x:Name="chkConduitCouplings" Content="Tự động rải Măng sông nối trơn (E242) mỗi cây"
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
-                            <CheckBox x:Name="chkConduitClamps" Content="Tự động rải Kẹp giữ ống (Ống cứng &amp; Ruột gà)"
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
-                            <CheckBox x:Name="chkConduitAnnot" Content="Tự động đánh nhãn gọn (PVC Ø / FLEX Ø)"
-                                      IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
-
-                            <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú Ống Điện (áp dụng cho cả tuyến mới & nhãn đã vẽ) -->
+                            <!-- Hàng 0: Chọn nhanh Hệ ống (Nhựa uPVC | Thép EMT | Thép IMC) -->
                             <StackPanel Margin="0,0,0,8">
-                                <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú (Ø/Ø):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <TextBlock Text="Hệ ống &amp; Vật liệu:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <ComboBox Grid.Column="0" x:Name="cbConduitDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbConduitDrawScale_SelectionChanged">
-                                        <ComboBoxItem Content="1/1 (Cỡ chữ 2.5mm)" Tag="2.5"/>
-                                        <ComboBoxItem Content="1/10 (Cỡ chữ 25mm)" Tag="25"/>
-                                        <ComboBoxItem Content="1/20 (Cỡ chữ 50mm)" Tag="50"/>
-                                        <ComboBoxItem Content="1/50 (Cỡ chữ 100mm)" Tag="100"/>
-                                        <ComboBoxItem Content="1/100 (Cỡ chữ 200mm - Chuẩn MB)" Tag="200" IsSelected="True"/>
-                                        <ComboBoxItem Content="1/150 (Cỡ chữ 300mm)" Tag="300"/>
-                                        <ComboBoxItem Content="1/200 (Cỡ chữ 400mm)" Tag="400"/>
-                                    </ComboBox>
-                                    <Button Grid.Column="2" x:Name="btnApplyConduitTextScale" Content="🔄" Width="32"
-                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyConduitTextScale_Click"
-                                            ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ Ống Điện vừa chọn"/>
+                                    <Button Grid.Column="0" x:Name="btnConduitMatPvc" Content="Nhựa uPVC" Height="30" Padding="4,2"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            Background="#2A2210" BorderBrush="#FF9100" Foreground="#FFB74D" FontWeight="SemiBold" FontSize="10.5"
+                                            Click="BtnConduitMaterial_Click" Tag="PVC"
+                                            ToolTip="Ống nhựa cứng uPVC &amp; Ruột gà nhựa (D16–D40, cây 2.92m)"/>
+                                    <Button Grid.Column="2" x:Name="btnConduitMatEmt" Content="Thép EMT" Height="30" Padding="4,2"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            FontSize="10.5"
+                                            Click="BtnConduitMaterial_Click" Tag="EMT"
+                                            ToolTip="Ống thép trơn bắt vít EMT &amp; Ruột gà lõi thép FMC (D20–D50 / 1/2&quot;–1-1/2&quot;, cây 3.05m)"/>
+                                    <Button Grid.Column="4" x:Name="btnConduitMatImc" Content="Thép IMC" Height="30" Padding="4,2"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            FontSize="10.5"
+                                            Click="BtnConduitMaterial_Click" Tag="IMC"
+                                            ToolTip="Ống thép ren IMC &amp; Ruột gà lõi thép FMC (D20–D50 / 1/2&quot;–1-1/2&quot;, cây 3.05m)"/>
                                 </Grid>
                             </StackPanel>
+
+                            <!-- Hàng 1: Đường kính ống (kéo dài full-width dễ chọn nhanh) -->
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="Đường kính ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <ComboBox x:Name="cbConduitDiam" Style="{StaticResource DarkComboBoxStyle}">
+                                    <ComboBoxItem Content="D16 (Ø16mm)" Tag="16"/>
+                                    <ComboBoxItem Content="D20 (Ø20mm)" Tag="20" IsSelected="True"/>
+                                    <ComboBoxItem Content="D25 (Ø25mm)" Tag="25"/>
+                                    <ComboBoxItem Content="D32 (Ø32mm)" Tag="32"/>
+                                    <ComboBoxItem Content="D40 (Ø40mm)" Tag="40"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <!-- Hàng 2: Cao độ (EL) đưa ra ngoài ngay dưới Đường kính ống -->
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="Cao độ (EL):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                <TextBox x:Name="txtConduitElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                         ToolTip="Cao độ tuyến ống điện (mặc định +3.20m khớp với TMC) — chỉ đấu nối &amp; chèn đầu răng TMC khi cùng cao độ"/>
+                            </StackPanel>
+
+                            <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Góc cua, Kẹp, Bước kẹp, Dài cây, Nhãn, Cỡ chữ) -->
+                            <Expander x:Name="expConduitAdvanced" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,8">
+                                <Expander.Header>
+                                    <TextBlock Text="⚙ Tùy chọn nâng cao (Góc, Kẹp, Bước, Cỡ chữ)" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                </Expander.Header>
+                                <StackPanel Margin="0,4,0,0">
+                                    <!-- Góc cua & Rẽ nhánh -->
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="Góc cua &amp; Rẽ nhánh:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <ComboBox x:Name="cbConduitJunctionMode" Style="{StaticResource DarkComboBoxStyle}">
+                                            <ComboBoxItem Content="Uốn/Co góc + Rẽ nhánh Box V240" IsSelected="True"/>
+                                            <ComboBoxItem Content="Toàn bộ Hộp chia ngả V240 (2L/3)"/>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <!-- Loại kẹp giữ ống -->
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="Loại kẹp giữ ống:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <ComboBox x:Name="cbConduitClampKind" Style="{StaticResource DarkComboBoxStyle}">
+                                            <ComboBoxItem Content="Kẹp chữ C đế vít (V280)" IsSelected="True"/>
+                                            <ComboBoxItem Content="Kẹp Omega 2 tai"/>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <!-- Bước kẹp & Chiều dài 1 cây ống -->
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Bước rải kẹp (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="txtConduitClampSpacing" Style="{StaticResource DarkTextBoxStyle}" Text="1.2"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Dài 1 cây ống (m):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="txtConduitStickLen" Style="{StaticResource DarkTextBoxStyle}" Text="2.92"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Tùy chọn tự động rải phụ kiện (Măng sông E242 & Auto-Erase mặc định luôn chạy ngầm) -->
+                                    <CheckBox x:Name="chkConduitCouplings" Content="Tự động rải Măng sông nối trơn (E242) mỗi cây"
+                                              IsChecked="True" Visibility="Collapsed"/>
+                                    <CheckBox x:Name="chkConduitClamps" Content="Tự động rải Kẹp giữ ống (Ống cứng &amp; Ruột gà)"
+                                              IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,4"/>
+                                    <CheckBox x:Name="chkConduitAnnot" Content="Tự động đánh nhãn gọn (PVC Ø / FLEX Ø)"
+                                              IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
+                                    <CheckBox x:Name="chkConduitAutoErase" Content="Tự động xóa toàn bộ phụ kiện khi xóa ống (Auto-Erase)"
+                                              IsChecked="True" Visibility="Collapsed" Click="ChkConduitAutoErase_Click"/>
+
+                                    <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú Ống Điện (áp dụng cho cả tuyến mới & chữ đã xuất trên bản vẽ) -->
+                                    <StackPanel Margin="0,0,0,2">
+                                        <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="5"/>
+                                                <ColumnDefinition Width="54"/>
+                                                <ColumnDefinition Width="5"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0" x:Name="cbConduitDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbConduitDrawScale_SelectionChanged">
+                                                <ComboBoxItem Content="1/1 (2.5mm)" Tag="2.5"/>
+                                                <ComboBoxItem Content="1/10 (25mm)" Tag="25"/>
+                                                <ComboBoxItem Content="1/20 (50mm)" Tag="50"/>
+                                                <ComboBoxItem Content="1/50 (100mm)" Tag="100"/>
+                                                <ComboBoxItem Content="1/100 (200mm)" Tag="200" IsSelected="True"/>
+                                                <ComboBoxItem Content="1/150 (300mm)" Tag="300"/>
+                                                <ComboBoxItem Content="1/200 (400mm)" Tag="400"/>
+                                            </ComboBox>
+                                            <TextBox Grid.Column="2" x:Name="txtConduitTextHeight" Style="{StaticResource DarkTextBoxStyle}"
+                                                     Text="200" HorizontalContentAlignment="Center"
+                                                     KeyDown="TxtConduitTextHeight_KeyDown" LostFocus="TxtConduitTextHeight_LostFocus"
+                                                     ToolTip="Nhập cỡ chữ tùy ý (mm) rồi nhấn Enter để đổi ngay trên bản vẽ"/>
+                                            <Button Grid.Column="4" x:Name="btnApplyConduitTextScale" Content="🔄" Width="32"
+                                                    Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyConduitTextScale_Click"
+                                                    ToolTip="Quét chọn BẤT KỲ chữ/MLeader/Block nào trên bản vẽ để đổi cỡ chữ (hoặc Enter toàn bộ nhãn Ống Điện — Lệnh tắt: CCOD)"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
 
                             <!-- 2 Nút vẽ Live độc lập: Ống Cứng [OD] & Ống Ruột Gà [RG] -->
                             <Grid Margin="0,0,0,6" HorizontalAlignment="Stretch">
@@ -5748,44 +5661,35 @@
                                 </Button>
                             </Grid>
 
-                            <!-- Hàng 4 nút chèn nhanh phụ kiện rời (2x2) -->
-                            <Grid Margin="0,0,0,6" HorizontalAlignment="Stretch">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="5"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="5"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <Button Grid.Row="0" Grid.Column="0" x:Name="btnConduitConn"
-                                        Content="🔩 Đầu Răng [DNR]" Style="{StaticResource FluidConfigButtonStyle}"
-                                        Click="BtnConduitConn_Click" Padding="4,5" FontSize="10.5"
-                                        ToolTip="Chèn nhanh Đầu nối ren hộp/TMC E258 hoặc Đầu nối ruột gà (Lệnh tắt: DNR)"/>
-                                <Button Grid.Row="0" Grid.Column="2" x:Name="btnConduitBox"
-                                        Content="⭕ Box V240/Vuông [BV]" Style="{StaticResource FluidConfigButtonStyle}"
-                                        Click="BtnConduitBox_Click" Padding="4,5" FontSize="10"
-                                        ToolTip="Chèn nhanh Hộp chia ngả V240 (1/2/2L/3/4 ngả), Nắp V240LS hoặc 12 cỡ Box Vuông/Chữ nhật/Đế âm (Lệnh tắt: BV)"/>
-                                <Button Grid.Row="2" Grid.Column="0" x:Name="btnConduitFlexS"
-                                        Content="🌀 Ruột Gà S [RGS]" Style="{StaticResource FluidConfigButtonStyle}"
-                                        Click="BtnConduitFlexS_Click" Padding="4,5" FontSize="10.5"
-                                        ToolTip="Chèn nhanh đoạn Ống ruột gà cong S nối đèn/thiết bị (Lệnh tắt: RGS)"/>
-                                <Button Grid.Row="2" Grid.Column="2" x:Name="btnConduitJoin"
-                                        Content="🔗 Cứng↔RG [CRG]" Style="{StaticResource FluidConfigButtonStyle}"
-                                        Click="BtnConduitJoin_Click" Padding="4,5" FontSize="10.5"
-                                        ToolTip="Chèn nhanh Khớp nối Ống cứng ↔ Ống ruột gà (Lệnh tắt: CRG)"/>
+                            <!-- Cụm nút phụ kiện rời & FI ẩn khỏi UI cho gọn (các lệnh tắt DNR / BV / RGS / CRG / FI vẫn chạy bình thường trên CAD) -->
+                            <Grid Visibility="Collapsed" Margin="0">
+                                <Button x:Name="btnConduitConn" Click="BtnConduitConn_Click"/>
+                                <Button x:Name="btnConduitBox" Click="BtnConduitBox_Click"/>
+                                <Button x:Name="btnConduitFlexS" Click="BtnConduitFlexS_Click"/>
+                                <Button x:Name="btnConduitJoin" Click="BtnConduitJoin_Click"/>
+                                <Button x:Name="btnConduitFillet" Click="BtnConduitFillet_Click"/>
                             </Grid>
 
-                            <!-- Nút Xuất BOQ & Mở Thư Viện -->
+                            <!-- Nút Xuất BOQ & Tìm Kiếm Block -->
                             <Button x:Name="btnConduitBoq" Content="📋 Xuất Bảng BOQ Ống Điện Vào CAD [BQOD]"
                                     Style="{StaticResource FluidConfigButtonStyle}"
                                     Click="BtnConduitBoq_Click" Margin="0,0,0,6"
                                     ToolTip="Thống kê tự động toàn bộ mét ống, cây ống và phụ kiện E242/E246/E258/V240/V280/LSB ra bảng CAD (Lệnh tắt: BQOD)"/>
-                            <Button x:Name="btnOpenConduitLib" Content="📂 Mở Thư Viện 95 Block Ống Điện"
-                                    Style="{StaticResource FluidConfigButtonStyle}"
-                                    Click="BtnOpenConduitLib_Click" Margin="0,0,0,2"/>
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" x:Name="btnSearchConduitBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block Ống Điện"
+                                        Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnSearchConduitBlocks_Click"
+                                        ToolTip="Tìm kiếm tiếng Việt không dấu, xem Thumbnail DWG &amp; chèn nhanh 107 Block Ống Điện / Hộp Vuông / Phụ kiện"/>
+                                <Button Grid.Column="2" x:Name="btnOpenConduitLib" Content="📂" Width="34"
+                                        Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnOpenConduitLib_Click"
+                                        ToolTip="Mở thư mục chứa file DWG Ống Điện trong File Explorer"/>
+                            </Grid>
                         </StackPanel>
                     </Expander>
 

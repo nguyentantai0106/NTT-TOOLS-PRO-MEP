@@ -1,0 +1,959 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
+using TaiAiAddin.Models;
+
+namespace TaiAiAddin.Services
+{
+    public static class Mep3DWebExportService
+    {
+        public static string BuildSceneJson(Mep3DSceneData scene)
+        {
+            if (scene == null) scene = new Mep3DSceneData();
+            double ox = scene.OriginX;
+            double oy = scene.OriginY;
+            double inv = 0.001; // mm -> meters
+
+            List<Dictionary<string, object>> items = new List<Dictionary<string, object>>();
+            if (scene.Items != null)
+            {
+                for (int i = 0; i < scene.Items.Count; i++)
+                {
+                    Mep3DItem it = scene.Items[i];
+                    Dictionary<string, object> obj = new Dictionary<string, object>();
+                    obj["id"] = it.Id;
+                    obj["handle"] = it.EntityHandle ?? "";
+                    obj["sys"] = (int)it.System;
+                    obj["sysName"] = it.SystemDisplayName;
+                    obj["shape"] = (int)it.Shape;
+                    obj["sub"] = it.SubType ?? "";
+                    obj["layer"] = it.LayerName ?? "";
+                    obj["block"] = it.BlockName ?? "";
+                    obj["color"] = string.IsNullOrEmpty(it.ColorHex) ? Mep3DItem.GetDefaultSystemColor(it.System) : it.ColorHex;
+                    obj["w"] = Math.Round(it.WidthMm * inv, 4);
+                    obj["dep"] = Math.Round((it.DepthMm > 0.1 ? it.DepthMm : it.WidthMm) * inv, 4);
+                    obj["h"] = Math.Round(it.HeightMm * inv, 4);
+                    obj["d"] = Math.Round(it.DiameterMm * inv, 4);
+                    obj["el"] = Math.Round(it.ElevationMm * inv, 3);
+                    obj["elMm"] = Math.Round(it.ElevationMm, 1);
+                    obj["elTxt"] = it.ElevationDisplay;
+                    obj["sizeTxt"] = it.SizeSummary;
+                    obj["lenTxt"] = it.LengthDisplay;
+                    obj["ladder"] = it.IsLadder;
+                    obj["tray"] = it.IsTrayPerforated;
+                    obj["flex"] = it.IsFlexible;
+                    obj["steel"] = it.IsSteel;
+                    obj["lod"] = (int)it.LodKind;
+
+                    if (it.FootprintPoly != null && it.FootprintPoly.Count >= 3)
+                    {
+                        List<double[]> polyPts = new List<double[]>();
+                        for (int k = 0; k < it.FootprintPoly.Count; k++)
+                        {
+                            Mep3DPoint fp = it.FootprintPoly[k];
+                            polyPts.Add(new double[]
+                            {
+                                Math.Round((fp.X - ox) * inv, 4),
+                                Math.Round((fp.Y - oy) * inv, 4),
+                                Math.Round(fp.Z * inv, 4)
+                            });
+                        }
+                        obj["poly"] = polyPts;
+                        if (it.OpenPortEdges != null && it.OpenPortEdges.Count > 0)
+                            obj["openEdges"] = it.OpenPortEdges;
+                        if (it.BranchWidthMm > 1.0)
+                            obj["bw"] = Math.Round(it.BranchWidthMm * inv, 4);
+                    }
+
+                    if (it.PathPoints != null && it.PathPoints.Count >= 2)
+                    {
+                        List<double[]> pts = new List<double[]>();
+                        for (int k = 0; k < it.PathPoints.Count; k++)
+                        {
+                            Mep3DPoint p = it.PathPoints[k];
+                            pts.Add(new double[]
+                            {
+                                Math.Round((p.X - ox) * inv, 4),
+                                Math.Round((p.Y - oy) * inv, 4),
+                                Math.Round(p.Z * inv, 4)
+                            });
+                        }
+                        obj["pts"] = pts;
+                    }
+                    if (it.Center != null)
+                    {
+                        obj["center"] = new double[]
+                        {
+                            Math.Round((it.Center.X - ox) * inv, 4),
+                            Math.Round((it.Center.Y - oy) * inv, 4),
+                            Math.Round(it.Center.Z * inv, 4)
+                        };
+                        obj["rot"] = Math.Round(it.RotationRad, 4);
+                    }
+                    if (it.Shape == Mep3DShapeType.Lod300Assembly && it.LodKind != ElectricalLod300Kind.None)
+                    {
+                        double ceilMm = scene.Settings != null ? scene.Settings.CeilingHeightMm : 3600.0;
+                        List<Lod300Part> lodParts = ElectricalLod300MeshBuilder.BuildParts(it, ceilMm);
+                        List<Dictionary<string, object>> pList = new List<Dictionary<string, object>>();
+                        for (int pIdx = 0; pIdx < lodParts.Count; pIdx++)
+                        {
+                            Lod300Part lp = lodParts[pIdx];
+                            Dictionary<string, object> pd = new Dictionary<string, object>();
+                            pd["t"] = (int)lp.Type;
+                            pd["c"] = lp.ColorHex ?? "#CBD5E1";
+                            pd["em"] = lp.IsEmissive;
+                            pd["x"] = Math.Round(lp.LocalX, 4);
+                            pd["y"] = Math.Round(lp.LocalY, 4);
+                            pd["z"] = Math.Round(lp.LocalZ, 4);
+                            if (lp.Type == Lod300PrimType.Box)
+                            {
+                                pd["sx"] = Math.Round(lp.SizeX, 4);
+                                pd["sy"] = Math.Round(lp.SizeY, 4);
+                                pd["sz"] = Math.Round(lp.SizeZ, 4);
+                            }
+                            else
+                            {
+                                pd["ex"] = Math.Round(lp.EndX, 4);
+                                pd["ey"] = Math.Round(lp.EndY, 4);
+                                pd["ez"] = Math.Round(lp.EndZ, 4);
+                                pd["r"] = Math.Round(lp.Radius, 4);
+                            }
+                            pList.Add(pd);
+                        }
+                        obj["parts"] = pList;
+                    }
+                    items.Add(obj);
+                }
+            }
+
+            List<double[]> arch = new List<double[]>();
+            if (scene.ArchLines != null)
+            {
+                int limit = Math.Min(scene.ArchLines.Count, 5500);
+                for (int i = 0; i < limit; i++)
+                {
+                    Mep3DSegment s = scene.ArchLines[i];
+                    arch.Add(new double[]
+                    {
+                        Math.Round((s.Start.X - ox) * inv, 3),
+                        Math.Round((s.Start.Y - oy) * inv, 3),
+                        Math.Round((s.End.X - ox) * inv, 3),
+                        Math.Round((s.End.Y - oy) * inv, 3)
+                    });
+                }
+            }
+
+            List<Dictionary<string, object>> clashes = new List<Dictionary<string, object>>();
+            if (scene.Clashes != null)
+            {
+                for (int i = 0; i < scene.Clashes.Count; i++)
+                {
+                    Mep3DClash c = scene.Clashes[i];
+                    Dictionary<string, object> co = new Dictionary<string, object>();
+                    co["idx"] = c.Index;
+                    co["pair"] = c.SystemPair;
+                    co["text"] = c.Summary;
+                    co["cadX"] = Math.Round(c.Location != null ? c.Location.X : 0.0, 1);
+                    co["cadY"] = Math.Round(c.Location != null ? c.Location.Y : 0.0, 1);
+                    co["pos"] = new double[]
+                    {
+                        Math.Round(((c.Location != null ? c.Location.X : ox) - ox) * inv, 3),
+                        Math.Round(((c.Location != null ? c.Location.Y : oy) - oy) * inv, 3),
+                        Math.Round((c.Location != null ? c.Location.Z : 3000.0) * inv, 3)
+                    };
+                    clashes.Add(co);
+                }
+            }
+
+            Dictionary<string, object> root = new Dictionary<string, object>();
+            root["drawing"] = scene.DrawingName ?? "NTT BIM 3D MEP";
+            root["ceiling"] = Math.Round((scene.Settings != null ? scene.Settings.CeilingHeightMm : 3600.0) * inv, 3);
+            root["spanX"] = Math.Round(Math.Max(6000.0, scene.MaxX - scene.MinX) * inv, 2);
+            root["spanY"] = Math.Round(Math.Max(6000.0, scene.MaxY - scene.MinY) * inv, 2);
+            root["originX"] = Math.Round(ox, 1);
+            root["originY"] = Math.Round(oy, 1);
+            root["items"] = items;
+            root["arch"] = arch;
+            root["clashes"] = clashes;
+
+            JavaScriptSerializer ser = new JavaScriptSerializer();
+            ser.MaxJsonLength = int.MaxValue;
+            return ser.Serialize(root);
+        }
+
+        public static string ExportAndOpenWebGL(Mep3DSceneData scene)
+        {
+            if (scene == null) return null;
+            string dir = Path.Combine(Path.GetTempPath(), "NTT_MEP_3D_Viewer");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            string safeName = string.IsNullOrWhiteSpace(scene.DrawingName) ? "MEP_Model" : Path.GetFileNameWithoutExtension(scene.DrawingName);
+            foreach (char c in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(c, '_');
+            string htmlPath = Path.Combine(dir, string.Format("NTT_BIM_3D_{0}.html", safeName));
+            string jsonData = BuildSceneJson(scene);
+            File.WriteAllText(htmlPath, BuildStudioHtml(scene.DrawingName ?? "NTT BIM 3D Studio", jsonData, false), new UTF8Encoding(true));
+            try { Process.Start(new ProcessStartInfo { FileName = htmlPath, UseShellExecute = true }); } catch { }
+            return htmlPath;
+        }
+
+        public static string BuildStudioHtml(string title, string embeddedJsonOrNull, bool isLiveCadConnected)
+        {
+            StringBuilder sb = new StringBuilder(49152);
+            sb.AppendLine("<!DOCTYPE html>");
+            sb.AppendLine("<html lang=\"vi\" translate=\"no\" class=\"notranslate\">");
+            sb.AppendLine("<head>");
+            sb.AppendLine("<meta charset=\"UTF-8\"/>");
+            sb.AppendLine("<meta name=\"google\" content=\"notranslate\"/>");
+            sb.AppendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/>");
+            sb.AppendLine("<title>NTT TOOLS PRO — BIM 3D MEP STUDIO</title>");
+            sb.AppendLine("<style>");
+            sb.AppendLine(":root{--chrome:#f3f5f8;--ribbon:#fafbfc;--border:#d0d7de;--border-dark:#b8c2cc;--text:#1e293b;--muted:#64748b;--hover:#e5f1fb;--active-bg:#d6e9fa;--active-bd:#2b7cd3;--accent:#0284c7;--orange:#f97316;--vp-bg:#ffffff;}");
+            sb.AppendLine("body.dark{--chrome:#1a202c;--ribbon:#202736;--border:#334155;--border-dark:#475569;--text:#f1f5f9;--muted:#94a3b8;--hover:#2c374c;--active-bg:#1e3a5f;--active-bd:#38bdf8;--accent:#38bdf8;--orange:#fb923c;--vp-bg:#141b26;}");
+            sb.AppendLine("*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Tahoma,sans-serif;user-select:none;}");
+            sb.AppendLine("html,body{width:100%;height:100%;overflow:hidden;background:var(--chrome);color:var(--text);display:flex;flex-direction:column;}");
+
+            // 1. Quick Access Bar
+            sb.AppendLine("#qbar{height:28px;background:var(--chrome);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:11.5px;flex-shrink:0;}");
+            sb.AppendLine(".qleft{display:flex;align-items:center;gap:6px;} .app-ico{background:#0284c7;color:#fff;font-weight:800;font-size:10px;padding:2px 6px;border-radius:3px;}");
+            sb.AppendLine(".qbtn{background:transparent;border:1px solid transparent;border-radius:3px;padding:2px 6px;font-size:11px;color:var(--text);cursor:pointer;} .qbtn:hover{background:var(--hover);border-color:var(--border);}");
+            sb.AppendLine(".qtitle{font-weight:600;color:var(--text);font-size:11.5px;}");
+            sb.AppendLine("#txtSearch{height:20px;width:190px;border:1px solid var(--border);border-radius:10px;padding:0 9px;font-size:11px;background:var(--vp-bg);color:var(--text);outline:none;}");
+            sb.AppendLine("#txtSearch:focus{border-color:var(--active-bd);}");
+
+            // 2. Ribbon Tabs
+            sb.AppendLine("#rtabs{height:26px;background:var(--chrome);border-bottom:1px solid var(--border);display:flex;align-items:flex-end;padding:0 8px;gap:2px;flex-shrink:0;}");
+            sb.AppendLine(".rtab{padding:4px 12px 5px;font-size:11.5px;color:var(--text);cursor:pointer;border:1px solid transparent;border-bottom:none;border-radius:3px 3px 0 0;background:transparent;}");
+            sb.AppendLine(".rtab:hover{background:var(--hover);} .rtab.active{background:var(--ribbon);border-color:var(--border);font-weight:600;position:relative;top:1px;padding-bottom:6px;}");
+
+            // 3. Ribbon Panels
+            sb.AppendLine("#rbody{height:76px;background:var(--ribbon);border-bottom:1px solid var(--border-dark);display:flex;align-items:stretch;padding:3px 6px;gap:0;overflow-x:auto;flex-shrink:0;}");
+            sb.AppendLine(".rpanel{display:flex;flex-direction:column;justify-content:space-between;padding:2px 8px 1px;border-right:1px solid var(--border);flex-shrink:0;}");
+            sb.AppendLine(".rp-btns{display:flex;align-items:center;gap:3px;flex:1;}");
+            sb.AppendLine(".rp-title{font-size:9.5px;color:var(--muted);text-align:center;line-height:1.1;margin-top:2px;}");
+            sb.AppendLine(".rbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:48px;height:54px;padding:3px 6px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--text);cursor:pointer;gap:2px;position:relative;}");
+            sb.AppendLine(".rbtn:hover{background:var(--hover);border-color:var(--active-bd);} .rbtn.active{background:var(--active-bg);border-color:var(--active-bd);}");
+            sb.AppendLine(".rbtn .ico{font-size:18px;line-height:1;} .rbtn .lbl{font-size:10px;line-height:1.15;text-align:center;white-space:nowrap;}");
+            sb.AppendLine(".rcol{display:flex;flex-direction:column;gap:2px;}");
+            sb.AppendLine(".rsm{display:flex;align-items:center;gap:4px;height:17px;padding:0 6px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--text);font-size:10.5px;cursor:pointer;white-space:nowrap;}");
+            sb.AppendLine(".rsm:hover{background:var(--hover);border-color:var(--active-bd);} .rsm.active{background:var(--active-bg);border-color:var(--active-bd);font-weight:600;}");
+            sb.AppendLine(".rbadge{position:absolute;top:1px;right:1px;background:var(--orange);color:#fff;font-size:8.5px;font-weight:800;padding:0 4px;border-radius:8px;font-family:Consolas,monospace;}");
+
+            // 4. Main Workspace (Viewport + Right Dockable Properties)
+            sb.AppendLine("#main{flex:1;display:flex;min-height:0;position:relative;}");
+            sb.AppendLine("#vp-col{flex:1;display:flex;flex-direction:column;min-width:0;position:relative;}");
+            sb.AppendLine("#vp-hdr{height:21px;background:var(--chrome);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:11px;color:var(--text);flex-shrink:0;}");
+            sb.AppendLine("#vp-host{flex:1;position:relative;overflow:hidden;background:var(--vp-bg);}");
+            sb.AppendLine("#vp-canvas-wrap{position:absolute;inset:0;}");
+
+            // Top-left dark viewport status banner (giống hệt ảnh mẫu!)
+            sb.AppendLine("#vp-pill{position:absolute;top:6px;left:8px;background:rgba(15,23,42,0.86);color:#e2e8f0;font-family:Consolas,monospace;font-size:10.5px;padding:3px 9px;border-radius:3px;z-index:12;pointer-events:none;border:1px solid rgba(148,163,184,0.3);}");
+            sb.AppendLine("#measure-hud{position:absolute;top:34px;left:8px;background:rgba(255,247,237,0.96);color:#c2410c;border:1px solid #fb923c;font-family:Consolas,monospace;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:4px;z-index:15;display:none;}");
+
+            // Bottom-left floating CAD Live buttons (giống hệt ảnh mẫu!)
+            sb.AppendLine("#vp-bottom-left{position:absolute;bottom:8px;left:8px;display:flex;align-items:center;gap:6px;z-index:14;}");
+            sb.AppendLine(".vp-act{height:24px;padding:0 10px;border-radius:3px;font-size:10.5px;font-weight:700;cursor:pointer;border:1px solid var(--border-dark);background:#ffffff;color:#1e293b;box-shadow:0 1px 3px rgba(0,0,0,0.12);}");
+            sb.AppendLine("body.dark .vp-act{background:#1e293b;color:#f8fafc;} .vp-act:hover{border-color:var(--active-bd);color:var(--accent);}");
+            sb.AppendLine(".vp-act.orange{background:#f97316;border-color:#ea580c;color:#ffffff;} .vp-act.orange:hover{background:#ea580c;color:#ffffff;}");
+
+            // ViewCube 3D top-right inside viewport
+            sb.AppendLine("#viewcube-wrap{position:absolute;top:6px;right:8px;width:152px;height:166px;z-index:16;}");
+            sb.AppendLine("#vc-canvas{width:152px;height:152px;display:block;cursor:grab;} #vc-canvas:active{cursor:grabbing;}");
+            sb.AppendLine(".vc-mini{position:absolute;top:2px;width:22px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:4px;font-size:11px;background:var(--ribbon);border:1px solid var(--border);color:var(--text);cursor:pointer;opacity:0.88;}");
+            sb.AppendLine(".vc-mini:hover{opacity:1;border-color:var(--active-bd);color:var(--accent);}");
+            sb.AppendLine("#vc-label{position:absolute;bottom:0;left:50%;transform:translateX(-50%);font-size:9.5px;font-weight:700;color:var(--accent);background:var(--ribbon);border:1px solid var(--border);border-radius:4px;padding:1px 6px;white-space:nowrap;opacity:0;transition:opacity .15s;pointer-events:none;}");
+
+            // Right Dockable Properties Panel
+            sb.AppendLine("#dock-right{width:268px;background:var(--ribbon);border-left:1px solid var(--border-dark);display:flex;flex-direction:column;flex-shrink:0;transition:width .16s;}");
+            sb.AppendLine("#dock-right.collapsed{width:28px;} #dock-right.collapsed .dock-body,#dock-right.collapsed .dock-tabs{display:none;}");
+            sb.AppendLine(".dock-hdr{height:21px;background:var(--chrome);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 6px;font-size:11px;font-weight:600;}");
+            sb.AppendLine(".dock-tabs{display:flex;border-bottom:1px solid var(--border);background:var(--chrome);}");
+            sb.AppendLine(".dtab{flex:1;text-align:center;padding:5px 2px;font-size:10.5px;cursor:pointer;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;}");
+            sb.AppendLine(".dtab.active{color:var(--accent);border-bottom-color:var(--accent);background:var(--ribbon);}");
+            sb.AppendLine(".dock-body{flex:1;overflow-y:auto;padding:8px 10px;font-size:11px;}");
+            sb.AppendLine(".kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);gap:6px;}");
+            sb.AppendLine(".kv span:first-child{color:var(--muted);} .kv span:last-child{font-family:Consolas,monospace;font-weight:600;color:var(--text);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:155px;}");
+            sb.AppendLine(".sec-hd{font-size:10px;font-weight:800;color:var(--accent);margin:8px 0 5px;text-transform:uppercase;letter-spacing:.4px;}");
+            sb.AppendLine(".sys-row{display:flex;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.25);}");
+            sb.AppendLine(".sys-row label{display:flex;align-items:center;gap:6px;cursor:pointer;} .dot{width:10px;height:10px;border-radius:2px;border:1px solid rgba(0,0,0,0.2);display:inline-block;}");
+            sb.AppendLine(".cnt{font-family:Consolas,monospace;font-size:10.5px;color:var(--muted);}");
+            sb.AppendLine(".prop-input{width:100%;height:26px;border:1px solid var(--border-dark);border-radius:4px;padding:0 7px;font-family:Consolas,monospace;font-size:11.5px;background:var(--vp-bg);color:var(--text);}");
+            sb.AppendLine(".prop-btn{height:26px;padding:0 9px;border:1px solid var(--border-dark);border-radius:4px;background:var(--chrome);color:var(--text);font-size:11px;font-weight:600;cursor:pointer;}");
+            sb.AppendLine(".prop-btn:hover{background:var(--hover);border-color:var(--active-bd);color:var(--accent);}");
+            sb.AppendLine(".prop-btn.prim{background:#0284c7;border-color:#0369a1;color:#fff;} .prop-btn.prim:hover{background:#0369a1;color:#fff;}");
+            sb.AppendLine(".clash-item{padding:6px;margin-bottom:5px;border:1px solid rgba(239,68,68,0.45);background:rgba(239,68,68,0.09);border-radius:4px;cursor:pointer;font-size:10.5px;line-height:1.35;}");
+            sb.AppendLine(".clash-item:hover{background:rgba(239,68,68,0.2);}");
+
+            // 5. Bottom Model Tab + Command Line + CAD Status Bar
+            sb.AppendLine("#model-bar{height:22px;background:var(--chrome);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 6px;gap:2px;flex-shrink:0;}");
+            sb.AppendLine(".mtab{padding:2px 10px;font-size:10.5px;border:1px solid transparent;border-top:none;cursor:pointer;color:var(--muted);}");
+            sb.AppendLine(".mtab.active{background:var(--vp-bg);color:var(--text);font-weight:700;border-color:var(--border);border-radius:0 0 3px 3px;}");
+            sb.AppendLine("#cmdline{height:44px;background:var(--vp-bg);border-top:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;}");
+            sb.AppendLine("#cmd-log{flex:1;overflow:hidden;padding:2px 8px;font-family:Consolas,monospace;font-size:10.5px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}");
+            sb.AppendLine("#cmd-row{height:22px;border-top:1px solid var(--border);display:flex;align-items:center;padding:0 8px;gap:6px;background:var(--chrome);}");
+            sb.AppendLine("#cmd-in{flex:1;height:18px;border:none;background:transparent;color:var(--text);font-family:Consolas,monospace;font-size:11px;outline:none;}");
+            sb.AppendLine("#statusbar{height:24px;background:var(--chrome);border-top:1px solid var(--border-dark);display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:10.5px;flex-shrink:0;}");
+            sb.AppendLine(".sb-grp{display:flex;align-items:center;gap:4px;}");
+            sb.AppendLine(".sb-coord{font-family:Consolas,monospace;font-size:10.5px;min-width:210px;color:var(--text);}");
+            sb.AppendLine(".sb-btn{height:18px;padding:0 7px;border:1px solid var(--border);border-radius:2px;background:var(--ribbon);color:var(--text);font-size:10px;font-weight:600;cursor:pointer;}");
+            sb.AppendLine(".sb-btn.on{background:#dbeafe;border-color:#2563eb;color:#1d4ed8;} body.dark .sb-btn.on{background:#1e3a5f;border-color:#38bdf8;color:#38bdf8;}");
+            sb.AppendLine(".sb-live{display:inline-flex;align-items:center;gap:4px;font-family:Consolas,monospace;font-size:10px;padding:0 6px;}");
+            sb.AppendLine(".led{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block;} .led.off{background:#94a3b8;}");
+            sb.AppendLine("</style>");
+            sb.AppendLine("</head>");
+            sb.AppendLine("<body translate=\"no\">");
+
+            // === 1. QUICK ACCESS BAR ===
+            sb.AppendLine("<div id=\"qbar\">");
+            sb.AppendLine("  <div class=\"qleft\">");
+            sb.AppendLine("    <span class=\"app-ico\">NTT 3D</span>");
+            if (isLiveCadConnected) sb.AppendLine("    <button class=\"qbtn\" onclick=\"refreshFromCad()\" title=\"Đồng bộ mới nhất từ AutoCAD\">🔄 Reload</button>");
+            sb.AppendLine("    <button class=\"qbtn\" onclick=\"fitAll(true)\" title=\"Thu phóng toàn cảnh\">🎯 Fit</button>");
+            sb.AppendLine("    <button class=\"qbtn\" onclick=\"capturePng()\" title=\"Chụp ảnh HD PNG\">📸 Chụp HD</button>");
+            sb.AppendLine("    <button class=\"qbtn\" onclick=\"toggleDock()\" title=\"Bật/Tắt Panel Thuộc tính bên phải\">📋 Palette</button>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("  <div class=\"qtitle\" id=\"hdrTitle\">NTT TOOLS PRO — BIM 3D MEP STUDIO (LOD400)</div>");
+            sb.AppendLine("  <div class=\"qleft\">");
+            sb.AppendLine("    <input id=\"txtSearch\" type=\"text\" placeholder=\"Tìm Layer / Block / Handle...\"/>");
+            sb.AppendLine("    <button class=\"qbtn\" id=\"btnTheme\" onclick=\"toggleTheme()\">🌙 Nền Tối</button>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("</div>");
+
+            // === 2. RIBBON TABS ===
+            sb.AppendLine("<div id=\"rtabs\">");
+            sb.AppendLine("  <div class=\"rtab active\" data-tab=\"home\" onclick=\"switchRibbon('home')\">Home</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"elec\" onclick=\"switchRibbon('elec')\">Điện</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"hvac\" onclick=\"switchRibbon('hvac')\">HVAC</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"plumb\" onclick=\"switchRibbon('plumb')\">Nước</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"pccc\" onclick=\"switchRibbon('pccc')\">PCCC</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"arch\" onclick=\"switchRibbon('arch')\">Kiến trúc</div>");
+            sb.AppendLine("  <div class=\"rtab\" data-tab=\"clash\" onclick=\"switchRibbon('clash')\">3D &amp; Clash</div>");
+            sb.AppendLine("</div>");
+
+            // === 3. RIBBON BODY (MỌI NÚT ĐỀU CHẠY THẬT 100%) ===
+            sb.AppendLine("<div id=\"rbody\"></div>");
+
+            // === 4. MAIN WORKSPACE ===
+            sb.AppendLine("<div id=\"main\">");
+            sb.AppendLine("  <div id=\"vp-col\">");
+            sb.AppendLine("    <div id=\"vp-hdr\"><span>▾ Viewport — <span id=\"hdrSub\" style=\"color:var(--muted);\">Đang tải...</span></span><span id=\"vp-style-lbl\" style=\"font-family:Consolas,monospace;color:var(--accent);\">Realistic PBR</span></div>");
+            sb.AppendLine("    <div id=\"vp-host\">");
+            sb.AppendLine("      <div id=\"vp-canvas-wrap\"></div>");
+            sb.AppendLine("      <div id=\"vp-pill\">3D SOLID VIEW [PERSP] (Kéo Trái: Orbit | Click: Chọn | Đúp: Phóng cận | Phải/Giữa: Pan | Cuộn: Zoom)</div>");
+            sb.AppendLine("      <div id=\"measure-hud\">📏 Đo 3D: Click điểm 1 trên ống/máng...</div>");
+
+            // Khối ViewCube 3D đa chiều Tiếng Việt chuẩn AutoCAD
+            sb.AppendLine("      <div id=\"viewcube-wrap\">");
+            sb.AppendLine("        <button class=\"vc-mini\" style=\"left:2px;\" title=\"Góc nhìn chuẩn (Home ISO)\" onclick=\"fitAll(true)\">🏠</button>");
+            sb.AppendLine("        <button class=\"vc-mini\" style=\"right:26px;\" title=\"Xoay trái 90°\" onclick=\"rotateView90(-1)\">↺</button>");
+            sb.AppendLine("        <button class=\"vc-mini\" style=\"right:2px;\" title=\"Xoay phải 90°\" onclick=\"rotateView90(1)\">↻</button>");
+            sb.AppendLine("        <canvas id=\"vc-canvas\"></canvas>");
+            sb.AppendLine("        <div id=\"vc-label\"></div>");
+            sb.AppendLine("      </div>");
+
+            // Nút nổi dưới trái giống hệt ảnh mẫu!
+            sb.AppendLine("      <div id=\"vp-bottom-left\">");
+            if (isLiveCadConnected)
+            {
+                sb.AppendLine("        <button class=\"vp-act\" onclick=\"syncViewToCad()\" title=\"Phóng vùng nhìn 3D hiện tại sang Viewport AutoCAD\">VIEW -&gt; AUTOCAD</button>");
+                sb.AppendLine("        <button class=\"vp-act orange\" id=\"btnFloatReload\" onclick=\"refreshFromCad()\" title=\"Kéo lại toàn bộ đối tượng mới nhất từ AutoCAD\">RELOAD AUTOCAD (0)</button>");
+            }
+            sb.AppendLine("      </div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("  </div>");
+
+            // Right Dockable Properties / Layers / Clash Panel
+            sb.AppendLine("  <div id=\"dock-right\">");
+            sb.AppendLine("    <div class=\"dock-hdr\"><span id=\"dockTitle\">Thuộc tính &amp; Hệ MEP</span><button class=\"qbtn\" style=\"padding:0 4px;\" onclick=\"toggleDock()\" title=\"Thu gọn/Mở rộng\">»</button></div>");
+            sb.AppendLine("    <div class=\"dock-tabs\">");
+            sb.AppendLine("      <div class=\"dtab active\" id=\"dtProp\" onclick=\"switchDockTab('prop')\">Thuộc tính</div>");
+            sb.AppendLine("      <div class=\"dtab\" id=\"dtLayer\" onclick=\"switchDockTab('layer')\">Hệ &amp; Layer</div>");
+            sb.AppendLine("      <div class=\"dtab\" id=\"dtClash\" onclick=\"switchDockTab('clash')\">Va chạm (0)</div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("    <div class=\"dock-body\" id=\"paneProp\">");
+            sb.AppendLine("      <div id=\"propEmpty\" style=\"color:var(--muted);line-height:1.45;\">Chưa chọn đối tượng nào.<br/>• <b>Click trái</b> lên ống/máng/tủ điện để xem thông số &amp; chỉnh Cao độ.<br/>• <b>Double-Click</b> để bay cận cảnh soi chi tiết LOD400.</div>");
+            sb.AppendLine("      <div id=\"propFilled\" style=\"display:none;\">");
+            sb.AppendLine("        <div style=\"font-weight:700;font-size:12px;color:var(--accent);margin-bottom:6px;\" id=\"inspTitle\"></div>");
+            sb.AppendLine("        <div id=\"inspBody\"></div>");
+            if (isLiveCadConnected)
+            {
+                sb.AppendLine("        <div class=\"sec-hd\">Chỉnh sửa 3D &amp; Push AutoCAD</div>");
+                sb.AppendLine("        <div style=\"display:flex;gap:4px;margin-bottom:5px;\"><input class=\"prop-input\" id=\"txtInspElev\" value=\"+3.20m\"/><button class=\"prop-btn prim\" onclick=\"saveElevToCad()\">Push EL</button></div>");
+                sb.AppendLine("        <div style=\"display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px;\">");
+                sb.AppendLine("          <button class=\"prop-btn\" onclick=\"nudgeElev(100)\">⬆ +100</button>");
+                sb.AppendLine("          <button class=\"prop-btn\" onclick=\"nudgeElev(-100)\">⬇ -100</button>");
+                sb.AppendLine("          <button class=\"prop-btn\" onclick=\"rotateSelectedInCad(90)\">↻ 90°</button>");
+                sb.AppendLine("        </div>");
+                sb.AppendLine("        <button class=\"prop-btn\" style=\"width:100%;\" onclick=\"zoomSelectedInCad()\">🎯 Zoom &amp; Chọn trên AutoCAD</button>");
+            }
+            sb.AppendLine("      </div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("    <div class=\"dock-body\" id=\"paneLayer\" style=\"display:none;\">");
+            sb.AppendLine("      <div class=\"sec-hd\" style=\"margin-top:0;\">Bộ lọc 5 Hệ MEP &amp; LOD400</div>");
+            sb.AppendLine("      <div id=\"sys-toggles\"></div>");
+            sb.AppendLine("      <div class=\"sec-hd\">Cắt mặt cắt &amp; Độ nổi ống</div>");
+            sb.AppendLine("      <div style=\"margin-bottom:8px;\"><div style=\"display:flex;justify-content:space-between;\"><span>✂️ Cắt cao độ Z</span><span class=\"cnt\" id=\"lblClipZ\">Tắt</span></div><input type=\"range\" id=\"rngClipZ\" min=\"0.2\" max=\"6.0\" step=\"0.05\" value=\"6.0\" style=\"width:100%;accent-color:#0284c7;\"/></div>");
+            sb.AppendLine("      <div><div style=\"display:flex;justify-content:space-between;\"><span>🔎 Phóng nổi ống nhỏ</span><span class=\"cnt\" id=\"lblPipeScale\">1.0× (1:1)</span></div><input type=\"range\" id=\"rngPipeScale\" min=\"1.0\" max=\"2.2\" step=\"0.1\" value=\"1.0\" style=\"width:100%;accent-color:#0284c7;\"/></div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("    <div class=\"dock-body\" id=\"paneClash\" style=\"display:none;\">");
+            sb.AppendLine("      <div style=\"color:var(--muted);margin-bottom:6px;font-size:10.5px;\">Click 1 dòng để Camera bay tới điểm đụng &amp; Zoom AutoCAD:</div>");
+            sb.AppendLine("      <div id=\"clash-list\"></div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("</div>");
+
+            // === 5. MODEL TAB + COMMAND LINE + CAD STATUS BAR ===
+            sb.AppendLine("<div id=\"model-bar\"><div class=\"mtab active\">Model</div><div class=\"mtab\" onclick=\"switchDockTab('clash')\">Clash Report</div></div>");
+            sb.AppendLine("<div id=\"cmdline\">");
+            sb.AppendLine("  <div id=\"cmd-log\">[NTT BIM 3D] Sẵn sàng. Gõ lệnh nhanh: RELOAD, ISO, TOP, FRONT, FIT, ORTHO, PERSP, MEASURE, CLASH, DARK, LIGHT...</div>");
+            sb.AppendLine("  <div id=\"cmd-row\"><span style=\"font-weight:700;font-size:10.5px;color:var(--accent);\">Command:</span><input id=\"cmd-in\" type=\"text\" placeholder=\"Nhập lệnh rồi bấm Enter (VD: TOP, ORTHO, RELOAD, EL +3.40)...\"/></div>");
+            sb.AppendLine("</div>");
+            sb.AppendLine("<div id=\"statusbar\">");
+            sb.AppendLine("  <div class=\"sb-grp\">");
+            sb.AppendLine("    <span class=\"sb-coord\" id=\"sbCoord\">X 0.00   Y 0.00   Z 0.00</span>");
+            sb.AppendLine("    <button class=\"sb-btn\" id=\"sbOrtho\" onclick=\"toggleProjection()\">PERSP</button>");
+            sb.AppendLine("    <button class=\"sb-btn on\" id=\"sbGrid\" onclick=\"toggleGrid()\">GRID</button>");
+            sb.AppendLine("    <button class=\"sb-btn on\" id=\"sbEdges\" onclick=\"toggleEdges()\">EDGES</button>");
+            sb.AppendLine("    <button class=\"sb-btn on\" id=\"sbLid\" onclick=\"toggleLid()\">NẮP TMC</button>");
+            sb.AppendLine("    <button class=\"sb-btn on\" id=\"sbOrbit\">3D ORBIT</button>");
+            sb.AppendLine("    <span class=\"sb-live\"><span class=\"led" + (isLiveCadConnected ? "" : " off") + "\" id=\"sbLed\"></span><span id=\"sbConn\">" + (isLiveCadConnected ? "CONNECT ACAD" : "OFFLINE HTML") + "</span></span>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("  <div class=\"sb-grp\"><span class=\"cnt\" id=\"sbFps\">60.0 FPS</span></div>");
+            sb.AppendLine("</div>");
+
+            sb.AppendLine("<script>");
+            sb.AppendLine("window.IS_LIVE_CAD = " + (isLiveCadConnected ? "true" : "false") + ";");
+            sb.AppendLine("window.INITIAL_DATA = " + (string.IsNullOrEmpty(embeddedJsonOrNull) ? "null" : embeddedJsonOrNull) + ";");
+            sb.AppendLine("</script>");
+
+            sb.AppendLine("<script type=\"importmap\">{\"imports\":{\"three\":\"https://unpkg.com/three@0.160.0/build/three.module.js\",\"three/addons/\":\"https://unpkg.com/three@0.160.0/examples/jsm/\"}}</script>");
+            sb.AppendLine("<script type=\"module\">");
+            sb.AppendLine("import * as THREE from 'three';");
+            sb.AppendLine("import { OrbitControls } from 'three/addons/controls/OrbitControls.js';");
+            sb.AppendLine("import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';");
+
+            // Setup Renderer inside #vp-canvas-wrap
+            sb.AppendLine("const vpWrap = document.getElementById('vp-canvas-wrap');");
+            sb.AppendLine("const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);");
+            sb.AppendLine("let isOrtho = false;");
+            sb.AppendLine("const perspCam = new THREE.PerspectiveCamera(40, 1, 0.03, 1500);");
+            sb.AppendLine("const orthoCam = new THREE.OrthographicCamera(-10, 10, 10, -10, -500, 1500);");
+            sb.AppendLine("let camera = perspCam;");
+
+            sb.AppendLine("const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true, powerPreference:'high-performance'});");
+            sb.AppendLine("renderer.setPixelRatio(Math.min(devicePixelRatio, 2));");
+            sb.AppendLine("renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;");
+            sb.AppendLine("renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06;");
+            sb.AppendLine("renderer.localClippingEnabled = true;");
+            sb.AppendLine("vpWrap.appendChild(renderer.domElement);");
+
+            sb.AppendLine("const pmrem = new THREE.PMREMGenerator(renderer);");
+            sb.AppendLine("scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;");
+            sb.AppendLine("const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.05); scene.add(hemiLight);");
+            sb.AppendLine("const keyLight = new THREE.DirectionalLight(0xffffff, 1.45); keyLight.position.set(18, 28, 20); keyLight.castShadow = true;");
+            sb.AppendLine("keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.bias = -0.0004; keyLight.shadow.normalBias = 0.02; scene.add(keyLight);");
+            sb.AppendLine("const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.55); rimLight.position.set(-20, 14, -18); scene.add(rimLight);");
+
+            sb.AppendLine("const clipPlaneZ = new THREE.Plane(new THREE.Vector3(0, -1, 0), 999); renderer.clippingPlanes = [clipPlaneZ];");
+            sb.AppendLine("let controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxDistance = 400;");
+
+            sb.AppendLine("function resizeViewport(){");
+            sb.AppendLine("  const w = Math.max(100, vpWrap.clientWidth), h = Math.max(100, vpWrap.clientHeight);");
+            sb.AppendLine("  renderer.setSize(w, h, false); renderer.domElement.style.width = w+'px'; renderer.domElement.style.height = h+'px';");
+            sb.AppendLine("  const asp = w / h; perspCam.aspect = asp; perspCam.updateProjectionMatrix();");
+            sb.AppendLine("  const dist = Math.max(1.0, camera.position.distanceTo(controls.target)); const halfH = dist * Math.tan(THREE.MathUtils.degToRad(perspCam.fov*0.5));");
+            sb.AppendLine("  orthoCam.left = -halfH*asp; orthoCam.right = halfH*asp; orthoCam.top = halfH; orthoCam.bottom = -halfH; orthoCam.updateProjectionMatrix();");
+            sb.AppendLine("}");
+
+            sb.AppendLine("let flyAnim = null;");
+            sb.AppendLine("function smoothFlyTo(pos, target){ flyAnim = {p0:camera.position.clone(), p1:pos.clone(), t0:controls.target.clone(), t1:target.clone(), a:0}; }");
+            sb.AppendLine("function logCmd(msg){ document.getElementById('cmd-log').textContent = '[' + new Date().toLocaleTimeString('vi-VN') + '] ' + msg; }");
+
+            // State
+            sb.AppendLine("let DATA = null; let isDark = false; let visualStyle = 'realistic'; let showEdges = true; let showLid = true; let showGrid = true; let pipeScale = 1.0; let autoSyncTimer = null;");
+            sb.AppendLine("let rootWorld = new THREE.Group(); scene.add(rootWorld); let gridObj = null;");
+            sb.AppendLine("const groups = {}; const pickables = []; const edgeLines = []; const lidMeshes = []; const pipeNodes = []; const styleTargets = [];");
+            sb.AppendLine("let selectedItem = null; let selectedMesh = null; let savedEmissive = null; let currentRibbon = 'home';");
+            sb.AppendLine("const sysDefs = [[0,'Thang Máng Cáp (TMC)','#94a3b8'],[1,'Ống Điện & Ống Thép','#f97316'],[8,'Tủ Điện & Thiết Bị (LOD400)','#cbd5e1'],[9,'Phụ Kiện Ống (LOD400)','#64748b'],[2,'Ống Gió ĐHKK','#38bdf8'],[3,'Ống Đồng & Nước Ngưng','#d97706'],[4,'Phòng Cháy Chữa Cháy','#dc2626'],[5,'Cấp Nước (CTN)','#2563eb'],[6,'Thoát Nước (CTN)','#10b981'],[7,'Nền Kiến Trúc 2D (Z=0)','#64748b'],[10,'Mặt Trần Tham Chiếu','#38bdf8'],[11,'Điểm Va Chạm (Clash)','#ef4444']];");
+
+            // Dynamic Ribbon Renderer (7 Tabs — mọi nút chạy thật!)
+            sb.AppendLine("function renderRibbon(){");
+            sb.AppendLine("  const cnt = DATA && DATA.items ? DATA.items.length : 0; const cc = DATA && DATA.clashes ? DATA.clashes.length : 0;");
+            sb.AppendLine("  const r = document.getElementById('rbody');");
+            sb.AppendLine("  if(currentRibbon === 'home'){");
+            sb.AppendLine("    r.innerHTML = `");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(0)?'active':''}' onclick='toggleSys(0)'><span class='ico'>🪜</span><span class='lbl'>Tray 3D</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(1)?'active':''}' onclick='toggleSys(1)'><span class='ico'>⚡</span><span class='lbl'>Ống Điện</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(8)?'active':''}' onclick='toggleSys(8)'><span class='ico'>🗄️</span><span class='lbl'>Tủ &amp; TB</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(2)?'active':''}' onclick='toggleSys(2)'><span class='ico'>🌀</span><span class='lbl'>Duct 3D</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(4)?'active':''}' onclick='toggleSys(4)'><span class='ico'>🔥</span><span class='lbl'>PCCC 3D</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isSysOn(5)||isSysOn(6)?'active':''}' onclick='togglePlumb()'><span class='ico'>💧</span><span class='lbl'>Nước 3D</span></button>");
+            sb.AppendLine("      </div><div class='rp-title'>3D MEP &amp; BIM</div></div>");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("        <button class='rbtn' onclick='nudgeElev(100)' title='Nâng cao độ đối tượng đang chọn +100mm và lưu AutoCAD'><span class='ico'>⬆️</span><span class='lbl'>Nâng +100</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='nudgeElev(-100)' title='Hạ cao độ đối tượng đang chọn -100mm và lưu AutoCAD'><span class='ico'>⬇️</span><span class='lbl'>Hạ -100</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='rotateSelectedInCad(90)' title='Xoay Block đang chọn 90° trên AutoCAD'><span class='ico'>🔄</span><span class='lbl'>Xoay Block</span></button>");
+            sb.AppendLine("      </div><div class='rp-title'>Modify 3D</div></div>");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("        <button class='rbtn active' onclick='fitAll(true)'><span class='ico'>🌐</span><span class='lbl'>3D Orbit</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='fitAll(true)'><span class='ico'>⛶</span><span class='lbl'>Extents</span></button>");
+            sb.AppendLine("        <button class='rbtn ${isOrtho?'active':''}' onclick='toggleProjection()'><span class='ico'>📐</span><span class='lbl'>${isOrtho?'ORTHO':'PERSP'}</span></button>");
+            sb.AppendLine("      </div><div class='rp-title'>3D View</div></div>");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("        <button class='rbtn' onclick='refreshFromCad()'><span class='rbadge'>${cnt}</span><span class='ico'>🔁</span><span class='lbl'>RELOAD CAD</span></button>");
+            sb.AppendLine("        <button class='rbtn ${autoSyncTimer?'active':''}' onclick='toggleAutoSync()'><span class='ico'>⚡</span><span class='lbl'>Auto Sync</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='syncViewToCad()'><span class='ico'>🎯</span><span class='lbl'>View→CAD</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='saveElevToCad()'><span class='ico'>💾</span><span class='lbl'>Push EL</span></button>");
+            sb.AppendLine("      </div><div class='rp-title'>AutoCAD Live</div></div>");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'><div class='rcol'>");
+            sb.AppendLine("        <button class='rsm ${visualStyle==='realistic'?'active':''}' onclick=\"setVisualStyle('realistic')\">✨ Realistic PBR</button>");
+            sb.AppendLine("        <button class='rsm ${visualStyle==='bim'?'active':''}' onclick=\"setVisualStyle('bim')\">🎨 Màu Hệ BIM</button>");
+            sb.AppendLine("        <button class='rsm ${visualStyle==='hidden'?'active':''}' onclick=\"setVisualStyle('hidden')\">📐 Hidden Line</button>");
+            sb.AppendLine("      </div><div class='rcol'>");
+            sb.AppendLine("        <button class='rsm ${visualStyle==='xray'?'active':''}' onclick=\"setVisualStyle('xray')\">👁 X-Ray</button>");
+            sb.AppendLine("        <button class='rsm ${showEdges?'active':''}' onclick='toggleEdges()'>✏️ Viền CAD</button>");
+            sb.AppendLine("        <button class='rsm ${showLid?'active':''}' onclick='toggleLid()'>📦 Nắp TMC</button>");
+            sb.AppendLine("      </div></div><div class='rp-title'>Visual Style</div></div>");
+            sb.AppendLine("      <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("        <button class='rbtn ${measureMode?'active':''}' onclick='toggleMeasure()'><span class='ico'>📏</span><span class='lbl'>Đo 3D</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick=\"switchDockTab('clash')\"><span class='rbadge' style='background:#dc2626;'>${cc}</span><span class='ico'>⚠️</span><span class='lbl'>Va chạm</span></button>");
+            sb.AppendLine("        <button class='rbtn' onclick='capturePng()'><span class='ico'>📸</span><span class='lbl'>Chụp HD</span></button>");
+            sb.AppendLine("      </div><div class='rp-title'>BIM Inspect</div></div>`;");
+            sb.AppendLine("  } else if(currentRibbon === 'elec'){");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("      <button class='rbtn' onclick='isolateSystems([0,1,8,9,7])'><span class='ico'>⚡</span><span class='lbl'>Cô lập Điện</span></button>");
+            sb.AppendLine("      <button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button>");
+            sb.AppendLine("      <button class='rbtn ${isSysOn(0)?'active':''}' onclick='toggleSys(0)'><span class='ico'>🪜</span><span class='lbl'>Thang Máng</span></button>");
+            sb.AppendLine("      <button class='rbtn ${isSysOn(1)?'active':''}' onclick='toggleSys(1)'><span class='ico'>🔌</span><span class='lbl'>Ống Điện</span></button>");
+            sb.AppendLine("      <button class='rbtn ${isSysOn(8)?'active':''}' onclick='toggleSys(8)'><span class='ico'>🗄️</span><span class='lbl'>Tủ &amp; Đèn</span></button>");
+            sb.AppendLine("      <button class='rbtn ${isSysOn(9)?'active':''}' onclick='toggleSys(9)'><span class='ico'>🔩</span><span class='lbl'>Phụ Kiện</span></button>");
+            sb.AppendLine("      <button class='rbtn ${showLid?'active':''}' onclick='toggleLid()'><span class='ico'>📦</span><span class='lbl'>Nắp Trunking</span></button>");
+            sb.AppendLine("    </div><div class='rp-title'>Hệ Điện LOD400</div></div>");
+            sb.AppendLine("    <div class='rpanel'><div class='rp-btns'>");
+            sb.AppendLine("      <button class='rbtn ${pipeScale<=1.05?'active':''}' onclick='applyPipeScale(1.0);renderRibbon()'><span class='ico'>1×</span><span class='lbl'>Chuẩn 1:1</span></button>");
+            sb.AppendLine("      <button class='rbtn ${pipeScale>1.3&&pipeScale<1.8?'active':''}' onclick='applyPipeScale(1.5);renderRibbon()'><span class='ico'>1.5×</span><span class='lbl'>Nổi vừa</span></button>");
+            sb.AppendLine("      <button class='rbtn ${pipeScale>=1.8?'active':''}' onclick='applyPipeScale(2.0);renderRibbon()'><span class='ico'>2×</span><span class='lbl'>Nổi rõ</span></button>");
+            sb.AppendLine("    </div><div class='rp-title'>Phóng nổi ống nhỏ</div></div>`;");
+            sb.AppendLine("  } else if(currentRibbon === 'hvac'){");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([2,3,7])'><span class='ico'>❄️</span><span class='lbl'>Cô lập ĐHKK</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(2)?'active':''}' onclick='toggleSys(2)'><span class='ico'>🌀</span><span class='lbl'>Ống Gió</span></button><button class='rbtn ${isSysOn(3)?'active':''}' onclick='toggleSys(3)'><span class='ico'>🟠</span><span class='lbl'>Ống Đồng</span></button></div><div class='rp-title'>Điều Hòa &amp; Thông Gió</div></div>`;");
+            sb.AppendLine("  } else if(currentRibbon === 'plumb'){");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([5,6,7])'><span class='ico'>💧</span><span class='lbl'>Cô lập CTN</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(5)?'active':''}' onclick='toggleSys(5)'><span class='ico'>🔵</span><span class='lbl'>Cấp Nước</span></button><button class='rbtn ${isSysOn(6)?'active':''}' onclick='toggleSys(6)'><span class='ico'>🟢</span><span class='lbl'>Thoát Nước</span></button></div><div class='rp-title'>Cấp Thoát Nước</div></div>`;");
+            sb.AppendLine("  } else if(currentRibbon === 'pccc'){");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([4,7])'><span class='ico'>🔥</span><span class='lbl'>Cô lập PCCC</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(4)?'active':''}' onclick='toggleSys(4)'><span class='ico'>🚨</span><span class='lbl'>Ống &amp; Đầu phun</span></button></div><div class='rp-title'>Phòng Cháy Chữa Cháy</div></div>`;");
+            sb.AppendLine("  } else if(currentRibbon === 'arch'){");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn ${isSysOn(7)?'active':''}' onclick='toggleSys(7)'><span class='ico'>📐</span><span class='lbl'>Nền 2D Z=0</span></button><button class='rbtn ${isSysOn(10)?'active':''}' onclick='toggleSys(10)'><span class='ico'>⬜</span><span class='lbl'>Mặt Trần</span></button><button class='rbtn ${showGrid?'active':''}' onclick='toggleGrid()'><span class='ico'>#</span><span class='lbl'>Lưới Grid</span></button><button class='rbtn' onclick=\"switchDockTab('layer')\"><span class='ico'>✂️</span><span class='lbl'>Cắt Trần Z</span></button></div><div class='rp-title'>Kiến Trúc &amp; Tham Chiếu</div></div>`;");
+            sb.AppendLine("  } else {");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick=\"switchDockTab('clash')\"><span class='rbadge' style='background:#dc2626;'>${cc}</span><span class='ico'>⚠️</span><span class='lbl'>DS Va chạm</span></button><button class='rbtn ${isSysOn(11)?'active':''}' onclick='toggleSys(11)'><span class='ico'>🔴</span><span class='lbl'>Điểm Đỏ</span></button><button class='rbtn ${measureMode?'active':''}' onclick='toggleMeasure()'><span class='ico'>📏</span><span class='lbl'>Đo 3D</span></button><button class='rbtn' onclick='capturePng()'><span class='ico'>📸</span><span class='lbl'>Chụp HD</span></button><button class='rbtn' onclick='toggleTheme()'><span class='ico'>${isDark?'☀️':'🌙'}</span><span class='lbl'>${isDark?'Nền Sáng':'Nền Tối'}</span></button></div><div class='rp-title'>Kiểm Tra Va Chạm &amp; Xuất Báo Cáo</div></div>`;");
+            sb.AppendLine("  }");
+            sb.AppendLine("}");
+            sb.AppendLine("window.switchRibbon = tab => { currentRibbon = tab; document.querySelectorAll('.rtab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab)); renderRibbon(); };");
+            sb.AppendLine("window.switchDockTab = tab => { document.getElementById('dock-right').classList.remove('collapsed'); ['prop','layer','clash'].forEach(t => { document.getElementById('dt'+t[0].toUpperCase()+t.slice(1)).classList.toggle('active', t===tab); document.getElementById('pane'+t[0].toUpperCase()+t.slice(1)).style.display = t===tab ? 'block' : 'none'; }); };");
+            sb.AppendLine("window.toggleDock = () => { document.getElementById('dock-right').classList.toggle('collapsed'); setTimeout(resizeViewport, 180); };");
+
+            sb.AppendLine("function isSysOn(id){ return groups[id] ? groups[id].visible : true; }");
+            sb.AppendLine("window.toggleSys = id => { if(!groups[id]) return; groups[id].visible = !groups[id].visible; const cb = document.querySelector(`input[data-s='${id}']`); if(cb) cb.checked = groups[id].visible; renderRibbon(); };");
+            sb.AppendLine("window.togglePlumb = () => { const on = !(isSysOn(5)||isSysOn(6)); [5,6].forEach(id => { if(groups[id]) groups[id].visible = on; const cb=document.querySelector(`input[data-s='${id}']`); if(cb) cb.checked=on; }); renderRibbon(); };");
+            sb.AppendLine("window.isolateSystems = ids => { sysDefs.forEach(s => { const on = ids.includes(s[0]); if(groups[s[0]]) groups[s[0]].visible = on; const cb=document.querySelector(`input[data-s='${s[0]}']`); if(cb) cb.checked=on; }); renderRibbon(); logCmd('Đã cô lập nhóm hệ đã chọn.'); };");
+            sb.AppendLine("window.showAllSystems = () => { sysDefs.forEach(s => { if(groups[s[0]]) groups[s[0]].visible = true; const cb=document.querySelector(`input[data-s='${s[0]}']`); if(cb) cb.checked=true; }); renderRibbon(); logCmd('Đã hiển thị lại toàn bộ hệ MEP.'); };");
+
+            // Perspective <-> Orthographic toggle
+            sb.AppendLine("window.toggleProjection = () => {");
+            sb.AppendLine("  const pos = camera.position.clone(), tgt = controls.target.clone();");
+            sb.AppendLine("  isOrtho = !isOrtho; camera = isOrtho ? orthoCam : perspCam;");
+            sb.AppendLine("  camera.position.copy(pos); resizeViewport();");
+            sb.AppendLine("  controls.dispose(); controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.07; controls.target.copy(tgt); controls.update();");
+            sb.AppendLine("  document.getElementById('sbOrtho').textContent = isOrtho ? 'ORTHO' : 'PERSP';");
+            sb.AppendLine("  document.getElementById('sbOrtho').classList.toggle('on', isOrtho);");
+            sb.AppendLine("  document.getElementById('vp-pill').textContent = `3D SOLID VIEW [${isOrtho?'ORTHO':'PERSP'}] (Kéo Trái: Orbit | Click: Chọn | Đúp: Phóng cận | Phải/Giữa: Pan | Cuộn: Zoom)`;");
+            sb.AppendLine("  renderRibbon(); logCmd('Chuyển Camera sang chế độ ' + (isOrtho ? 'Trực giao (ORTHO)' : 'Phối cảnh (PERSP)'));");
+            sb.AppendLine("};");
+
+            sb.AppendLine("function applyThemeColors(){");
+            sb.AppendLine("  document.body.classList.toggle('dark', isDark);");
+            sb.AppendLine("  scene.background = new THREE.Color(isDark ? 0x141b26 : 0xffffff);");
+            sb.AppendLine("  hemiLight.intensity = isDark ? 0.72 : 1.08;");
+            sb.AppendLine("  document.getElementById('btnTheme').textContent = isDark ? '☀️ Nền Sáng' : '🌙 Nền Tối';");
+            sb.AppendLine("  edgeLines.forEach(e => { e.material.color.setHex(isDark ? 0x0f172a : 0x1e293b); e.material.opacity = (visualStyle==='hidden') ? 0.85 : (isDark ? 0.50 : 0.34); });");
+            sb.AppendLine("}");
+
+            // Realistic vs BIM material factory (LOD350-400)
+            sb.AppendLine("function getRealisticSpec(it){");
+            sb.AppendLine("  if(it.sys === 0) return {color: it.ladder ? '#bcc7d4' : (it.tray ? '#c4ceda' : '#cfd8e3'), metalness:0.78, roughness:0.28};");
+            sb.AppendLine("  if(it.sys === 1){ if(it.steel) return {color: it.flex ? '#475569' : '#cbd5e1', metalness: it.flex ? 0.4 : 0.84, roughness: it.flex ? 0.55 : 0.24}; return {color: it.flex ? '#e2e8f0' : '#f1f5f9', metalness:0.06, roughness:0.22}; }");
+            sb.AppendLine("  if(it.sys === 2) return {color:'#cbd5e1', metalness:0.72, roughness:0.32};");
+            sb.AppendLine("  if(it.sys === 3) return {color: (it.sub||'').includes('ngưng') ? '#e2e8f0' : '#d97706', metalness:(it.sub||'').includes('ngưng')?0.08:0.86, roughness:0.24};");
+            sb.AppendLine("  if(it.sys === 4) return {color:'#dc2626', metalness:0.25, roughness:0.26};");
+            sb.AppendLine("  if(it.sys === 5) return {color:'#2563eb', metalness:0.12, roughness:0.28};");
+            sb.AppendLine("  if(it.sys === 6) return {color:'#059669', metalness:0.10, roughness:0.32};");
+            sb.AppendLine("  return {color: it.color || '#cbd5e1', metalness:0.45, roughness:0.35};");
+            sb.AppendLine("}");
+
+            sb.AppendLine("function makeTrackedMat(realSpec, bimHex, isEmissive){");
+            sb.AppendLine("  const mat = new THREE.MeshStandardMaterial({color:realSpec.color, metalness:realSpec.metalness, roughness:realSpec.roughness, side:THREE.DoubleSide});");
+            sb.AppendLine("  if(isEmissive){ mat.emissive = new THREE.Color(realSpec.color); mat.emissiveIntensity = 0.75; }");
+            sb.AppendLine("  styleTargets.push({mat, realSpec, bimHex: bimHex || realSpec.color, isEmissive:!!isEmissive}); return mat;");
+            sb.AppendLine("}");
+            sb.AppendLine("function addCadEdges(mesh){ const eg=new THREE.EdgesGeometry(mesh.geometry, 26); const line=new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x1e293b, transparent:true, opacity:0.34})); line.visible=showEdges; mesh.add(line); edgeLines.push(line); }");
+
+            // Swept Hollow Thin-Walled U-Channel C-Flange Builder
+            sb.AppendLine("function buildSweptProfileGeo(pts3D, profile2D, closed){");
+            sb.AppendLine("  const nPts = pts3D.length, nProf = profile2D.length; if(nPts<2||nProf<2) return null;");
+            sb.AppendLine("  const positions=[], indices=[], up=new THREE.Vector3(0,1,0), tangents=[];");
+            sb.AppendLine("  for(let i=0;i<nPts;i++){ let t; if(i===0) t=new THREE.Vector3().subVectors(pts3D[1],pts3D[0]).normalize(); else if(i===nPts-1) t=new THREE.Vector3().subVectors(pts3D[nPts-1],pts3D[nPts-2]).normalize(); else { const t1=new THREE.Vector3().subVectors(pts3D[i],pts3D[i-1]).normalize(), t2=new THREE.Vector3().subVectors(pts3D[i+1],pts3D[i]).normalize(); t=t1.add(t2).normalize(); if(t.lengthSq()<1e-5) t=t2; } tangents.push(t); }");
+            sb.AppendLine("  for(let i=0;i<nPts;i++){ const p=pts3D[i], right=new THREE.Vector3().crossVectors(tangents[i], up).normalize(); for(let j=0;j<nProf;j++){ const u=profile2D[j][0], v=profile2D[j][1]; positions.push(p.x+right.x*u, p.y+v, p.z+right.z*u); } }");
+            sb.AppendLine("  const segCount = closed ? nProf : nProf-1;");
+            sb.AppendLine("  for(let i=0;i<nPts-1;i++){ for(let j=0;j<segCount;j++){ const jn=(j+1)%nProf, a=i*nProf+j, b=i*nProf+jn, c=(i+1)*nProf+jn, d=(i+1)*nProf+j; indices.push(a,b,c, a,c,d); } }");
+            sb.AppendLine("  const geo=new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(positions,3)); geo.setIndex(indices); geo.computeVertexNormals(); return geo;");
+            sb.AppendLine("}");
+
+            sb.AppendLine("function buildTrayRun(it, g, toV){");
+            sb.AppendLine("  const pts = it.pts.map(toV); if(pts.length < 2) return;");
+            sb.AppendLine("  const w = Math.max(0.06, it.w||0.3), h = Math.max(0.04, it.h||0.1), hw = w*0.5, t = Math.max(0.003, Math.min(0.006, w*0.015)), lip = Math.min(0.022, w*0.11);");
+            sb.AppendLine("  const mainMat = makeTrackedMat(getRealisticSpec(it), it.color, false);");
+            sb.AppendLine("  const spliceMat = makeTrackedMat({color:'#7d8b99', metalness:0.85, roughness:0.30}, '#0284c7', false);");
+            sb.AppendLine("  const darkSlotMat = makeTrackedMat({color:'#1e293b', metalness:0.15, roughness:0.88}, '#0f172a', false);");
+            sb.AppendLine("  if(it.ladder){");
+            sb.AppendLine("    const leftC=[[-hw+lip,t],[-hw,t],[-hw,h],[-hw+lip,h],[-hw+lip,h-t],[-hw+t,h-t],[-hw+t,t],[-hw+lip,t]];");
+            sb.AppendLine("    const rightC=[[hw-lip,t],[hw,t],[hw,h],[hw-lip,h],[hw-lip,h-t],[hw-t,h-t],[hw-t,t],[hw-lip,t]];");
+            sb.AppendLine("    [leftC,rightC].forEach(prof=>{ const geo=buildSweptProfileGeo(pts,prof,false); if(!geo) return; const m=new THREE.Mesh(geo,mainMat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); });");
+            sb.AppendLine("  } else {");
+            sb.AppendLine("    const uProf=[[-hw+lip,h-t],[-hw+lip,h],[-hw,h],[-hw,0],[hw,0],[hw,h],[hw-lip,h],[hw-lip,h-t],[hw-t,h-t],[hw-t,t],[-hw+t,t],[-hw+t,h-t]];");
+            sb.AppendLine("    const geo=buildSweptProfileGeo(pts,uProf,true); if(geo){ const m=new THREE.Mesh(geo,mainMat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
+            sb.AppendLine("    if(!it.tray){ const lidProf=[[-hw-0.002,h-0.008],[-hw-0.002,h+0.004],[hw+0.002,h+0.004],[hw+0.002,h-0.008]]; const lgeo=buildSweptProfileGeo(pts,lidProf,false); if(lgeo){ const lm=new THREE.Mesh(lgeo, makeTrackedMat({color:'#d8e1eb',metalness:0.74,roughness:0.24}, it.color, false)); lm.visible=showLid; lm.castShadow=true; lm.userData=it; addCadEdges(lm); g.add(lm); lidMeshes.push(lm); pickables.push(lm); } }");
+            sb.AppendLine("  }");
+            sb.AppendLine("  let accDist=0, nextRung=0.14, nextSlot=0.09, nextSplice=2.5;");
+            sb.AppendLine("  const rungGeo = it.ladder ? new THREE.BoxGeometry(0.028, 0.022, w-t*2) : null;");
+            sb.AppendLine("  const slotGeo = it.tray ? new THREE.BoxGeometry(0.044, 0.006, Math.min(0.022, w*0.16)) : null;");
+            sb.AppendLine("  const spliceGeo = new THREE.BoxGeometry(0.09, h*0.68, 0.004);");
+            sb.AppendLine("  const rungMats=[], slotMats=[], up=new THREE.Vector3(0,1,0);");
+            sb.AppendLine("  for(let i=0;i<pts.length-1;i++){");
+            sb.AppendLine("    const a=pts[i], b=pts[i+1], segV=new THREE.Vector3().subVectors(b,a), segL=segV.length(); if(segL<0.005) continue;");
+            sb.AppendLine("    const dir=segV.clone().normalize(), yaw=Math.atan2(-dir.z,dir.x), right=new THREE.Vector3().crossVectors(dir,up).normalize();");
+            sb.AppendLine("    if(it.ladder){ while(nextRung<=accDist+segL){ const p=new THREE.Vector3().lerpVectors(a,b,(nextRung-accDist)/segL); rungMats.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x,p.y+0.014,p.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); nextRung+=0.25; } }");
+            sb.AppendLine("    if(it.tray){ const spanW=Math.max(0.05,w-lip*2), cols=Math.max(2,Math.min(6,Math.floor(w/0.075))); while(nextSlot<=accDist+segL-0.04){ const p=new THREE.Vector3().lerpVectors(a,b,(nextSlot-accDist)/segL); for(let c=0;c<cols;c++){ const sp=p.clone().addScaledVector(right, -spanW*0.5+(c+0.5)*(spanW/cols)); sp.y+=t+0.0012; slotMats.push(new THREE.Matrix4().compose(sp, new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); } nextSlot+=0.13; } }");
+            sb.AppendLine("    while(nextSplice<=accDist+segL-0.18){ const p=new THREE.Vector3().lerpVectors(a,b,(nextSplice-accDist)/segL); [-1,1].forEach(s=>{ const sm=new THREE.Mesh(spliceGeo,spliceMat); sm.position.copy(p).addScaledVector(right,s*(hw+0.002)); sm.position.y+=h*0.5; sm.rotation.y=yaw; sm.userData=it; g.add(sm); }); nextSplice+=2.5; }");
+            sb.AppendLine("    accDist+=segL;");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if(rungMats.length){ const inst=new THREE.InstancedMesh(rungGeo,mainMat,rungMats.length); rungMats.forEach((m,i)=>inst.setMatrixAt(i,m)); inst.castShadow=true; inst.userData=it; g.add(inst); }");
+            sb.AppendLine("  if(slotMats.length){ const inst=new THREE.InstancedMesh(slotGeo,darkSlotMat,slotMats.length); slotMats.forEach((m,i)=>inst.setMatrixAt(i,m)); inst.userData=it; g.add(inst); }");
+            sb.AppendLine("}");
+            sb.AppendLine("");
+            sb.AppendLine("function ptInPoly2D(px, pz, poly){");
+            sb.AppendLine("  let inside = false;");
+            sb.AppendLine("  for(let i=0, j=poly.length-1; i<poly.length; j=i++){");
+            sb.AppendLine("    const xi=poly[i].x, zi=poly[i].z, xj=poly[j].x, zj=poly[j].z;");
+            sb.AppendLine("    if(((zi>pz)!==(zj>pz)) && (px < (xj-xi)*(pz-zi)/(zj-zi+1e-9)+xi)) inside = !inside;");
+            sb.AppendLine("  } return inside;");
+            sb.AppendLine("}");
+            sb.AppendLine("function distPtToSeg2D(px, pz, ax, az, bx, bz){");
+            sb.AppendLine("  const vx=bx-ax, vz=bz-az, wx=px-ax, wz=pz-az, d2=vx*vx+vz*vz;");
+            sb.AppendLine("  let t = d2>1e-9 ? (wx*vx+wz*vz)/d2 : 0; t = Math.max(0, Math.min(1, t));");
+            sb.AppendLine("  return Math.hypot(px-(ax+t*vx), pz-(az+t*vz));");
+            sb.AppendLine("}");
+            sb.AppendLine("function buildPolySlabGeo(pts3D, yBot, yTop){");
+            sb.AppendLine("  const n = pts3D.length; if(n < 3) return null;");
+            sb.AppendLine("  const contour = pts3D.map(v => new THREE.Vector2(v.x, v.z));");
+            sb.AppendLine("  const tris = THREE.ShapeUtils.triangulateShape(contour, []);");
+            sb.AppendLine("  const pos = [], idx = [];");
+            sb.AppendLine("  for(let i=0;i<n;i++) pos.push(pts3D[i].x, yBot, pts3D[i].z);");
+            sb.AppendLine("  for(let i=0;i<n;i++) pos.push(pts3D[i].x, yTop, pts3D[i].z);");
+            sb.AppendLine("  tris.forEach(tr => { idx.push(tr[0], tr[2], tr[1]); idx.push(n+tr[0], n+tr[1], n+tr[2]); });");
+            sb.AppendLine("  for(let i=0;i<n;i++){ const j=(i+1)%n; idx.push(i,j,n+j, i,n+j,n+i); }");
+            sb.AppendLine("  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;");
+            sb.AppendLine("}");
+            sb.AppendLine("function buildTrayFittingPoly(it, g, toV){");
+            sb.AppendLine("  const raw = (it.poly||[]).map(toV); const n = raw.length; if(n < 3) return;");
+            sb.AppendLine("  const w = Math.max(0.06, it.w||0.3), h = Math.max(0.04, it.h||0.1), t = Math.max(0.003, Math.min(0.006, w*0.015)), lip = Math.min(0.022, w*0.11);");
+            sb.AppendLine("  const y0 = raw[0].y;");
+            sb.AppendLine("  let area2 = 0; for(let i=0;i<n;i++){ const j=(i+1)%n; area2 += raw[i].x*raw[j].z - raw[j].x*raw[i].z; }");
+            sb.AppendLine("  const sign = area2 >= 0 ? 1 : -1;");
+            sb.AppendLine("  const openSet = new Set(it.openEdges || []);");
+            sb.AppendLine("  const mainMat = makeTrackedMat(getRealisticSpec(it), it.color, false);");
+            sb.AppendLine("  const darkSlotMat = makeTrackedMat({color:'#1e293b', metalness:0.15, roughness:0.88}, '#0f172a', false);");
+            sb.AppendLine("  const polyCCW = area2 >= 0 ? raw : raw.slice().reverse();");
+            sb.AppendLine("  if(!it.ladder){");
+            sb.AppendLine("    const bGeo = buildPolySlabGeo(polyCCW, y0, y0 + t);");
+            sb.AppendLine("    if(bGeo){ const bm=new THREE.Mesh(bGeo,mainMat); bm.castShadow=true; bm.receiveShadow=true; bm.userData=it; addCadEdges(bm); g.add(bm); pickables.push(bm); }");
+            sb.AppendLine("    if(!it.tray){");
+            sb.AppendLine("      const lGeo = buildPolySlabGeo(polyCCW, y0 + h - 0.004, y0 + h + 0.004);");
+            sb.AppendLine("      if(lGeo){ const lm=new THREE.Mesh(lGeo, makeTrackedMat({color:'#d8e1eb',metalness:0.74,roughness:0.24}, it.color, false)); lm.visible=showLid; lm.castShadow=true; lm.userData=it; addCadEdges(lm); g.add(lm); lidMeshes.push(lm); pickables.push(lm); }");
+            sb.AppendLine("    }");
+            sb.AppendLine("  }");
+            sb.AppendLine("  const inN = [];");
+            sb.AppendLine("  for(let i=0;i<n;i++){ const j=(i+1)%n, tx=raw[j].x-raw[i].x, tz=raw[j].z-raw[i].z, L=Math.hypot(tx,tz)||1; inN.push({x:(-tz/L)*sign, z:(tx/L)*sign}); }");
+            sb.AppendLine("  function getMiterOffset(k, dist){");
+            sb.AppendLine("    const prev=(k-1+n)%n, cPrev=!openSet.has(prev), cCurr=!openSet.has(k);");
+            sb.AppendLine("    let mx=0, mz=0;");
+            sb.AppendLine("    if(cPrev && cCurr){ const d=1+(inN[prev].x*inN[k].x+inN[prev].z*inN[k].z); const s = d>0.35 ? dist/d : dist; mx=(inN[prev].x+inN[k].x)*s; mz=(inN[prev].z+inN[k].z)*s; }");
+            sb.AppendLine("    else if(cCurr){ mx=inN[k].x*dist; mz=inN[k].z*dist; }");
+            sb.AppendLine("    else if(cPrev){ mx=inN[prev].x*dist; mz=inN[prev].z*dist; }");
+            sb.AppendLine("    return {x:raw[k].x+mx, z:raw[k].z+mz};");
+            sb.AppendLine("  }");
+            sb.AppendLine("  for(let i=0;i<n;i++){");
+            sb.AppendLine("    if(openSet.has(i)) continue;");
+            sb.AppendLine("    const j=(i+1)%n;");
+            sb.AppendLine("    const p0=raw[i], p1=raw[j], q0=getMiterOffset(i,t), q1=getMiterOffset(j,t), l0=getMiterOffset(i,lip), l1=getMiterOffset(j,lip);");
+            sb.AppendLine("    const pos=[], idx=[];");
+            sb.AppendLine("    function addWallQuad(ax,az,ay, bx,bz,by, cx,cz,cy, dx,dz,dy){ const k=pos.length/3; pos.push(ax,ay,az, bx,by,bz, cx,cy,cz, dx,dy,dz); idx.push(k,k+1,k+2, k,k+2,k+3); }");
+            sb.AppendLine("    const yB = it.ladder ? y0+t : y0;");
+            sb.AppendLine("    addWallQuad(p0.x,p0.z,yB, p1.x,p1.z,yB, p1.x,p1.z,y0+h, p0.x,p0.z,y0+h);");
+            sb.AppendLine("    addWallQuad(q0.x,q0.z,y0+h-t, q1.x,q1.z,y0+h-t, q1.x,q1.z,y0+t, q0.x,q0.z,y0+t);");
+            sb.AppendLine("    addWallQuad(p0.x,p0.z,y0+h, p1.x,p1.z,y0+h, l1.x,l1.z,y0+h, l0.x,l0.z,y0+h);");
+            sb.AppendLine("    addWallQuad(l0.x,l0.z,y0+h, l1.x,l1.z,y0+h, l1.x,l1.z,y0+h-t, l0.x,l0.z,y0+h-t);");
+            sb.AppendLine("    if(it.ladder) addWallQuad(q0.x,q0.z,yB, q1.x,q1.z,yB, l1.x,l1.z,yB, l0.x,l0.z,yB);");
+            sb.AppendLine("    const wGeo=new THREE.BufferGeometry(); wGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); wGeo.setIndex(idx); wGeo.computeVertexNormals();");
+            sb.AppendLine("    const wm=new THREE.Mesh(wGeo,mainMat); wm.castShadow=true; wm.receiveShadow=true; wm.userData=it; addCadEdges(wm); g.add(wm); pickables.push(wm);");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if(it.tray || it.ladder){");
+            sb.AppendLine("    let minX=1e9, maxX=-1e9, minZ=1e9, maxZ=-1e9; raw.forEach(v=>{ minX=Math.min(minX,v.x); maxX=Math.max(maxX,v.x); minZ=Math.min(minZ,v.z); maxZ=Math.max(maxZ,v.z); });");
+            sb.AppendLine("    const pts3 = (it.pts||[]).map(toV), up=new THREE.Vector3(0,1,0);");
+            sb.AppendLine("    const itemsMats = [];");
+            sb.AppendLine("    const itemGeo = it.ladder ? new THREE.BoxGeometry(0.028, 0.020, Math.max(0.05, w-t*2.4)) : new THREE.BoxGeometry(0.042, 0.006, Math.min(0.022, w*0.16));");
+            sb.AppendLine("    const cols = Math.max(2, Math.min(6, Math.floor(w/0.075)));");
+            sb.AppendLine("    const stepA = it.ladder ? 0.22 : 0.13;");
+            sb.AppendLine("    const margin = it.ladder ? (t+0.025) : (lip+0.022);");
+            sb.AppendLine("    const placedPts = [];");
+            sb.AppendLine("    function tooClose(px, pz, dMin){ for(let k=0;k<placedPts.length;k++){ if(Math.hypot(px-placedPts[k][0], pz-placedPts[k][1]) < dMin) return true; } return false; }");
+            sb.AppendLine("    function nearClosedWall(px, pz, m){ for(let i=0;i<n;i++){ if(openSet.has(i)) continue; const j=(i+1)%n; if(distPtToSeg2D(px,pz,raw[i].x,raw[i].z,raw[j].x,raw[j].z) < m) return true; } return false; }");
+            sb.AppendLine("    for(let si=0; si<pts3.length-1; si++){");
+            sb.AppendLine("      if(si===2 && pts3.length===5) continue;");
+            sb.AppendLine("      const segW = (si===pts3.length-2 && it.bw>0.05) ? it.bw : w;");
+            sb.AppendLine("      const segCols = Math.max(2, Math.min(6, Math.floor(segW/0.075)));");
+            sb.AppendLine("      const a=pts3[si], b=pts3[si+1], dv=new THREE.Vector3().subVectors(b,a), sl=dv.length(); if(sl<0.05) continue;");
+            sb.AppendLine("      const dir=dv.clone().normalize(), yaw=Math.atan2(-dir.z,dir.x), right=new THREE.Vector3().crossVectors(dir,up).normalize();");
+            sb.AppendLine("      for(let s=stepA*0.6; s<=sl-0.05; s+=stepA){");
+            sb.AppendLine("        const cp=new THREE.Vector3().lerpVectors(a,b,s/sl);");
+            sb.AppendLine("        if(it.ladder){ if(ptInPoly2D(cp.x,cp.z,raw) && !nearClosedWall(cp.x,cp.z,t+0.03) && !tooClose(cp.x,cp.z,0.16)){ placedPts.push([cp.x,cp.z]); itemsMats.push(new THREE.Matrix4().compose(new THREE.Vector3(cp.x,y0+0.014,cp.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); } }");
+            sb.AppendLine("        else { const spanW = Math.max(0.05, segW - lip*2); for(let c=0;c<segCols;c++){ const off = -spanW*0.5 + (c+0.5)*(spanW/segCols); const sp=cp.clone().addScaledVector(right, off); if(ptInPoly2D(sp.x,sp.z,raw) && !nearClosedWall(sp.x,sp.z,margin) && !tooClose(sp.x,sp.z,0.045)){ placedPts.push([sp.x,sp.z]); itemsMats.push(new THREE.Matrix4().compose(new THREE.Vector3(sp.x,y0+t+0.0012,sp.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); } } }");
+            sb.AppendLine("      }");
+            sb.AppendLine("    }");
+            sb.AppendLine("    if(itemsMats.length){ const inst=new THREE.InstancedMesh(itemGeo, it.ladder?mainMat:darkSlotMat, itemsMats.length); itemsMats.forEach((m,i)=>inst.setMatrixAt(i,m)); inst.userData=it; g.add(inst); }");
+            sb.AppendLine("  }");
+            sb.AppendLine("}");
+
+            sb.AppendLine("function buildPipeRun(it, g, toV){");
+            sb.AppendLine("  const pts=it.pts.map(toV); if(pts.length<2) return; const r=Math.max(0.008,(it.d||0.02)*0.5), mat=makeTrackedMat(getRealisticSpec(it), it.color, false), holder=new THREE.Group(), up=new THREE.Vector3(0,1,0);");
+            sb.AppendLine("  const flexRings=[], ringGeo=it.flex?new THREE.TorusGeometry(r*1.12, Math.max(0.0022,r*0.18), 6, 14):null;");
+            sb.AppendLine("  for(let i=0;i<pts.length-1;i++){");
+            sb.AppendLine("    const a=pts[i], b=pts[i+1], dv=new THREE.Vector3().subVectors(b,a), len=dv.length(); if(len<0.003) continue; const dir=dv.clone().normalize();");
+            sb.AppendLine("    const seg=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,18), mat); seg.position.addVectors(a,b).multiplyScalar(0.5); seg.quaternion.setFromUnitVectors(up,dir); seg.castShadow=true; seg.userData=it; holder.add(seg); pickables.push(seg); pipeNodes.push({mesh:seg,isPipe:true});");
+            sb.AppendLine("    if(i>0){ const jnt=new THREE.Mesh(new THREE.SphereGeometry(r*1.03,12,10), mat); jnt.position.copy(a); jnt.userData=it; holder.add(jnt); pipeNodes.push({mesh:jnt,isSphere:true}); }");
+            sb.AppendLine("    if(it.flex){ const qR=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), dir); for(let dp=0.02;dp<len-0.01;dp+=0.026) flexRings.push(new THREE.Matrix4().compose(a.clone().addScaledVector(dir,dp), qR, new THREE.Vector3(1,1,1))); }");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if(flexRings.length){ const inst=new THREE.InstancedMesh(ringGeo,mat,flexRings.length); flexRings.forEach((m,i)=>inst.setMatrixAt(i,m)); holder.add(inst); }");
+            sb.AppendLine("  g.add(holder);");
+            sb.AppendLine("}");
+
+            sb.AppendLine("function buildDuctRun(it, g, toV){");
+            sb.AppendLine("  const pts=it.pts.map(toV); if(pts.length<2) return; const w=Math.max(0.08,it.w||0.4), h=Math.max(0.06,it.h||0.25), mat=makeTrackedMat(getRealisticSpec(it), it.color, false), flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.8,roughness:0.3},'#0284c7',false);");
+            sb.AppendLine("  const geo=buildSweptProfileGeo(pts,[[-w*0.5,0],[w*0.5,0],[w*0.5,h],[-w*0.5,h]],true); if(geo){ const m=new THREE.Mesh(geo,mat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
+            sb.AppendLine("  let acc=0, nextF=1.2; for(let i=0;i<pts.length-1;i++){ const a=pts[i],b=pts[i+1],dv=new THREE.Vector3().subVectors(b,a),l=dv.length(); if(l<0.01) continue; const yaw=Math.atan2(-dv.z,dv.x); while(nextF<acc+l){ const p=new THREE.Vector3().lerpVectors(a,b,(nextF-acc)/l); const fm=new THREE.Mesh(new THREE.BoxGeometry(0.025,h+0.03,w+0.03),flgMat); fm.position.set(p.x,p.y+h*0.5,p.z); fm.rotation.y=yaw; g.add(fm); nextF+=1.2; } acc+=l; }");
+            sb.AppendLine("}");
+
+            sb.AppendLine("const toV = p => new THREE.Vector3(p[0], p[2], -p[1]);");
+            sb.AppendLine("function buildScene(data, doFit){");
+            sb.AppendLine("  const prevVis = {}; sysDefs.forEach(s => { if(groups[s[0]]) prevVis[s[0]] = groups[s[0]].visible; });");
+            sb.AppendLine("  DATA = data; scene.remove(rootWorld); rootWorld = new THREE.Group(); scene.add(rootWorld);");
+            sb.AppendLine("  pickables.length=0; edgeLines.length=0; lidMeshes.length=0; pipeNodes.length=0; styleTargets.length=0;");
+            sb.AppendLine("  sysDefs.forEach(s => { const g=new THREE.Group(); if(prevVis[s[0]]===false) g.visible=false; rootWorld.add(g); groups[s[0]]=g; });");
+
+            sb.AppendLine("  const span = Math.max(data.spanX||10, data.spanY||10, 10);");
+            sb.AppendLine("  keyLight.shadow.camera.left=-span*0.8; keyLight.shadow.camera.right=span*0.8; keyLight.shadow.camera.top=span*0.8; keyLight.shadow.camera.bottom=-span*0.8; keyLight.shadow.camera.far=span*6; keyLight.shadow.camera.updateProjectionMatrix();");
+
+            sb.AppendLine("  const floor = new THREE.Mesh(new THREE.PlaneGeometry(span*1.8, span*1.8), new THREE.ShadowMaterial({opacity:0.16})); floor.rotation.x=-Math.PI/2; floor.position.y=-0.002; floor.receiveShadow=true; rootWorld.add(floor);");
+            sb.AppendLine("  gridObj = new THREE.GridHelper(span*1.5, Math.min(60, Math.max(20, Math.round(span*1.5))), 0x94a3b8, 0xdbe4ee); gridObj.material.opacity=0.35; gridObj.material.transparent=true; gridObj.visible=showGrid; rootWorld.add(gridObj);");
+            sb.AppendLine("  const ceilMesh = new THREE.Mesh(new THREE.PlaneGeometry(span*1.2, span*1.2), new THREE.MeshBasicMaterial({color:0x0ea5e9, transparent:true, opacity:0.05, side:THREE.DoubleSide, depthWrite:false})); ceilMesh.rotation.x=-Math.PI/2; ceilMesh.position.y=data.ceiling||3.6; groups[10].add(ceilMesh);");
+
+            sb.AppendLine("  if(data.arch && data.arch.length){ const pts=[]; data.arch.forEach(s=>{ pts.push(s[0],0.004,-s[1], s[2],0.004,-s[3]); }); const ag=new THREE.BufferGeometry(); ag.setAttribute('position', new THREE.Float32BufferAttribute(pts,3)); groups[7].add(new THREE.LineSegments(ag, new THREE.LineBasicMaterial({color:0x64748b, transparent:true, opacity:0.65}))); }");
+
+            sb.AppendLine("  const sysCounts = {};");
+            sb.AppendLine("  (data.items||[]).forEach(it => {");
+            sb.AppendLine("    sysCounts[it.sys] = (sysCounts[it.sys]||0)+1; const g = groups[it.sys]; if(!g) return;");
+            sb.AppendLine("    if(it.parts && it.parts.length && it.center){");
+            sb.AppendLine("      const holder = new THREE.Group(); holder.position.copy(toV(it.center)); holder.rotation.y = (it.rot||0);");
+            sb.AppendLine("      it.parts.forEach(p => {");
+            sb.AppendLine("        const isMetal = (p.c==='#CBD5E1'||p.c==='#94A3B8'||p.c==='#E2E8F0'||p.c==='#64748B'||p.c==='#F59E0B');");
+            sb.AppendLine("        const pm = makeTrackedMat({color:p.c, metalness: isMetal?0.72:0.18, roughness: isMetal?0.28:0.35}, it.color||p.c, p.em);");
+            sb.AppendLine("        let m;");
+            sb.AppendLine("        if(p.t===0){ m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.003,p.sx), Math.max(0.003,p.sz), Math.max(0.003,p.sy)), pm); m.position.set(p.x, p.z, -p.y); }");
+            sb.AppendLine("        else { const a=new THREE.Vector3(p.x,p.z,-p.y), b=new THREE.Vector3(p.ex,p.ez,-p.ey), dv=new THREE.Vector3().subVectors(b,a), l=dv.length(); if(l<0.002) return; m = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.002,p.r), Math.max(0.002,p.r), l, 18), pm); m.position.addVectors(a,b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dv.normalize()); }");
+            sb.AppendLine("        m.castShadow=true; m.receiveShadow=true; m.userData=it; if(p.t===0 && (p.sx>0.06||p.sz>0.06)) addCadEdges(m); holder.add(m); pickables.push(m);");
+            sb.AppendLine("      }); g.add(holder); return;");
+            sb.AppendLine("    }");
+            sb.AppendLine("    if(it.poly && it.poly.length >= 3 && it.shape===0){ buildTrayFittingPoly(it,g,toV); return; }");
+            sb.AppendLine("    if(it.pts && it.pts.length >= 2){ if(it.shape===0) buildTrayRun(it,g,toV); else if(it.shape===2) buildPipeRun(it,g,toV); else buildDuctRun(it,g,toV); return; }");
+            sb.AppendLine("    if(it.center){ const c=toV(it.center), h=Math.max(0.03,it.h||0.1), mat=makeTrackedMat(getRealisticSpec(it), it.color, false); const m=(it.shape===3)?new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.008,(it.d||0.06)*0.5),Math.max(0.008,(it.d||0.06)*0.5),h,20),mat):new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.05,it.w||0.2),h,Math.max(0.05,it.dep||it.w||0.2)),mat); m.position.set(c.x,c.y+h*0.5,c.z); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
+            sb.AppendLine("  });");
+
+            // Clashes
+            sb.AppendLine("  const cList = document.getElementById('clash-list'); cList.innerHTML='';");
+            sb.AppendLine("  const clashes = data.clashes || []; document.getElementById('dtClash').textContent = `Va chạm (${clashes.length})`;");
+            sb.AppendLine("  if(!clashes.length) cList.innerHTML = '<div style=\"color:#16a34a;font-weight:600;padding:8px;\">✅ Không phát hiện va chạm 3D nào giữa các hệ MEP!</div>';");
+            sb.AppendLine("  clashes.forEach(c => {");
+            sb.AppendLine("    const p = toV(c.pos); const sp = new THREE.Mesh(new THREE.SphereGeometry(0.14,18,18), new THREE.MeshStandardMaterial({color:0xff2222, emissive:0xff0000, emissiveIntensity:0.8, transparent:true, opacity:0.85})); sp.position.copy(p); groups[11].add(sp);");
+            sb.AppendLine("    const div = document.createElement('div'); div.className='clash-item'; div.innerHTML = `<b>${c.pair}</b><br/>${c.text}`;");
+            sb.AppendLine("    div.onclick = () => { smoothFlyTo(new THREE.Vector3(p.x+1.6,p.y+1.2,p.z+1.6), p); if(window.IS_LIVE_CAD) fetch(`/api/zoompt?x=${c.cadX}&y=${c.cadY}`, {method:'POST'}); logCmd('Bay tới Va chạm #' + c.idx); }; cList.appendChild(div);");
+            sb.AppendLine("  });");
+
+            // System toggles in Right Dock
+            sb.AppendLine("  const tog = document.getElementById('sys-toggles'); tog.innerHTML='';");
+            sb.AppendLine("  sysDefs.forEach(s => { const cnt=(s[0]<=6||s[0]===8||s[0]===9)?(sysCounts[s[0]]||0):(s[0]===11?clashes.length:''); const row=document.createElement('div'); row.className='sys-row'; row.innerHTML=`<label><input type='checkbox' ${groups[s[0]].visible?'checked':''} data-s='${s[0]}'><span class='dot' style='background:${s[2]}'></span><span>${s[1]}</span></label><span class='cnt'>${cnt}</span>`; row.querySelector('input').onchange = e => { groups[s[0]].visible=e.target.checked; renderRibbon(); }; tog.appendChild(row); });");
+
+            // Headers & Badges
+            sb.AppendLine("  const nItems = (data.items||[]).length;");
+            sb.AppendLine("  const maxH = Math.max(4.5, (data.ceiling||3.6)+1.2); const rng=document.getElementById('rngClipZ'); rng.max=maxH.toFixed(2); rng.value=maxH.toFixed(2); clipPlaneZ.constant=999; document.getElementById('lblClipZ').textContent='Tắt';");
+            sb.AppendLine("  document.getElementById('hdrTitle').textContent = 'NTT TOOLS PRO — ' + (data.drawing||'BIM 3D Studio');");
+            sb.AppendLine("  document.getElementById('hdrSub').textContent = `${nItems} đối tượng LOD400 • ${clashes.length} va chạm • Trần +${(data.ceiling||3.6).toFixed(2)}m`;");
+            sb.AppendLine("  const fl = document.getElementById('btnFloatReload'); if(fl) fl.textContent = `RELOAD AUTOCAD (${nItems})`;");
+
+            sb.AppendLine("  setVisualStyle(visualStyle); applyThemeColors(); applyPipeScale(pipeScale); renderRibbon();");
+            sb.AppendLine("  if(doFit) fitAll(false);");
+            sb.AppendLine("}");
+
+            // Visual Style & Toggles
+            sb.AppendLine("window.setVisualStyle = mode => {");
+            sb.AppendLine("  visualStyle = mode;");
+            sb.AppendLine("  document.getElementById('vp-style-lbl').textContent = mode==='realistic'?'Realistic PBR':mode==='bim'?'Màu Hệ BIM':mode==='hidden'?'Hidden Line':'X-Ray';");
+            sb.AppendLine("  styleTargets.forEach(t => {");
+            sb.AppendLine("    if(mode==='realistic'){ t.mat.color.set(t.realSpec.color); t.mat.metalness=t.realSpec.metalness; t.mat.roughness=t.realSpec.roughness; t.mat.transparent=false; t.mat.opacity=1; }");
+            sb.AppendLine("    else if(mode==='bim'){ t.mat.color.set(t.bimHex); t.mat.metalness=0.22; t.mat.roughness=0.42; t.mat.transparent=false; t.mat.opacity=1; }");
+            sb.AppendLine("    else if(mode==='hidden'){ t.mat.color.set(isDark?'#cbd5e1':'#ffffff'); t.mat.metalness=0; t.mat.roughness=0.92; t.mat.transparent=false; t.mat.opacity=1; }");
+            sb.AppendLine("    else { t.mat.color.set(t.bimHex); t.mat.metalness=0.15; t.mat.roughness=0.4; t.mat.transparent=true; t.mat.opacity=0.28; }");
+            sb.AppendLine("    t.mat.needsUpdate = true;");
+            sb.AppendLine("  });");
+            sb.AppendLine("  if(mode==='hidden') showEdges = true;");
+            sb.AppendLine("  edgeLines.forEach(e => { e.visible = showEdges; e.material.opacity = (mode==='hidden')?0.88:(isDark?0.50:0.34); });");
+            sb.AppendLine("  document.getElementById('sbEdges').classList.toggle('on', showEdges); renderRibbon();");
+            sb.AppendLine("};");
+
+            sb.AppendLine("window.toggleTheme = () => { isDark = !isDark; applyThemeColors(); if(visualStyle==='hidden') setVisualStyle('hidden'); renderRibbon(); };");
+            sb.AppendLine("window.toggleEdges = () => { showEdges = !showEdges; document.getElementById('sbEdges').classList.toggle('on', showEdges); edgeLines.forEach(e=>e.visible=showEdges); renderRibbon(); };");
+            sb.AppendLine("window.toggleLid = () => { showLid = !showLid; document.getElementById('sbLid').classList.toggle('on', showLid); lidMeshes.forEach(m=>m.visible=showLid); renderRibbon(); };");
+            sb.AppendLine("window.toggleGrid = () => { showGrid = !showGrid; document.getElementById('sbGrid').classList.toggle('on', showGrid); if(gridObj) gridObj.visible=showGrid; renderRibbon(); };");
+            sb.AppendLine("window.applyPipeScale = s => { pipeScale = s; document.getElementById('rngPipeScale').value=s; document.getElementById('lblPipeScale').textContent = s.toFixed(1)+'×'+(s<=1.01?' (1:1)':''); pipeNodes.forEach(p=>{ if(p.isPipe) p.mesh.scale.set(s,1,s); else if(p.isSphere) p.mesh.scale.set(s,s,s); }); };");
+            sb.AppendLine("document.getElementById('rngPipeScale').oninput = e => applyPipeScale(parseFloat(e.target.value));");
+            sb.AppendLine("document.getElementById('rngClipZ').oninput = e => { const v=parseFloat(e.target.value), mx=parseFloat(e.target.max); if(v>=mx-0.05){ clipPlaneZ.constant=999; document.getElementById('lblClipZ').textContent='Tắt'; } else { clipPlaneZ.constant=v; document.getElementById('lblClipZ').textContent='+'+v.toFixed(2)+'m'; } };");
+
+            sb.AppendLine("window.fitAll = anim => { const span=Math.max(DATA?DATA.spanX:10, DATA?DATA.spanY:10, 8), d=span*0.85, p=new THREE.Vector3(d*0.68, d*0.54+1.5, d*0.68), t=new THREE.Vector3(0,2.2,0); if(anim) smoothFlyTo(p,t); else { camera.position.copy(p); controls.target.copy(t); resizeViewport(); } };");
+
+            // Picking + Measure + Double-Click Fly-To + Live Coordinate Readout
+            sb.AppendLine("const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0), hitPtTmp = new THREE.Vector3();");
+            sb.AppendLine("let measureMode = false, mPt1 = null, mGroup = new THREE.Group(); scene.add(mGroup);");
+            sb.AppendLine("window.toggleMeasure = () => { measureMode=!measureMode; mPt1=null; mGroup.clear(); const h=document.getElementById('measure-hud'); h.style.display=measureMode?'block':'none'; h.textContent='📏 Đo 3D: Click điểm 1 trên ống/máng...'; renderRibbon(); };");
+
+            sb.AppendLine("function rayPick(e){ const r=renderer.domElement.getBoundingClientRect(); mouse.x=((e.clientX-r.left)/r.width)*2-1; mouse.y=-((e.clientY-r.top)/r.height)*2+1; ray.setFromCamera(mouse, camera); return ray.intersectObjects(pickables, false); }");
+            sb.AppendLine("renderer.domElement.addEventListener('pointermove', e => { const r=renderer.domElement.getBoundingClientRect(); mouse.x=((e.clientX-r.left)/r.width)*2-1; mouse.y=-((e.clientY-r.top)/r.height)*2+1; ray.setFromCamera(mouse, camera); if(ray.ray.intersectPlane(floorPlane, hitPtTmp) && DATA){ const cx=((DATA.originX||0)+hitPtTmp.x*1000).toFixed(0), cy=((DATA.originY||0)-hitPtTmp.z*1000).toFixed(0); document.getElementById('sbCoord').textContent = `X ${cx}   Y ${cy}   Z ${(hitPtTmp.y*1000).toFixed(0)}`; } });");
+
+            sb.AppendLine("renderer.domElement.addEventListener('click', e => {");
+            sb.AppendLine("  const hits = rayPick(e); if(!hits.length) return;");
+            sb.AppendLine("  if(measureMode){");
+            sb.AppendLine("    const pt=hits[0].point.clone(); const mk=new THREE.Mesh(new THREE.SphereGeometry(0.035,12,12), new THREE.MeshBasicMaterial({color:0xf97316})); mk.position.copy(pt);");
+            sb.AppendLine("    if(!mPt1){ mGroup.clear(); mPt1=pt; mGroup.add(mk); document.getElementById('measure-hud').textContent='📏 Đã chọn điểm 1 — Click điểm 2...'; }");
+            sb.AppendLine("    else { mGroup.add(mk); mGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([mPt1,pt]), new THREE.LineBasicMaterial({color:0xf97316}))); const d=mPt1.distanceTo(pt)*1000, dx=Math.abs(pt.x-mPt1.x)*1000, dy=Math.abs(pt.z-mPt1.z)*1000, dz=Math.abs(pt.y-mPt1.y)*1000; const txt=`📏 Khoảng cách: ${d.toFixed(0)} mm (ΔX=${dx.toFixed(0)} ΔY=${dy.toFixed(0)} ΔZ=${dz.toFixed(0)})`; document.getElementById('measure-hud').textContent=txt; logCmd(txt); mPt1=null; }");
+            sb.AppendLine("    return;");
+            sb.AppendLine("  }");
+            sb.AppendLine("  selectHit(hits[0].object);");
+            sb.AppendLine("});");
+
+            sb.AppendLine("renderer.domElement.addEventListener('dblclick', e => {");
+            sb.AppendLine("  const hits = rayPick(e); if(!hits.length) return; selectHit(hits[0].object);");
+            sb.AppendLine("  const pt=hits[0].point.clone(), dir=new THREE.Vector3().subVectors(camera.position, pt).normalize();");
+            sb.AppendLine("  smoothFlyTo(pt.clone().addScaledVector(dir, 1.35).add(new THREE.Vector3(0,0.35,0)), pt); logCmd('Phóng cận cảnh chi tiết LOD400.');");
+            sb.AppendLine("});");
+
+            sb.AppendLine("function selectHit(mesh){");
+            sb.AppendLine("  if(selectedMesh && selectedMesh.material && savedEmissive!==null) selectedMesh.material.emissive.setHex(savedEmissive);");
+            sb.AppendLine("  selectedMesh = mesh; selectedItem = mesh.userData;");
+            sb.AppendLine("  if(mesh.material && mesh.material.emissive){ savedEmissive = mesh.material.emissive.getHex(); mesh.material.emissive.setHex(0x0284c7); }");
+            sb.AppendLine("  const it = selectedItem; if(!it) return;");
+            sb.AppendLine("  switchDockTab('prop'); document.getElementById('propEmpty').style.display='none'; document.getElementById('propFilled').style.display='block';");
+            sb.AppendLine("  document.getElementById('inspTitle').textContent = it.sub || it.sysName;");
+            sb.AppendLine("  document.getElementById('inspBody').innerHTML = `<div class='kv'><span>Hệ thống</span><span>${it.sysName}</span></div><div class='kv'><span>Kích thước</span><span>${it.sizeTxt}</span></div><div class='kv'><span>Cao độ (EL)</span><span style='color:#16a34a;'>${it.elTxt}</span></div><div class='kv'><span>Chiều dài</span><span>${it.lenTxt}</span></div><div class='kv'><span>Block</span><span>${it.block||'-'}</span></div><div class='kv'><span>Layer CAD</span><span>${it.layer||'-'}</span></div><div class='kv'><span>Handle</span><span>${it.handle||'-'}</span></div>`;");
+            sb.AppendLine("  const elIn = document.getElementById('txtInspElev'); if(elIn) elIn.value = it.elTxt;");
+            sb.AppendLine("  logCmd(`Đã chọn: ${it.sub||it.sysName} (${it.sizeTxt}, ${it.elTxt}) Handle=${it.handle}`);");
+            sb.AppendLine("}");
+
+            // Search box in Quick Access Bar
+            sb.AppendLine("document.getElementById('txtSearch').addEventListener('keydown', e => {");
+            sb.AppendLine("  if(e.key !== 'Enter') return; const q = e.target.value.trim().toLowerCase(); if(!q) return;");
+            sb.AppendLine("  const found = pickables.find(m => m.userData && ((m.userData.handle||'').toLowerCase().includes(q) || (m.userData.block||'').toLowerCase().includes(q) || (m.userData.layer||'').toLowerCase().includes(q) || (m.userData.sub||'').toLowerCase().includes(q)));");
+            sb.AppendLine("  if(found){ selectHit(found); const box=new THREE.Box3().setFromObject(found); const c=box.getCenter(new THREE.Vector3()); smoothFlyTo(c.clone().add(new THREE.Vector3(1.5,1.2,1.5)), c); } else logCmd('Không tìm thấy đối tượng khớp: ' + q);");
+            sb.AppendLine("});");
+
+            // Command Line Handler
+            sb.AppendLine("document.getElementById('cmd-in').addEventListener('keydown', e => {");
+            sb.AppendLine("  if(e.key !== 'Enter') return; const raw = e.target.value.trim(); e.target.value=''; if(!raw) return;");
+            sb.AppendLine("  const up = raw.toUpperCase();");
+            sb.AppendLine("  if(up==='RELOAD' || up==='R') refreshFromCad();");
+            sb.AppendLine("  else if(up==='FIT' || up==='Z' || up==='ZE' || up==='ISO') fitAll(true);");
+            sb.AppendLine("  else if(up==='TOP' || up==='TREN') flyDir(0,1,0);");
+            sb.AppendLine("  else if(up==='FRONT' || up==='TRUOC') flyDir(0,0,1);");
+            sb.AppendLine("  else if(up==='RIGHT' || up==='PHAI') flyDir(1,0,0);");
+            sb.AppendLine("  else if(up==='LEFT' || up==='TRAI') flyDir(-1,0,0);");
+            sb.AppendLine("  else if(up==='ORTHO' && !isOrtho) toggleProjection();");
+            sb.AppendLine("  else if(up==='PERSP' && isOrtho) toggleProjection();");
+            sb.AppendLine("  else if(up==='MEASURE' || up==='DI') toggleMeasure();");
+            sb.AppendLine("  else if(up==='CLASH') switchDockTab('clash');");
+            sb.AppendLine("  else if(up==='XRAY') setVisualStyle('xray');");
+            sb.AppendLine("  else if(up==='HIDDEN') setVisualStyle('hidden');");
+            sb.AppendLine("  else if(up==='BIM') setVisualStyle('bim');");
+            sb.AppendLine("  else if(up==='REAL' || up==='REALISTIC') setVisualStyle('realistic');");
+            sb.AppendLine("  else if(up==='DARK'){ if(!isDark) toggleTheme(); } else if(up==='LIGHT'){ if(isDark) toggleTheme(); }");
+            sb.AppendLine("  else if(up.startsWith('EL ') && selectedItem){ document.getElementById('txtInspElev').value = raw.substring(3).trim(); saveElevToCad(); }");
+            sb.AppendLine("  else logCmd('Lệnh không nhận diện: ' + raw + ' (Hỗ trợ: RELOAD, ISO, TOP, FRONT, ORTHO, PERSP, MEASURE, CLASH, EL +3.20, DARK, LIGHT)');");
+            sb.AppendLine("});");
+
+            // 2-Way Live AutoCAD Bridge
+            sb.AppendLine("window.capturePng = () => { renderer.render(scene, camera); const a=document.createElement('a'); a.download='NTT_BIM_3D_'+Date.now()+'.png'; a.href=renderer.domElement.toDataURL('image/png'); a.click(); logCmd('Đã xuất ảnh 3D HD PNG.'); };");
+            sb.AppendLine("window.refreshFromCad = async () => { if(!window.IS_LIVE_CAD) return; logCmd('Đang kéo dữ liệu mới nhất từ AutoCAD...'); try { const r=await fetch('/api/scene?t='+Date.now()); const d=await r.json(); buildScene(d, false); logCmd('Đã đồng bộ Live ' + (d.items?d.items.length:0) + ' đối tượng từ AutoCAD.'); } catch(ex){ logCmd('Mất kết nối AutoCAD: ' + ex); } };");
+            sb.AppendLine("window.toggleAutoSync = () => { if(autoSyncTimer){ clearInterval(autoSyncTimer); autoSyncTimer=null; logCmd('Đã TẮT Auto Sync.'); } else { autoSyncTimer=setInterval(()=>refreshFromCad(), 3000); logCmd('Đã BẬT Auto Sync (tự đồng bộ AutoCAD mỗi 3 giây).'); } renderRibbon(); };");
+            sb.AppendLine("window.syncViewToCad = async () => { if(!window.IS_LIVE_CAD || !DATA) return; const cx=(DATA.originX||0)+controls.target.x*1000, cy=(DATA.originY||0)-controls.target.z*1000, r=Math.max(800, camera.position.distanceTo(controls.target)*450); await fetch(`/api/zoompt?x=${cx.toFixed(0)}&y=${cy.toFixed(0)}&r=${r.toFixed(0)}`, {method:'POST'}); logCmd('Đã đồng bộ vùng nhìn 3D sang Viewport AutoCAD.'); };");
+            sb.AppendLine("window.zoomSelectedInCad = async () => { if(!selectedItem||!selectedItem.handle) return; await fetch('/api/zoom?handle='+encodeURIComponent(selectedItem.handle),{method:'POST'}); logCmd('Đã Zoom & Chọn đối tượng Handle '+selectedItem.handle+' trên AutoCAD.'); };");
+            sb.AppendLine("window.saveElevToCad = async () => { if(!selectedItem||!selectedItem.handle){ logCmd('Hãy chọn 1 đối tượng 3D trước khi Push cao độ EL.'); return; } const elVal=document.getElementById('txtInspElev').value; const r=await fetch('/api/elevation?handle='+encodeURIComponent(selectedItem.handle)+'&elev='+encodeURIComponent(elVal),{method:'POST'}); const res=await r.json(); logCmd(res.ok?('✅ '+res.msg):('❌ '+res.msg)); if(res.ok) await refreshFromCad(); };");
+            sb.AppendLine("window.nudgeElev = async deltaMm => { if(!selectedItem||!selectedItem.handle){ logCmd('Hãy chọn 1 đối tượng 3D trước khi nâng/hạ cao độ.'); return; } const nextM = ((selectedItem.elMm||3200)+deltaMm)/1000; document.getElementById('txtInspElev').value = (nextM>=0?'+':'')+nextM.toFixed(2)+'m'; await saveElevToCad(); };");
+            sb.AppendLine("window.rotateSelectedInCad = async deg => { if(!selectedItem||!selectedItem.handle){ logCmd('Hãy chọn 1 Block 3D trước khi xoay.'); return; } const r=await fetch('/api/rotate?handle='+encodeURIComponent(selectedItem.handle)+'&deg='+deg,{method:'POST'}); const res=await r.json(); logCmd(res.ok?('✅ '+res.msg):('❌ '+res.msg)); if(res.ok) await refreshFromCad(); };");
+
+            // === KHỐI VIEWCUBE 3D ĐA CHIỀU CHUẨN AUTOCAD (26 VÙNG TIẾNG VIỆT + LA BÀN B-Đ-N-T) ===
+            sb.AppendLine("const vcCanvas = document.getElementById('vc-canvas'), vcLabel = document.getElementById('vc-label');");
+            sb.AppendLine("const vcRenderer = new THREE.WebGLRenderer({canvas:vcCanvas, alpha:true, antialias:true}); vcRenderer.setSize(152,152,false); vcRenderer.setPixelRatio(Math.min(devicePixelRatio,2));");
+            sb.AppendLine("const vcScene = new THREE.Scene(), vcCamera = new THREE.PerspectiveCamera(32,1,0.1,20);");
+            sb.AppendLine("vcScene.add(new THREE.AmbientLight(0xffffff, 0.96)); const vcd1=new THREE.DirectionalLight(0xffffff,0.62); vcd1.position.set(3,5,4); vcScene.add(vcd1);");
+            sb.AppendLine("function makeFaceTex(label){ const c=document.createElement('canvas'); c.width=256; c.height=256; const g=c.getContext('2d'); const grd=g.createLinearGradient(0,0,256,256); grd.addColorStop(0,'#f8fafc'); grd.addColorStop(1,'#cbd5e1'); g.fillStyle=grd; g.fillRect(0,0,256,256); g.strokeStyle='#64748b'; g.lineWidth=8; g.strokeRect(4,4,248,248); g.fillStyle='#0f172a'; g.font='800 54px Segoe UI, sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(label,128,132); const tx=new THREE.CanvasTexture(c); tx.anisotropy=4; return tx; }");
+            sb.AppendLine("const vcGroup = new THREE.Group(); vcScene.add(vcGroup); const vcPickables=[];");
+            sb.AppendLine("const faceTexMap = {'0,1,0':makeFaceTex('TRÊN'),'0,-1,0':makeFaceTex('DƯỚI'),'0,0,1':makeFaceTex('TRƯỚC'),'0,0,-1':makeFaceTex('SAU'),'-1,0,0':makeFaceTex('TRÁI'),'1,0,0':makeFaceTex('PHẢI')};");
+            sb.AppendLine("const axisName = (ix,iy,iz)=>{ const p=[]; if(iy>0) p.push('TRÊN'); else if(iy<0) p.push('DƯỚI'); if(iz>0) p.push('TRƯỚC'); else if(iz<0) p.push('SAU'); if(ix<0) p.push('TRÁI'); else if(ix>0) p.push('PHẢI'); return p.join(' • '); };");
+            sb.AppendLine("const core=0.64, bev=0.18, off=core*0.5+bev*0.5;");
+            sb.AppendLine("for(let ix=-1;ix<=1;ix++){ for(let iy=-1;iy<=1;iy++){ for(let iz=-1;iz<=1;iz++){ const sum=Math.abs(ix)+Math.abs(iy)+Math.abs(iz); if(!sum) continue; const geo=new THREE.BoxGeometry(ix===0?core:bev, iy===0?core:bev, iz===0?core:bev); const key=`${ix},${iy},${iz}`; const baseCol=sum===1?0xffffff:(sum===2?0xdbe4ee:0xc5d2e0); const m=new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:baseCol, map:faceTexMap[key]||null, roughness:0.42, metalness:0.12})); m.position.set(ix*off,iy*off,iz*off); m.userData={dir:new THREE.Vector3(ix,iy,iz), label:axisName(ix,iy,iz), baseCol}; vcGroup.add(m); vcPickables.push(m); }}}");
+            sb.AppendLine("vcGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004,1.004,1.004)), new THREE.LineBasicMaterial({color:0x334155, transparent:true, opacity:0.85})));");
+            sb.AppendLine("function makeCompassTex(){ const c=document.createElement('canvas'); c.width=512; c.height=512; const g=c.getContext('2d'); g.clearRect(0,0,512,512); g.beginPath(); g.arc(256,256,222,0,Math.PI*2); g.strokeStyle='rgba(71,85,105,0.55)'; g.lineWidth=18; g.stroke(); g.beginPath(); g.arc(256,256,222,0,Math.PI*2); g.strokeStyle='rgba(255,255,255,0.7)'; g.lineWidth=4; g.stroke(); [['B',256,36,'#dc2626'],['N',256,478,'#334155'],['Đ',476,260,'#334155'],['T',36,260,'#334155']].forEach(d=>{ g.beginPath(); g.arc(d[1],d[2]-2,28,0,Math.PI*2); g.fillStyle='rgba(248,250,252,0.92)'; g.fill(); g.strokeStyle=d[3]; g.lineWidth=3; g.stroke(); g.fillStyle=d[3]; g.font='900 36px Segoe UI, sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(d[0],d[1],d[2]); }); const tx=new THREE.CanvasTexture(c); tx.anisotropy=4; return tx; }");
+            sb.AppendLine("const compassPlane=new THREE.Mesh(new THREE.PlaneGeometry(1.92,1.92), new THREE.MeshBasicMaterial({map:makeCompassTex(), transparent:true, side:THREE.DoubleSide, depthWrite:false})); compassPlane.rotation.x=-Math.PI/2; compassPlane.position.y=-0.66; vcGroup.add(compassPlane);");
+
+            sb.AppendLine("function flyDir(x,y,z){ const d=new THREE.Vector3(x,y,z).normalize(); if(Math.abs(d.y)>0.99){ d.z+=0.002; d.normalize(); } const curDist=Math.max(2.0, camera.position.distanceTo(controls.target)); smoothFlyTo(controls.target.clone().addScaledVector(d, curDist), controls.target.clone()); }");
+            sb.AppendLine("const vcRay=new THREE.Raycaster(), vcMouse=new THREE.Vector2(); let vcHovered=null, vcDrag=false, vcMoved=false, vdx=0, vdy=0, vlx=0, vly=0;");
+            sb.AppendLine("function vcPickAt(e){ const r=vcCanvas.getBoundingClientRect(); vcMouse.x=((e.clientX-r.left)/r.width)*2-1; vcMouse.y=-((e.clientY-r.top)/r.height)*2+1; vcRay.setFromCamera(vcMouse, vcCamera); const h=vcRay.intersectObjects(vcPickables,false); return h.length?h[0].object:null; }");
+            sb.AppendLine("function setVcHover(o){ if(vcHovered===o) return; if(vcHovered){ vcHovered.material.color.setHex(vcHovered.userData.baseCol); vcHovered.material.emissive.setHex(0); } vcHovered=o; if(vcHovered){ vcHovered.material.color.setHex(0x38bdf8); vcHovered.material.emissive.setHex(0x0284c7); vcLabel.textContent=vcHovered.userData.label; vcLabel.style.opacity='1'; } else vcLabel.style.opacity='0'; }");
+            sb.AppendLine("vcCanvas.addEventListener('pointerdown', e=>{ vcDrag=true; vcMoved=false; vdx=vlx=e.clientX; vdy=vly=e.clientY; vcCanvas.setPointerCapture(e.pointerId); });");
+            sb.AppendLine("vcCanvas.addEventListener('pointermove', e=>{ if(vcDrag){ const dx=e.clientX-vlx, dy=e.clientY-vly; vlx=e.clientX; vly=e.clientY; if(Math.hypot(e.clientX-vdx,e.clientY-vdy)>4) vcMoved=true; if(vcMoved){ flyAnim=null; const ov=new THREE.Vector3().subVectors(camera.position, controls.target), sph=new THREE.Spherical().setFromVector3(ov); sph.theta-=dx*0.012; sph.phi=Math.max(0.04,Math.min(Math.PI-0.04,sph.phi-dy*0.012)); ov.setFromSpherical(sph); camera.position.copy(controls.target).add(ov); controls.update(); } return; } setVcHover(vcPickAt(e)); });");
+            sb.AppendLine("vcCanvas.addEventListener('pointerleave', ()=>{ if(!vcDrag) setVcHover(null); });");
+            sb.AppendLine("vcCanvas.addEventListener('pointerup', e=>{ if(vcDrag){ vcDrag=false; try{ vcCanvas.releasePointerCapture(e.pointerId); }catch(_){} } if(!vcMoved){ const hit=vcPickAt(e); if(hit){ flyDir(hit.userData.dir.x, hit.userData.dir.y, hit.userData.dir.z); logCmd('Góc nhìn: '+hit.userData.label); } } });");
+            sb.AppendLine("window.rotateView90 = sign => { const ov=new THREE.Vector3().subVectors(camera.position, controls.target); ov.applyAxisAngle(new THREE.Vector3(0,1,0), sign*Math.PI*0.5); smoothFlyTo(controls.target.clone().add(ov), controls.target.clone()); };");
+
+            // Boot + FPS Counter
+            sb.AppendLine("resizeViewport(); addEventListener('resize', resizeViewport);");
+            sb.AppendLine("if(window.INITIAL_DATA){ buildScene(window.INITIAL_DATA, true); } else if(window.IS_LIVE_CAD){ fetch('/api/scene').then(r=>r.json()).then(d=>buildScene(d, true)); }");
+            sb.AppendLine("let frames=0, lastFpsT=performance.now();");
+            sb.AppendLine("(function anim(now){ requestAnimationFrame(anim);");
+            sb.AppendLine("  if(flyAnim){ flyAnim.a=Math.min(1,flyAnim.a+0.06); const k=1-Math.pow(1-flyAnim.a,3); camera.position.lerpVectors(flyAnim.p0,flyAnim.p1,k); controls.target.lerpVectors(flyAnim.t0,flyAnim.t1,k); if(flyAnim.a>=1) flyAnim=null; }");
+            sb.AppendLine("  controls.update(); renderer.render(scene, camera);");
+            sb.AppendLine("  const vDir=new THREE.Vector3().subVectors(camera.position, controls.target).normalize(); vcCamera.position.copy(vDir.multiplyScalar(3.55)); vcCamera.up.copy(camera.up); vcCamera.lookAt(0,0,0); vcRenderer.render(vcScene, vcCamera);");
+            sb.AppendLine("  frames++; if(now - lastFpsT >= 600){ document.getElementById('sbFps').textContent = (frames*1000/(now-lastFpsT)).toFixed(1) + ' FPS'; frames=0; lastFpsT=now; }");
+            sb.AppendLine("})(performance.now());");
+            sb.AppendLine("</script>");
+            sb.AppendLine("</body></html>");
+            return sb.ToString();
+        }
+    }
+}

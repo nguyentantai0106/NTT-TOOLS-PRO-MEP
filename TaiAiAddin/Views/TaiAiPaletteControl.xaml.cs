@@ -90,7 +90,20 @@ namespace TaiAiAddin.Views
         private bool _isSettingsLoaded = false;
         private bool _suppressSaveOnUnload = false;
         private System.Windows.Threading.DispatcherTimer _saveDebounceTimer = null;
-        private const string ExpanderStateSlot = "TAIAI_EXPANDER_STATES_V3";
+        private const string ExpanderStateSlot = "TAIAI_EXPANDER_STATES_V5";
+
+        private void TaiAiPaletteControl_MouseLeave(object sender, MouseEventArgs e)
+        {
+            try
+            {
+                if (!(Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase))
+                {
+                    Keyboard.ClearFocus();
+                    Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                }
+            }
+            catch { }
+        }
 
         private void ScheduleSavePaletteSettings()
         {
@@ -270,6 +283,7 @@ namespace TaiAiAddin.Views
         {
             Instance = this;
             InitializeComponentFromCurrentAssembly();
+            this.MouseLeave += TaiAiPaletteControl_MouseLeave;
 
             _calculatorService = new LengthCalculatorService();
 
@@ -320,6 +334,8 @@ namespace TaiAiAddin.Views
                 pnlMepFire,
 
                 pnlMepXlmb,
+
+                pnlMepUtilities,
 
                 pnlModuleElectrical
 
@@ -1030,6 +1046,12 @@ namespace TaiAiAddin.Views
             if (targetPanel != null && !string.IsNullOrEmpty(targetPanel.Name))
             {
                 _activePanelName = targetPanel.Name;
+                try
+                {
+                    string syncCat = QuickBlockLibraryService.MapPalettePanelToCategoryKey(_activePanelName);
+                    Commands.SyncQuickBlockDialogIfOpen(syncCat, "ALL");
+                }
+                catch { }
             }
 
             if (_allPanels != null)
@@ -1053,6 +1075,53 @@ namespace TaiAiAddin.Views
             SavePaletteSettings();
         }
 
+        public string GetActivePanelName()
+        {
+            return _activePanelName ?? "pnlModuleElectrical";
+        }
+
+        private void BtnQuickBlockSearch_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string cat = QuickBlockLibraryService.MapPalettePanelToCategoryKey(_activePanelName);
+                Commands.OpenQuickBlockSearchDialog(cat, "ALL");
+                if (txtStatus != null) txtStatus.Text = "Đang mở Tìm Kiếm & Chèn Nhanh Block theo phân hệ hiện tại.";
+            }
+            catch (System.Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi mở tìm kiếm Block: " + ex.Message;
+            }
+        }
+
+        private void BtnOpenQuickBlockByTag_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Button btn = sender as Button;
+                string tag = (btn != null) ? (btn.Tag as string) : null;
+                string cat = "ELEC";
+                string sub = "ALL";
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    string[] parts = tag.Split('|');
+                    cat = parts[0];
+                    if (parts.Length >= 2) sub = parts[1];
+                }
+                Commands.OpenQuickBlockSearchDialog(cat, sub);
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = (sub == "ALL")
+                        ? string.Format("Đang mở Tìm Kiếm & Chèn Nhanh Block ({0}).", cat)
+                        : string.Format("Đang mở Tìm Kiếm & Chèn Nhanh Block ({0} - {1}).", cat, sub);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi mở tìm kiếm Block: " + ex.Message;
+            }
+        }
+
         private void ShowPanelByName(string panelName)
         {
             if (string.IsNullOrEmpty(panelName) || panelName == "pnlModuleElectrical")
@@ -1069,6 +1138,7 @@ namespace TaiAiAddin.Views
             else if (panelName == "pnlMepPlumbing") ShowPanel(pnlMepPlumbing, btnMepPlumbing, "Phân hệ Cấp thoát nước (Plumbing & Xử lý nước).");
             else if (panelName == "pnlMepFire") ShowPanel(pnlMepFire, btnMepFire, "Phân hệ Phòng Cháy Chữa Cháy (PCCC).");
             else if (panelName == "pnlMepXlmb") ShowPanel(pnlMepXlmb, btnMepXlmb, "Phân hệ Xử lý mặt bằng (XLMB - Smart Room Boundary).");
+            else if (panelName == "pnlMepUtilities") ShowPanel(pnlMepUtilities, btnMepUtilities, "Tiện ích MEP: Cửa sổ Xem & Kiểm tra 3D (TMC, Ống điện, ĐHKK, PCCC, CTN) & Gán cao độ EL.");
             else if (panelName == "pnlConfigUi") ShowPanel(pnlConfigUi, null, "Cấu hình giao diện & Bảng màu.");
             else if (panelName == "pnlConfigLayout") ShowPanel(pnlConfigLayout, null, "Cấu hình khung tên & Khởi tạo Layout.");
             else if (panelName == "pnlSpecElectrical") ShowPanel(pnlSpecElectrical, null, "Spec Tiêu chuẩn Kỹ thuật: Hệ Điện.");
@@ -1352,7 +1422,7 @@ namespace TaiAiAddin.Views
 
 
 
-            Button[] mepButtons = new Button[] { btnMepHvac, btnMepPlumbing, btnMepElectrical, btnMepFire, btnMepXlmb };
+            Button[] mepButtons = new Button[] { btnMepHvac, btnMepPlumbing, btnMepElectrical, btnMepFire, btnMepXlmb, btnMepUtilities };
 
             foreach (Button btn in mepButtons)
 

@@ -23,6 +23,7 @@ namespace TaiAiAddin
     {
         private static PaletteSet _paletteSet;
         private static TaiAiPaletteControl _paletteControl;
+        private static QuickBlockSearchDialog _activeQuickBlockDialog;
         private static string _pendingPanelToOpen = null;
 
         private const string SharedPaletteSlot = "TAIAI_SHARED_PALETTESET_V1";
@@ -39,9 +40,16 @@ namespace TaiAiAddin
             {
                 Application.Idle -= OnIdleAutoRefreshPalette;
                 GasTrunkDragService.ForceUnhookAll();
+                ConduitAutoEraseService.ForceUnhookAll();
+                Mep3DStudioServer.StopServer();
                 if (TaiAiPaletteControl.Instance != null)
                 {
                     TaiAiPaletteControl.Instance.SuppressSaveOnUnload();
+                }
+                if (_activeQuickBlockDialog != null)
+                {
+                    try { _activeQuickBlockDialog.Close(); } catch { }
+                    _activeQuickBlockDialog = null;
                 }
             }
             catch { }
@@ -113,7 +121,16 @@ namespace TaiAiAddin
                     case "CONDUIT_FLEXS": cmd.InsertConduitFlexSCommand(); return true;
                     case "CONDUIT_JOIN": cmd.InsertConduitJoinCommand(); return true;
                     case "CONDUIT_BOQ": cmd.DrawConduitBoqCommand(); return true;
+                    case "CONDUIT_FI": cmd.FilletTwoConduitsCommand(); return true;
+                    case "CONDUIT_TEXT_SCALE": cmd.UpdateConduitTextScaleCommand(); return true;
+                    case "QUICK_BLK": cmd.ShowQuickBlockSearchCommand(); return true;
+                    case "QUICK_BLK_INS": cmd.InsertSelectedQuickBlockCommand(); return true;
                     case "XLMB": cmd.XlmbPreprocessDialogCommand(); return true;
+                    case "MEP3D_ALL": cmd.Mep3DViewerAllCommand(); return true;
+                    case "MEP3D_SEL": cmd.Mep3DViewerSelectionCommand(); return true;
+                    case "MEP3D_WEB": cmd.Mep3DWebGLCommand(); return true;
+                    case "MEP3D_EL": cmd.Mep3DBatchElevationCommand(); return true;
+                    case "MEP3D_LAYER": cmd.ToggleCad3DLayerCommand(); return true;
                     case "TD": cmd.DrawEnclosureLayoutCommand(); return true;
                     case "TDBATCH": cmd.DrawEnclosureLayoutBatchCommand(); return true;
                     case "MCP": cmd.McpStatusCommand(); return true;
@@ -212,6 +229,12 @@ namespace TaiAiAddin
                 }
                 catch { }
                 AppDomain.CurrentDomain.SetData(UnhookPreviousSlot, new Action(CleanupThisAssemblyOnHotReload));
+                try
+                {
+                    string aeConduitState = AppDomain.CurrentDomain.GetData(ConduitAutoEraseService.AutoEraseAppDomainSlot) as string;
+                    ConduitAutoEraseService.SetEnabled(aeConduitState != "0");
+                }
+                catch { }
 
                 // 2. Luôn đăng ký bản assembly hiện tại làm bản điều phối lệnh & MCP mới nhất trên AppDomain
                 AppDomain.CurrentDomain.SetData(LatestAssemblySlot, myAsm);
@@ -219,13 +242,18 @@ namespace TaiAiAddin
                 AppDomain.CurrentDomain.SetData(LatestCommandDispatcherSlot, new Func<string, bool>(ExecuteDispatchedCommand));
                 McpBridgeService.RegisterAsLatestActionDispatcher();
 
-                // 3. Mặc định LUÔN BẬT Auto-Follow FCU/Refnet/Erase (chỉ tắt nếu người dùng chủ động đặt "0")
+                // 3. Mặc định LUÔN BẬT Auto-Follow FCU/Refnet/Erase & Auto-Erase Phụ Kiện Ống Điện (chỉ tắt nếu người dùng đặt "0")
                 try
                 {
                     string afState = AppDomain.CurrentDomain.GetData(GasTrunkDragService.AutoFollowAppDomainSlot) as string;
                     if (afState != "0")
                     {
                         GasTrunkDragService.SetAutoFollowEnabled(true);
+                    }
+                    string aeConduitState = AppDomain.CurrentDomain.GetData(ConduitAutoEraseService.AutoEraseAppDomainSlot) as string;
+                    if (aeConduitState != "0")
+                    {
+                        ConduitAutoEraseService.SetEnabled(true);
                     }
                 }
                 catch { }
@@ -628,6 +656,100 @@ namespace TaiAiAddin
                 throw tie.InnerException ?? tie;
             }
         }
+        private static bool IsPaletteSetAlive(PaletteSet ps)
+        {
+            if (ps == null) return false;
+            try
+            {
+                int _ = ps.Count;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Đảm bảo tuyệt đối chỉ tồn tại DUY NHẤT 1 PaletteSet trên toàn bộ AppDomain AutoCAD:
+        /// tái sử dụng bản cũ (kể cả từ assembly cũ chưa ghi SharedPaletteSlot) và tiêu diệt mọi bản dư thừa.
+        /// </summary>
+        private static PaletteSet AcquireSinglePaletteSet()
+        {
+            PaletteSet primary = IsPaletteSetAlive(_paletteSet) ? _paletteSet : null;
+            if (primary == null)
+            {
+                PaletteSet shared = AppDomain.CurrentDomain.GetData(SharedPaletteSlot) as PaletteSet;
+                if (IsPaletteSetAlive(shared))
+                {
+                    primary = shared;
+                }
+            }
+
+            List<FieldInfo> trackedFields = new List<FieldInfo>();
+            try
+            {
+                Assembly[] loadedAsms = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loadedAsms.Length; i++)
+                {
+                    Assembly asm = loadedAsms[i];
+                    if (asm == null) continue;
+                    string asmName = null;
+                    try { asmName = asm.GetName().Name; } catch { continue; }
+                    if (string.IsNullOrEmpty(asmName) || !asmName.StartsWith("TaiAiAddin", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    Type cmdType = null;
+                    try { cmdType = asm.GetType("TaiAiAddin.Commands"); } catch { continue; }
+                    if (cmdType == null) continue;
+
+                    FieldInfo psField = cmdType.GetField("_paletteSet", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                    if (psField == null) continue;
+                    trackedFields.Add(psField);
+
+                    PaletteSet found = null;
+                    try { found = psField.GetValue(null) as PaletteSet; } catch { continue; }
+                    if (!IsPaletteSetAlive(found)) continue;
+
+                    if (primary == null)
+                    {
+                        primary = found;
+                    }
+                    else if (!object.ReferenceEquals(found, primary))
+                    {
+                        try
+                        {
+                            found.Visible = false;
+                            found.Dispose();
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            if (primary == null)
+            {
+                primary = new PaletteSet("NTT TOOLS - Trợ Lý MEP", new Guid("3B1B916A-1B8C-4F7D-B2B2-747A9A167C55"));
+                primary.Style = PaletteSetStyles.ShowAutoHideButton |
+                                PaletteSetStyles.ShowCloseButton |
+                                PaletteSetStyles.ShowPropertiesMenu;
+                primary.MinimumSize = new Size(320, 500);
+                primary.Size = new Size(380, 650);
+            }
+
+            _paletteSet = primary;
+            try { _paletteSet.KeepFocus = false; } catch { }
+            AppDomain.CurrentDomain.SetData(SharedPaletteSlot, primary);
+
+            for (int i = 0; i < trackedFields.Count; i++)
+            {
+                try { trackedFields[i].SetValue(null, primary); } catch { }
+            }
+
+            return primary;
+        }
+
         /// <summary>
         /// Lệnh mở và nạp mới Palette bên hông AutoCAD
         /// </summary>
@@ -663,6 +785,12 @@ namespace TaiAiAddin
             try
             {
                 AppDomain.CurrentDomain.SetData(UnhookPreviousSlot, new Action(CleanupThisAssemblyOnHotReload));
+                try
+                {
+                    string aeConduitState = AppDomain.CurrentDomain.GetData(ConduitAutoEraseService.AutoEraseAppDomainSlot) as string;
+                    ConduitAutoEraseService.SetEnabled(aeConduitState != "0");
+                }
+                catch { }
 
                 bool wasLayoutDlgOpen = (_activeLayoutDialog != null && _activeLayoutDialog.IsLoaded);
                 if (wasLayoutDlgOpen)
@@ -673,20 +801,7 @@ namespace TaiAiAddin
                     _activeLayoutDialogDllTime = DateTime.MinValue;
                 }
 
-                if (_paletteSet == null)
-                {
-                    _paletteSet = AppDomain.CurrentDomain.GetData(SharedPaletteSlot) as PaletteSet;
-                }
-                if (_paletteSet == null)
-                {
-                    _paletteSet = new PaletteSet("NTT TOOLS - Trợ Lý MEP", new Guid("3B1B916A-1B8C-4F7D-B2B2-747A9A167C55"));
-                    _paletteSet.Style = PaletteSetStyles.ShowAutoHideButton |
-                                        PaletteSetStyles.ShowCloseButton |
-                                        PaletteSetStyles.ShowPropertiesMenu;
-                    _paletteSet.MinimumSize = new Size(320, 500);
-                    _paletteSet.Size = new Size(380, 650);
-                    AppDomain.CurrentDomain.SetData(SharedPaletteSlot, _paletteSet);
-                }
+                _paletteSet = AcquireSinglePaletteSet();
 
                 // Khởi tạo trước rồi mới hoán đổi để giảm tối đa nháy giao diện
                 TaiAiPaletteControl newControl = new TaiAiPaletteControl();
@@ -1621,6 +1736,128 @@ namespace TaiAiAddin
             ConduitService.DrawConduitBOQTableInCad(doc, p);
         }
 
+        [CommandMethod("FI")]
+        [CommandMethod("NTTFI")]
+        [CommandMethod("FILLETONG")]
+        public void FilletTwoConduitsCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_FI")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            ConduitService.FilletTwoConduits(doc, p);
+            _lastConduitParams = p.Clone();
+        }
+
+        [CommandMethod("CCOD")]
+        [CommandMethod("NTTCONDUITSCALE")]
+        public void UpdateConduitTextScaleCommand()
+        {
+            if (TryForwardToLatest("CONDUIT_TEXT_SCALE")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            ConduitParams p = ResolveActiveConduitParams(null);
+            double th = (p != null && p.TextHeightMm > 0.1) ? p.TextHeightMm : 200.0;
+            ConduitService.UpdateConduitTextScaleOnDrawing(doc, th, true);
+        }
+
+        public static void OpenQuickBlockSearchDialog(string category, string subCategory)
+        {
+            try
+            {
+                if (_activeQuickBlockDialog != null && _activeQuickBlockDialog.IsLoaded)
+                {
+                    _activeQuickBlockDialog.SyncContextFromPalette(category, subCategory);
+                    if (!_activeQuickBlockDialog.IsVisible) _activeQuickBlockDialog.Show();
+                    if (_activeQuickBlockDialog.WindowState == System.Windows.WindowState.Minimized)
+                        _activeQuickBlockDialog.WindowState = System.Windows.WindowState.Normal;
+                    _activeQuickBlockDialog.Activate();
+                    return;
+                }
+
+                _activeQuickBlockDialog = new QuickBlockSearchDialog(category, subCategory);
+                _activeQuickBlockDialog.Closed += delegate { _activeQuickBlockDialog = null; };
+                Application.ShowModelessWindow(_activeQuickBlockDialog);
+            }
+            catch (System.Exception ex)
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null && doc.Editor != null)
+                    doc.Editor.WriteMessage("\n[LỖI MỞ TÌM KIẾM BLOCK] " + ex.Message + "\n");
+            }
+        }
+
+        public static void SyncQuickBlockDialogIfOpen(string category, string subCategory)
+        {
+            try
+            {
+                if (_activeQuickBlockDialog != null && _activeQuickBlockDialog.IsLoaded && _activeQuickBlockDialog.IsVisible)
+                {
+                    _activeQuickBlockDialog.SyncContextFromPalette(category, subCategory);
+                }
+            }
+            catch { }
+        }
+
+        [CommandMethod("NTTBLK", CommandFlags.NoHistory)]
+        [CommandMethod("TB", CommandFlags.NoHistory)]
+        public void ShowQuickBlockSearchCommand()
+        {
+            if (TryForwardToLatest("QUICK_BLK")) return;
+            string cat = "ELEC";
+            string sub = "ALL";
+            try
+            {
+                if (TaiAiPaletteControl.Instance != null)
+                {
+                    cat = QuickBlockLibraryService.MapPalettePanelToCategoryKey(TaiAiPaletteControl.Instance.GetActivePanelName());
+                }
+            }
+            catch { }
+            OpenQuickBlockSearchDialog(cat, sub);
+        }
+
+        [CommandMethod("NTTBLK_INS")]
+        public void InsertSelectedQuickBlockCommand()
+        {
+            if (TryForwardToLatest("QUICK_BLK_INS")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            QuickBlockItem item = QuickBlockLibraryService.PeekPendingBlock();
+            if (item == null)
+            {
+                doc.Editor.WriteMessage("\n[TÌM BLOCK] Chưa chọn Block nào — hãy mở hộp thoại tìm kiếm (NTTBLK / TB)!\n");
+                return;
+            }
+            QuickBlockLibraryService.InsertBlockInteractive(doc, item);
+        }
+
+        [CommandMethod("NTTTHUMB", CommandFlags.NoHistory)]
+        public void GenerateMissingNttThumbnailsCommand()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            Editor ed = doc != null ? doc.Editor : null;
+            string rootDir = Environment.GetEnvironmentVariable("NTT_THUMB_TARGET_DIR");
+            if (string.IsNullOrEmpty(rootDir) || !Directory.Exists(rootDir))
+                rootDir = QuickBlockLibraryService.GetLibraryRootPath();
+
+            if (ed != null)
+                ed.WriteMessage(string.Format("\n[NTTTHUMB] Đang quét & nhúng ảnh Thumbnail cho các block NTT*.dwg còn thiếu trong: {0}\n", rootDir));
+
+            QuickBlockLibraryService.ThumbnailBatchResult res = QuickBlockLibraryService.GenerateMissingNttThumbnails(
+                rootDir,
+                "NTT*.dwg",
+                true,
+                delegate(string msg) { if (ed != null) ed.WriteMessage("\n" + msg); });
+
+            if (ed != null)
+            {
+                ed.WriteMessage(string.Format(
+                    "\n[NTTTHUMB] ✓ Hoàn tất: Tổng {0} file NTT*.dwg | Đã có sẵn: {1} | Mới nhúng ảnh: {2} | Lỗi: {3}.\n",
+                    res.TotalFiles, res.AlreadyHadThumb, res.UpdatedCount, res.FailedCount));
+            }
+        }
+
         public const string PendingConduitActionSlot = "NTT_PENDING_CONDUIT_ACTION_V1";
         public const string LastHotConduitActionSlot = "NTT_LAST_HOT_CONDUIT_ACTION_V1";
 
@@ -1636,7 +1873,10 @@ namespace TaiAiAddin
             if (!string.IsNullOrEmpty(pendingAction))
             {
                 AppDomain.CurrentDomain.SetData(PendingConduitActionSlot, null);
-                AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, pendingAction);
+                if (pendingAction.StartsWith("CONDUIT_", StringComparison.OrdinalIgnoreCase))
+                    AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, pendingAction);
+                else
+                    AppDomain.CurrentDomain.SetData(LastHotConduitActionSlot, null);
                 if (ExecuteDispatchedCommand(pendingAction)) return;
             }
 
@@ -1753,10 +1993,17 @@ namespace TaiAiAddin
             }
 
             _lastTmcParams = p;
-            CableTrayRouteResult res = CableTrayService.DrawCableTrayManualWithJigEx(doc, p);
-            if (res != null)
+            try
             {
-                _lastTmcResult = res;
+                CableTrayRouteResult res = CableTrayService.DrawCableTrayManualWithJigEx(doc, p);
+                if (res != null)
+                {
+                    _lastTmcResult = res;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                ed.WriteMessage(string.Format("\n[TMC LỖI] {0}\n", ex.Message));
             }
         }
 
@@ -1815,36 +2062,43 @@ namespace TaiAiAddin
             };
 
             int routedCount = 0;
-            while (true)
+            try
             {
-                PromptEntityOptions peo = new PromptEntityOptions("\n[NTT TOOLS] Chọn đường Polyline (PL) định tuyến Thang Máng Cáp (hoặc ENTER/ESC để kết thúc): ");
-                peo.SetRejectMessage("\nChỉ được chọn đối tượng Polyline!");
-                peo.AddAllowedClass(typeof(Polyline), exactMatch: false);
-                peo.AllowNone = true;
-                PromptEntityResult per = ed.GetEntity(peo);
-                if (per.Status != PromptStatus.OK) break;
-
-                CableTrayRouteResult res = CableTrayService.RouteCableTrayAlongPolyline(doc, per.ObjectId, p);
-                if (res != null)
+                while (true)
                 {
-                    _lastTmcResult = res;
-                    _lastTmcParams = p;
-                    routedCount++;
+                    PromptEntityOptions peo = new PromptEntityOptions("\n[NTT TOOLS] Chọn đường Polyline (PL) định tuyến Thang Máng Cáp (hoặc ENTER/ESC để kết thúc): ");
+                    peo.SetRejectMessage("\nChỉ được chọn đối tượng Polyline!");
+                    peo.AddAllowedClass(typeof(Polyline), exactMatch: false);
+                    peo.AllowNone = true;
+                    PromptEntityResult per = ed.GetEntity(peo);
+                    if (per.Status != PromptStatus.OK) break;
+
+                    CableTrayRouteResult res = CableTrayService.RouteCableTrayAlongPolyline(doc, per.ObjectId, p);
+                    if (res != null)
+                    {
+                        _lastTmcResult = res;
+                        _lastTmcParams = p;
+                        routedCount++;
+                    }
+                }
+
+                if (routedCount > 0 && _lastTmcResult != null)
+                {
+                    PromptKeywordOptions pkoTable = new PromptKeywordOptions("\n[NTT TOOLS] Bạn có muốn chèn Bảng Bóc Tách Khối Lượng TMC vào bản vẽ? [Có/Không] <Có>: ");
+                    pkoTable.Keywords.Add("Có");
+                    pkoTable.Keywords.Add("Không");
+                    pkoTable.Keywords.Default = "Có";
+                    pkoTable.AllowNone = true;
+                    PromptResult prTable = ed.GetKeywords(pkoTable);
+                    if (prTable.Status == PromptStatus.OK && (string.IsNullOrEmpty(prTable.StringResult) || prTable.StringResult == "Có"))
+                    {
+                        CableTrayService.DrawCableTrayBOMTableInCad(doc, _lastTmcResult, p);
+                    }
                 }
             }
-
-            if (routedCount > 0 && _lastTmcResult != null)
+            catch (System.Exception ex)
             {
-                PromptKeywordOptions pkoTable = new PromptKeywordOptions("\n[NTT TOOLS] Bạn có muốn chèn Bảng Bóc Tách Khối Lượng TMC vào bản vẽ? [Có/Không] <Có>: ");
-                pkoTable.Keywords.Add("Có");
-                pkoTable.Keywords.Add("Không");
-                pkoTable.Keywords.Default = "Có";
-                pkoTable.AllowNone = true;
-                PromptResult prTable = ed.GetKeywords(pkoTable);
-                if (prTable.Status == PromptStatus.OK && (string.IsNullOrEmpty(prTable.StringResult) || prTable.StringResult == "Có"))
-                {
-                    CableTrayService.DrawCableTrayBOMTableInCad(doc, _lastTmcResult, p);
-                }
+                ed.WriteMessage(string.Format("\n[TMC ROUTE LỖI] {0}\n", ex.Message));
             }
         }
 
@@ -1872,7 +2126,14 @@ namespace TaiAiAddin
                 SheetMetalWeightKg = 185.0
             };
 
-            CableTrayService.DrawCableTrayBOMTableInCad(doc, res, p);
+            try
+            {
+                CableTrayService.DrawCableTrayBOMTableInCad(doc, res, p);
+            }
+            catch (System.Exception ex)
+            {
+                ed.WriteMessage(string.Format("\n[TMC BOM LỖI] {0}\n", ex.Message));
+            }
         }
 
         [CommandMethod("NTT_TMC_TEST_ROUTE")]
@@ -1940,7 +2201,14 @@ namespace TaiAiAddin
                 HeightMm = pdrH.Value
             };
 
-            CableTrayService.UpdateBlockReferenceDimensions(doc, p);
+            try
+            {
+                CableTrayService.UpdateBlockReferenceDimensions(doc, p);
+            }
+            catch (System.Exception ex)
+            {
+                ed.WriteMessage(string.Format("\n[TMC UPDATE LỖI] {0}\n", ex.Message));
+            }
         }
 
         #region XỬ LÝ MẶT BẰNG (TIỀN XỬ LÝ 7 BƯỚC)
@@ -2021,6 +2289,122 @@ namespace TaiAiAddin
         {
             if (TryForwardToLatest("XLMB")) return;
             ShowLayoutProcessorModelessDialog();
+        }
+
+        #endregion
+
+        #region TIỆN ÍCH 3D MEP (CỬA SỔ CHUYÊN CHẠY 3D + WEBGL + GÁN CAO ĐỘ EL)
+
+        [CommandMethod("NTT3D", CommandFlags.NoHistory)]
+        [CommandMethod("MEP3D", CommandFlags.NoHistory)]
+        public void Mep3DViewerAllCommand()
+        {
+            if (TryForwardToLatest("MEP3D_ALL")) return;
+            try
+            {
+                Models.Mep3DSceneSettings settings = Views.TaiAiPaletteControl.ReadPublished3DSettings();
+                Services.Mep3DStudioServer.LaunchStudioWindow(settings, null);
+            }
+            catch (System.Exception ex)
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null) doc.Editor.WriteMessage("\n[LỖI NTT 3D] " + ex.Message + "\n");
+            }
+        }
+
+        [CommandMethod("NTT3DSEL", CommandFlags.NoHistory)]
+        public void Mep3DViewerSelectionCommand()
+        {
+            if (TryForwardToLatest("MEP3D_SEL")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                Editor ed = doc.Editor;
+                PromptSelectionOptions pso = new PromptSelectionOptions();
+                pso.MessageForAdding = "\n[NTT 3D] Quét chọn khu vực / đối tượng MEP cần xem 3D: ";
+                PromptSelectionResult psr = ed.GetSelection(pso);
+                if (psr.Status != PromptStatus.OK || psr.Value == null || psr.Value.Count == 0) return;
+
+                System.Collections.Generic.List<ObjectId> ids = new System.Collections.Generic.List<ObjectId>(psr.Value.GetObjectIds());
+                Models.Mep3DSceneSettings settings = Views.TaiAiPaletteControl.ReadPublished3DSettings();
+                settings.SelectionOnly = true;
+                Services.Mep3DStudioServer.LaunchStudioWindow(settings, ids);
+            }
+            catch (System.Exception ex)
+            {
+                doc.Editor.WriteMessage("\n[LỖI NTT 3DSEL] " + ex.Message + "\n");
+            }
+        }
+
+        [CommandMethod("NTT3DWEB", CommandFlags.NoHistory)]
+        public void Mep3DWebGLCommand()
+        {
+            if (TryForwardToLatest("MEP3D_WEB")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                Models.Mep3DSceneSettings settings = Views.TaiAiPaletteControl.ReadPublished3DSettings();
+                Models.Mep3DSceneData scene = Services.Mep3DExtractorService.ExtractSceneFromActiveDocument(settings, null);
+                scene.Clashes = Services.Mep3DExtractorService.DetectClashes(scene);
+                string html = Services.Mep3DWebExportService.ExportAndOpenWebGL(scene);
+                doc.Editor.WriteMessage(string.Format("\n[NTT 3D WEB] Đã mở WebGL 3D ({0} đối tượng, {1} va chạm): {2}\n",
+                    scene.Items.Count, scene.Clashes.Count, html));
+            }
+            catch (System.Exception ex)
+            {
+                doc.Editor.WriteMessage("\n[LỖI NTT 3DWEB] " + ex.Message + "\n");
+            }
+        }
+
+        [CommandMethod("NTTEL")]
+        public void Mep3DBatchElevationCommand()
+        {
+            if (TryForwardToLatest("MEP3D_EL")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                double elMm = 3200.0;
+                string rawEl = AppDomain.CurrentDomain.GetData(Views.TaiAiPaletteControl.ActiveBatchElevSlot) as string;
+                if (!string.IsNullOrEmpty(rawEl))
+                {
+                    AppDomain.CurrentDomain.SetData(Views.TaiAiPaletteControl.ActiveBatchElevSlot, null);
+                    double parsed;
+                    if (double.TryParse(rawEl, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out parsed))
+                        elMm = parsed;
+                }
+                else
+                {
+                    PromptStringOptions pso = new PromptStringOptions("\n[NTT EL] Nhập cao độ EL cần gán (VD: +3.20m hoặc +3200mm) <+3.20m>: ");
+                    pso.AllowSpaces = false;
+                    PromptResult pr = doc.Editor.GetString(pso);
+                    if (pr.Status != PromptStatus.OK) return;
+                    if (!string.IsNullOrWhiteSpace(pr.StringResult))
+                    {
+                        double parsed;
+                        if (Services.Mep3DExtractorService.TryParseElevationMm(pr.StringResult, out parsed))
+                            elMm = parsed;
+                    }
+                }
+                Services.Mep3DExtractorService.BatchAssignElevationToSelection(elMm);
+            }
+            catch (System.Exception ex)
+            {
+                doc.Editor.WriteMessage("\n[LỖI NTT EL] " + ex.Message + "\n");
+            }
+        }
+
+        [CommandMethod("NTT3DLAYER", CommandFlags.NoHistory)]
+        public void ToggleCad3DLayerCommand()
+        {
+            if (TryForwardToLatest("MEP3D_LAYER")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            bool isVis;
+            string msg;
+            Services.Mep3DExtractorService.ToggleCad3DLayer(out isVis, out msg);
+            if (doc != null) doc.Editor.WriteMessage("\n[NTT 3D LAYER] " + msg + "\n");
         }
 
         #endregion

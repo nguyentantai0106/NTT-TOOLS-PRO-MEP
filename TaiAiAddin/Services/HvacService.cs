@@ -178,10 +178,10 @@ namespace TaiAiAddin.Services
             if (Directory.Exists(primary)) return primary;
 
             string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\DHKK");
+                @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\DHKK");
             if (Directory.Exists(appData)) return appData;
 
-            string localBundle = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"Thu Viện\DHKK");
+            string localBundle = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"Thư Viện\DHKK");
             if (Directory.Exists(localBundle)) return localBundle;
 
             return primary;
@@ -328,7 +328,7 @@ namespace TaiAiAddin.Services
                 if (!File.Exists(filePath))
                 {
                     string altDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                        @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\DHKK");
+                        @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\DHKK");
                     if (Directory.Exists(altDir))
                     {
                         try

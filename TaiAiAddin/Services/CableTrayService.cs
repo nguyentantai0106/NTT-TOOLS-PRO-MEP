@@ -549,17 +549,29 @@ namespace TaiAiAddin.Services
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string[] appDataCandidates = new string[]
             {
+                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\Điện\Thang máng"),
+                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\Điện"),
                 Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\Điện\Thang máng"),
-                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\thư viện\Điện\Thang máng"),
-                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\Điện"),
-                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\thư viện\Điện")
+                Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\Điện")
             };
             for (int i = 0; i < appDataCandidates.Length; i++)
             {
                 if (Directory.Exists(appDataCandidates[i])) return appDataCandidates[i];
             }
 
-            return candidates[0];
+            try
+            {
+                string asmLoc = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(asmLoc))
+                {
+                    string asmDir = Path.GetDirectoryName(asmLoc);
+                    string p1 = Path.Combine(asmDir, @"Thư Viện\Điện\Thang máng");
+                    if (Directory.Exists(p1)) return p1;
+                }
+            }
+            catch { }
+
+            return Directory.Exists(candidates[0]) ? candidates[0] : appDataCandidates[0];
         }
 
         public static void OpenLibraryFolder()
@@ -601,7 +613,15 @@ namespace TaiAiAddin.Services
                 using (Transaction tr = targetDb.TransactionManager.StartTransaction())
                 {
                     BlockTable bt = (BlockTable)tr.GetObject(targetDb.BlockTableId, OpenMode.ForRead);
-                    if (bt.Has(blockName)) return bt[blockName];
+                    if (bt.Has(blockName))
+                    {
+                        ObjectId existingId = bt[blockName];
+                        if (existingId.IsValid && !existingId.IsErased)
+                        {
+                            tr.Commit();
+                            return existingId;
+                        }
+                    }
                     tr.Commit();
                 }
             }
@@ -610,13 +630,16 @@ namespace TaiAiAddin.Services
             string filePath = Path.Combine(libraryDir, dwgFileName);
             if (!File.Exists(filePath))
             {
-                string alt1 = Path.Combine(@"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\thư viện\Điện", dwgFileName);
-                if (File.Exists(alt1)) filePath = alt1;
-                else
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string[] fallbacks = new string[]
                 {
-                    string alt2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                        @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thu Viện\Điện\Thang máng", dwgFileName);
-                    if (File.Exists(alt2)) filePath = alt2;
+                    Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\Điện\Thang máng", dwgFileName),
+                    Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện\Điện", dwgFileName),
+                    Path.Combine(@"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện\Điện\Thang máng", dwgFileName)
+                };
+                for (int fi = 0; fi < fallbacks.Length; fi++)
+                {
+                    if (File.Exists(fallbacks[fi])) { filePath = fallbacks[fi]; break; }
                 }
             }
 
@@ -728,6 +751,24 @@ namespace TaiAiAddin.Services
                     btr.AppendEntity(railR);
                     btr.AppendEntity(rung);
                 }
+                else if (blockName.IndexOf("Tee", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    // Fallback Tê chuẩn 300x300 (giống hình học gốc NTT Tee cable tray.dwg)
+                    Polyline pl = new Polyline();
+                    pl.AddVertexAt(0, new Point2d(300, -150), 0, 0, 0);
+                    pl.AddVertexAt(1, new Point2d(300, 150), 0, 0, 0);
+                    pl.AddVertexAt(2, new Point2d(200, 150), 0, 0, 0);
+                    pl.AddVertexAt(3, new Point2d(150, 200), 0, 0, 0);
+                    pl.AddVertexAt(4, new Point2d(150, 300), 0, 0, 0);
+                    pl.AddVertexAt(5, new Point2d(-150, 300), 0, 0, 0);
+                    pl.AddVertexAt(6, new Point2d(-150, -300), 0, 0, 0);
+                    pl.AddVertexAt(7, new Point2d(150, -300), 0, 0, 0);
+                    pl.AddVertexAt(8, new Point2d(150, -200), 0, 0, 0);
+                    pl.AddVertexAt(9, new Point2d(200, -150), 0, 0, 0);
+                    pl.Closed = true;
+                    pl.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
+                    btr.AppendEntity(pl);
+                }
                 else
                 {
                     // Fallback Thân máng cáp chuẩn dài 500mm x rộng 300mm
@@ -813,16 +854,17 @@ namespace TaiAiAddin.Services
         /// </summary>
         public static void AttachAttributesToBlockReference(BlockReference bref, ObjectId blockDefId, Transaction tr, CableTrayParams p, double lengthMm)
         {
-            if (bref == null || blockDefId.IsNull || tr == null || p == null) return;
+            if (bref == null || bref.IsErased || blockDefId.IsNull || !blockDefId.IsValid || blockDefId.IsErased || tr == null || p == null) return;
 
             BlockTableRecord btrDef = tr.GetObject(blockDefId, OpenMode.ForRead) as BlockTableRecord;
-            if (btrDef == null) return;
+            if (btrDef == null || btrDef.IsErased) return;
 
             string attrValue = string.Format("W{0:F0}xH{1:F0}", p.WidthMm, p.HeightMm);
             string elevVal = !string.IsNullOrEmpty(p.ElevationText) ? p.ElevationText.Trim() : "";
 
             foreach (ObjectId id in btrDef)
             {
+                if (!id.IsValid || id.IsErased) continue;
                 AttributeDefinition attDef = tr.GetObject(id, OpenMode.ForRead) as AttributeDefinition;
                 if (attDef != null && !attDef.Constant)
                 {
@@ -920,17 +962,21 @@ namespace TaiAiAddin.Services
             string sizedName = string.Format("{0}_{1}x{2}", prefix, wInt, lInt);
 
             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-            if (bt.Has(sizedName)) return bt[sizedName];
+            if (bt.Has(sizedName))
+            {
+                ObjectId existingSegId = bt[sizedName];
+                if (existingSegId.IsValid && !existingSegId.IsErased) return existingSegId;
+            }
 
             // Trích xuất đúng 1 đối tượng Polyline lỗ oval mẫu (30x15mm) và các AttributeDefinition từ NTT Cable tray.dwg
             Polyline templateHole = null;
             double holeCx = 0.0, holeCy = 0.0, holeLenX = 30.0, holeWidY = 15.0;
             List<AttributeDefinition> templateAttrs = new List<AttributeDefinition>();
 
-            if (!baseTemplateBtrId.IsNull && baseTemplateBtrId.IsValid)
+            if (!baseTemplateBtrId.IsNull && baseTemplateBtrId.IsValid && !baseTemplateBtrId.IsErased)
             {
                 BlockTableRecord baseBtr = tr.GetObject(baseTemplateBtrId, OpenMode.ForRead) as BlockTableRecord;
-                if (baseBtr != null)
+                if (baseBtr != null && !baseBtr.IsErased)
                 {
                     foreach (ObjectId entId in baseBtr)
                     {
@@ -1284,8 +1330,12 @@ namespace TaiAiAddin.Services
                             ObjectId id = oldEntitiesToErase[k];
                             if (id.IsValid && !id.IsErased)
                             {
-                                DBObject obj = tr.GetObject(id, OpenMode.ForWrite);
-                                obj.Erase(true);
+                                try
+                                {
+                                    DBObject obj = tr.GetObject(id, OpenMode.ForWrite, false);
+                                    if (obj != null && !obj.IsErased) obj.Erase(true);
+                                }
+                                catch { }
                             }
                         }
                     }
@@ -1374,6 +1424,7 @@ namespace TaiAiAddin.Services
                             if (outCreatedIds != null) outCreatedIds.Add(brefElbow.ObjectId);
 
                             AttachAttributesToBlockReference(brefElbow, elbow90BlockId, tr, p, p.WidthMm);
+                            StampTmcXData(db, tr, brefElbow, p);
                         }
                         else if (defAngleDeg >= 25.0 && defAngleDeg <= 65.0 && !elbow45BlockId.IsNull)
                         {
@@ -1392,6 +1443,7 @@ namespace TaiAiAddin.Services
                             if (outCreatedIds != null) outCreatedIds.Add(brefElbow45.ObjectId);
 
                             AttachAttributesToBlockReference(brefElbow45, elbow45BlockId, tr, p, p.WidthMm);
+                            StampTmcXData(db, tr, brefElbow45, p);
                         }
                     }
 
@@ -1556,14 +1608,19 @@ namespace TaiAiAddin.Services
 
         private static string GetEffectiveBlockName(BlockReference bref, Transaction tr)
         {
-            if (bref == null) return "";
-            string bName = bref.Name ?? "";
-            if (bref.IsDynamicBlock && !bref.DynamicBlockTableRecord.IsNull)
+            if (bref == null || bref.IsErased || bref.IsDisposed) return "";
+            string bName = "";
+            try { bName = bref.Name ?? ""; } catch { bName = ""; }
+            try
             {
-                BlockTableRecord effBtr = tr.GetObject(bref.DynamicBlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
-                if (effBtr != null && !string.IsNullOrEmpty(effBtr.Name))
-                    bName = effBtr.Name;
+                if (bref.IsDynamicBlock && !bref.DynamicBlockTableRecord.IsNull && bref.DynamicBlockTableRecord.IsValid && !bref.DynamicBlockTableRecord.IsErased)
+                {
+                    BlockTableRecord effBtr = tr.GetObject(bref.DynamicBlockTableRecord, OpenMode.ForRead, false) as BlockTableRecord;
+                    if (effBtr != null && !effBtr.IsErased && !string.IsNullOrEmpty(effBtr.Name))
+                        bName = effBtr.Name;
+                }
             }
+            catch { }
             return bName;
         }
 
@@ -1601,7 +1658,8 @@ namespace TaiAiAddin.Services
         private static bool TryExtractMainTraySegment(BlockReference bref, Transaction tr, CableTrayParams fallbackParams, out DetectedMainTrayHit info)
         {
             info = null;
-            if (bref == null || bref.IsErased) return false;
+            if (bref == null || bref.IsErased || bref.IsDisposed) return false;
+            if (bref.BlockTableRecord.IsNull || !bref.BlockTableRecord.IsValid || bref.BlockTableRecord.IsErased) return false;
             string upperName = GetEffectiveBlockName(bref, tr).ToUpperInvariant();
             if (!IsStraightCableTrayBlockName(upperName)) return false;
 
@@ -1796,32 +1854,37 @@ namespace TaiAiAddin.Services
                 {
                     if (!id.IsValid || id.IsErased) continue;
                     if (excludeIds != null && excludeIds.Contains(id)) continue;
-                    BlockReference bref = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
-                    if (bref == null) continue;
-
-                    DetectedMainTrayHit seg;
-                    if (!TryExtractMainTraySegment(bref, tr, branchParams, out seg)) continue;
-
-                    Vector3d rel = pt2d - seg.MainStart;
-                    double tAlong = rel.DotProduct(seg.MainDir);
-                    double dPerp = rel.DotProduct(seg.MainNormal);
-                    double absPerp = Math.Abs(dPerp);
-                    double halfW = seg.MainWidth / 2.0;
-
-                    if (tAlong < -50.0 || tAlong > seg.MainLength + 50.0) continue;
-                    double edgeSnapTol = Math.Max(120.0, seg.MainWidth * 0.45);
-                    if (absPerp > halfW + edgeSnapTol) continue;
-
-                    // Ưu tiên điểm nằm sát mép đường chính nhất (|dPerp| ≈ halfW)
-                    double edgeDist = Math.Abs(absPerp - halfW);
-                    if (edgeDist < bestScore)
+                    try
                     {
-                        bestScore = edgeDist;
-                        double clampedAlong = Math.Max(0.0, Math.Min(seg.MainLength, tAlong));
-                        seg.ProjectedAlong = clampedAlong;
-                        seg.TeeCenter = seg.MainStart + seg.MainDir * clampedAlong;
-                        best = seg;
+                        BlockReference bref = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                        if (bref == null || bref.IsErased) continue;
+                        if (bref.BlockTableRecord.IsNull || !bref.BlockTableRecord.IsValid || bref.BlockTableRecord.IsErased) continue;
+
+                        DetectedMainTrayHit seg;
+                        if (!TryExtractMainTraySegment(bref, tr, branchParams, out seg)) continue;
+
+                        Vector3d rel = pt2d - seg.MainStart;
+                        double tAlong = rel.DotProduct(seg.MainDir);
+                        double dPerp = rel.DotProduct(seg.MainNormal);
+                        double absPerp = Math.Abs(dPerp);
+                        double halfW = seg.MainWidth / 2.0;
+
+                        if (tAlong < -50.0 || tAlong > seg.MainLength + 50.0) continue;
+                        double edgeSnapTol = Math.Max(120.0, seg.MainWidth * 0.45);
+                        if (absPerp > halfW + edgeSnapTol) continue;
+
+                        // Ưu tiên điểm nằm sát mép đường chính nhất (|dPerp| ≈ halfW)
+                        double edgeDist = Math.Abs(absPerp - halfW);
+                        if (edgeDist < bestScore)
+                        {
+                            bestScore = edgeDist;
+                            double clampedAlong = Math.Max(0.0, Math.Min(seg.MainLength, tAlong));
+                            seg.ProjectedAlong = clampedAlong;
+                            seg.TeeCenter = seg.MainStart + seg.MainDir * clampedAlong;
+                            best = seg;
+                        }
                     }
+                    catch { }
                 }
                 tr.Commit();
             }
@@ -1895,21 +1958,96 @@ namespace TaiAiAddin.Services
             double wBranch = Math.Max(50.0, branchWidthMm);
             string sizedName = GetSizedTeeBlockName(type, wMain, wBranch);
 
+            ObjectId reuseExistingId = ObjectId.Null;
             using (Transaction trCheck = targetDb.TransactionManager.StartTransaction())
             {
                 BlockTable btCheck = (BlockTable)trCheck.GetObject(targetDb.BlockTableId, OpenMode.ForRead);
                 if (btCheck.Has(sizedName))
                 {
                     ObjectId existingId = btCheck[sizedName];
-                    trCheck.Commit();
-                    return existingId;
+                    if (existingId.IsValid && !existingId.IsErased)
+                    {
+                        BlockTableRecord existingBtr = trCheck.GetObject(existingId, OpenMode.ForRead, false) as BlockTableRecord;
+                        int entCount = 0;
+                        if (existingBtr != null && !existingBtr.IsErased)
+                        {
+                            foreach (ObjectId eid in existingBtr)
+                            {
+                                if (eid.IsValid && !eid.IsErased) entCount++;
+                                if (entCount > 2) break;
+                            }
+                        }
+                        // Chỉ tái sử dụng nguyên trạng nếu định nghĩa Block Tê đã có đầy đủ hình học thật (> 2 đối tượng);
+                        // nếu bản vẽ đang mở từng cache Block fallback 1 nét cũ -> cập nhật hình học TẠI CHỖ (KHÔNG xóa BlockTableRecord để tránh eWasErased!).
+                        if (entCount > 2)
+                        {
+                            trCheck.Commit();
+                            return existingId;
+                        }
+                        if (existingBtr != null && !existingBtr.IsErased)
+                        {
+                            reuseExistingId = existingId;
+                        }
+                    }
                 }
                 trCheck.Commit();
             }
 
             string teeFile = (type == CableTrayType.Ladder) ? "NTT Tee ladder.dwg" : "NTT Tee cable tray.dwg";
-            ObjectId newBtrId = EnsureBlockImported(targetDb, sizedName, teeFile, true);
-            if (newBtrId.IsNull) return ObjectId.Null;
+            string importBlockName = !reuseExistingId.IsNull
+                ? ("__TMP_TEE_" + Guid.NewGuid().ToString("N"))
+                : sizedName;
+
+            ObjectId importedBtrId = EnsureBlockImported(targetDb, importBlockName, teeFile, true);
+            if (importedBtrId.IsNull) return ObjectId.Null;
+
+            ObjectId newBtrId = importedBtrId;
+            if (!reuseExistingId.IsNull && reuseExistingId != importedBtrId)
+            {
+                using (Transaction trCopy = targetDb.TransactionManager.StartTransaction())
+                {
+                    BlockTableRecord destBtr = trCopy.GetObject(reuseExistingId, OpenMode.ForWrite, false) as BlockTableRecord;
+                    BlockTableRecord srcBtr = trCopy.GetObject(importedBtrId, OpenMode.ForRead, false) as BlockTableRecord;
+                    if (destBtr != null && !destBtr.IsErased && srcBtr != null && !srcBtr.IsErased)
+                    {
+                        List<ObjectId> oldChildIds = new List<ObjectId>();
+                        foreach (ObjectId oldEid in destBtr)
+                        {
+                            if (oldEid.IsValid && !oldEid.IsErased) oldChildIds.Add(oldEid);
+                        }
+                        for (int k = 0; k < oldChildIds.Count; k++)
+                        {
+                            try
+                            {
+                                DBObject oldChild = trCopy.GetObject(oldChildIds[k], OpenMode.ForWrite, false);
+                                if (oldChild != null && !oldChild.IsErased) oldChild.Erase(true);
+                            }
+                            catch { }
+                        }
+
+                        foreach (ObjectId srcEid in srcBtr)
+                        {
+                            if (!srcEid.IsValid || srcEid.IsErased) continue;
+                            Entity srcEnt = trCopy.GetObject(srcEid, OpenMode.ForRead, false) as Entity;
+                            if (srcEnt == null || srcEnt.IsErased) continue;
+                            Entity cloneEnt = srcEnt.Clone() as Entity;
+                            if (cloneEnt == null) continue;
+                            destBtr.AppendEntity(cloneEnt);
+                            trCopy.AddNewlyCreatedDBObject(cloneEnt, true);
+                        }
+
+                        try
+                        {
+                            srcBtr.UpgradeOpen();
+                            srcBtr.Erase(true);
+                        }
+                        catch { }
+
+                        newBtrId = reuseExistingId;
+                    }
+                    trCopy.Commit();
+                }
+            }
 
             double dMain = (wMain - 300.0) / 2.0;
             double dBranch = (wBranch - 300.0) / 2.0;
@@ -2101,8 +2239,14 @@ namespace TaiAiAddin.Services
 
                     for (int k = 0; k < toErase.Count; k++)
                     {
-                        DBObject obj = tr.GetObject(toErase[k], OpenMode.ForWrite);
-                        if (obj != null && !obj.IsErased) obj.Erase(true);
+                        ObjectId eraseId = toErase[k];
+                        if (!eraseId.IsValid || eraseId.IsErased) continue;
+                        try
+                        {
+                            DBObject obj = tr.GetObject(eraseId, OpenMode.ForWrite, false);
+                            if (obj != null && !obj.IsErased) obj.Erase(true);
+                        }
+                        catch { }
                     }
 
                     // 2. Vẽ lại 2 nửa đoạn thân máng chính trước và sau vị trí Block Tê
@@ -2577,9 +2721,9 @@ namespace TaiAiAddin.Services
                 {
                     foreach (SelectedObject so in sset)
                     {
-                        if (so == null) continue;
-                        BlockReference brScan = trScan.GetObject(so.ObjectId, OpenMode.ForRead) as BlockReference;
-                        if (brScan == null) continue;
+                        if (so == null || !so.ObjectId.IsValid || so.ObjectId.IsErased) continue;
+                        BlockReference brScan = trScan.GetObject(so.ObjectId, OpenMode.ForRead, false) as BlockReference;
+                        if (brScan == null || brScan.IsErased) continue;
                         string bn = GetEffectiveBlockName(brScan, trScan).ToUpperInvariant();
                         if (bn.Contains("TEE"))
                         {
@@ -2608,8 +2752,9 @@ namespace TaiAiAddin.Services
                 {
                     foreach (SelectedObject so in sset)
                     {
-                        if (so == null) continue;
-                        DBObject rawObj = tr.GetObject(so.ObjectId, OpenMode.ForWrite);
+                        if (so == null || !so.ObjectId.IsValid || so.ObjectId.IsErased) continue;
+                        DBObject rawObj = tr.GetObject(so.ObjectId, OpenMode.ForWrite, false);
+                        if (rawObj == null || rawObj.IsErased) continue;
 
                         // Cập nhật nhãn MText trên layer MEP_ELEC_TMC_TEXT nếu kỹ sư quét chọn kèm
                         MText mt = rawObj as MText;
@@ -2736,7 +2881,8 @@ namespace TaiAiAddin.Services
                         bool foundAttr = false;
                         foreach (ObjectId attId in bref.AttributeCollection)
                         {
-                            AttributeReference attRef = tr.GetObject(attId, OpenMode.ForWrite) as AttributeReference;
+                            if (!attId.IsValid || attId.IsErased) continue;
+                            AttributeReference attRef = tr.GetObject(attId, OpenMode.ForWrite, false) as AttributeReference;
                             if (attRef != null)
                             {
                                 string tag = (attRef.Tag ?? "").ToUpperInvariant();

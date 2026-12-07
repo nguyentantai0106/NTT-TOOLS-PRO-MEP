@@ -1,0 +1,299 @@
+﻿<Window x:Class="TaiAiAddin.Views.QuickBlockSearchDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NTT TOOLS — Tìm Kiếm &amp; Chèn Nhanh Block MEP"
+        Width="780" Height="540" MinWidth="620" MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        Background="#12161F" Foreground="#F8FAFC"
+        FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
+        KeyDown="Window_KeyDown" ShowInTaskbar="False">
+    <Window.Resources>
+        <Style x:Key="ChipButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter Property="Foreground" Value="#F8FAFC"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryInsertButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#00E5FF"/>
+            <Setter Property="Foreground" Value="#0B111E"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#33ECFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryDarkButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#00E5FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 1. HEADER: TIÊU ĐỀ (AUTO) | PHÂN HỆ KÉO DÀI (*) | NÚT QUÉT CỐ ĐỊNH (AUTO) -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="🔍 TÌM KIẾM &amp; CHÈN NHANH BLOCK" FontSize="13.5" FontWeight="Bold"
+                       Foreground="#00E5FF" VerticalAlignment="Center"/>
+
+            <Border Grid.Column="1" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6"
+                    Padding="10,4" Margin="10,0,10,0" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <TextBlock x:Name="txtActiveContextBadge" Text="PHÂN HỆ: ỐNG ĐIỆN"
+                           FontSize="11" FontWeight="Bold" Foreground="#FF9100"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </Border>
+
+            <Button Grid.Column="2" x:Name="btnRefreshLib" Content="🔄 Quét lại thư viện"
+                    Width="138" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Style="{StaticResource SecondaryDarkButtonStyle}" Click="BtnRefreshLib_Click"/>
+        </Grid>
+
+        <!-- 2. BỘ LỌC PHÂN HỆ (ĐỒNG BỘ THEO TAB PALETTE) -->
+        <WrapPanel x:Name="pnlCategoryChips" Grid.Row="1" Margin="0,0,0,2">
+            <Button x:Name="btnCatConduit" Tag="ELEC|Ống điện" Content="⚡ Ống Điện" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatTmc" Tag="ELEC|Thang máng" Content="📏 Thang Máng" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatElec" Tag="ELEC|ALL" Content="⚡ Hệ Điện (Tất cả)" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatHvac" Tag="HVAC|ALL" Content="❄️ ĐHKK" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatCtn" Tag="CTN|ALL" Content="💧 Cấp Thoát" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatPccc" Tag="PCCC|ALL" Content="🔥 PCCC" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatDrawing" Tag="DRAWING|ALL" Content="📐 Trong Bản Vẽ" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatAll" Tag="ALL|ALL" Content="🌐 Tất Cả" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+        </WrapPanel>
+
+        <!-- 2B. THANH LỌC NHÓM CON ĐỘNG (SUB-FOLDER THEO PHÂN HỆ ĐANG CHỌN) -->
+        <StackPanel x:Name="pnlSubCategorySection" Grid.Row="2" Margin="0,0,0,4" Visibility="Collapsed">
+            <WrapPanel x:Name="pnlSubCategoryChips"/>
+        </StackPanel>
+
+        <!-- 3. Ô TÌM KIẾM TỨC THÌ -->
+        <Border Grid.Row="3" Background="#1E2433" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="6" Padding="8,4" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="🔎" VerticalAlignment="Center" FontSize="13" Margin="0,0,6,0" Foreground="#00E5FF"/>
+                <TextBox x:Name="txtSearch" Grid.Column="1" Background="Transparent" Foreground="#F8FAFC"
+                         CaretBrush="#00E5FF" BorderThickness="0" FontSize="13" VerticalContentAlignment="Center"
+                         TextChanged="TxtSearch_TextChanged" PreviewKeyDown="TxtSearch_PreviewKeyDown"/>
+                <TextBlock x:Name="txtSearchPlaceholder" Grid.Column="1"
+                           Text="Gõ tiếng Việt không dấu hoặc mã block (vd: hop 150, co 45 32, kep v280, dau noi, fcu...)"
+                           Foreground="#64748B" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Button x:Name="btnClearSearch" Grid.Column="2" Content="✕" Visibility="Collapsed"
+                        Background="Transparent" Foreground="#94A3B8" BorderThickness="0"
+                        FontSize="12" Padding="6,2" Cursor="Hand" Click="BtnClearSearch_Click"/>
+            </Grid>
+        </Border>
+
+        <!-- 4. THANH BLOCK VỪA DÙNG GẦN ĐÂY (RECENT) -->
+        <StackPanel x:Name="pnlRecentSection" Grid.Row="4" Margin="0,0,0,6" Visibility="Collapsed">
+            <TextBlock Text="⏱ Vừa dùng gần đây (1-Click chèn nhanh):" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,4"/>
+            <WrapPanel x:Name="pnlRecentChips"/>
+        </StackPanel>
+
+        <!-- 5. NỘI DUNG CHÍNH: DANH SÁCH KẾT QUẢ + KHUNG PREVIEW THUMBNAIL -->
+        <Grid Grid.Row="5">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.35*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="1*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Cột trái: Danh sách Block -->
+            <Border Grid.Column="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="4">
+                <ListBox x:Name="lstBlocks" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="LstBlocks_SelectionChanged"
+                         MouseDoubleClick="LstBlocks_MouseDoubleClick">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="itemBd" Background="Transparent" BorderBrush="Transparent"
+                                                BorderThickness="1" CornerRadius="6" Padding="8,6">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="itemBd" Property="Background" Value="#2A3246"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="itemBd" Property="Background" Value="#1B3247"/>
+                                                <Setter TargetName="itemBd" Property="BorderBrush" Value="#00E5FF"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding DisplayName}"
+                                           Foreground="#F8FAFC" FontSize="12" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <Border Grid.Row="0" Grid.Column="1" Background="#12161F" CornerRadius="4" Padding="5,1" Margin="6,0,0,0">
+                                    <TextBlock Text="{Binding CategoryBadge}" Foreground="#00E5FF" FontSize="9.5" FontWeight="SemiBold"/>
+                                </Border>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding BlockName}"
+                                           Foreground="#94A3B8" FontSize="10.5"
+                                           FontFamily="JetBrains Mono, Cascadia Code, Consolas"
+                                           TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <!-- Cột phải: Xem trước Thumbnail DWG & Nút chèn -->
+            <Border Grid.Column="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="185"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Khung Thumbnail -->
+                    <Border Grid.Row="0" Background="#0D111A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="6">
+                        <Grid>
+                            <Image x:Name="imgPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <StackPanel x:Name="pnlPreviewEmpty" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock Text="📦" FontSize="34" HorizontalAlignment="Center" Opacity="0.65"/>
+                                <TextBlock x:Name="txtPreviewPlaceholder" Text="Chọn 1 Block để xem trước"
+                                           Foreground="#64748B" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Thông tin chi tiết -->
+                    <StackPanel Grid.Row="1" Margin="0,10,0,8">
+                        <TextBlock x:Name="txtDetailTitle" Text="Chưa chọn Block" Foreground="#F8FAFC"
+                                   FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="txtDetailCode" Text="" Foreground="#00E5FF" FontSize="11"
+                                   FontFamily="JetBrains Mono, Cascadia Code, Consolas" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="txtDetailMeta" Text="" Foreground="#94A3B8" FontSize="10.5"
+                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <!-- Nút hành động -->
+                    <StackPanel Grid.Row="2">
+                        <Button x:Name="btnInsertSelected" Content="⚡ Chèn Block Vào CAD [Enter]"
+                                Style="{StaticResource PrimaryInsertButtonStyle}"
+                                IsEnabled="False" Click="BtnInsertSelected_Click" Margin="0,0,0,6"/>
+                        <Button x:Name="btnOpenFolder" Content="📂 Mở Thư Mục Chứa File DWG"
+                                Style="{StaticResource SecondaryDarkButtonStyle}"
+                                IsEnabled="False" Click="BtnOpenFolder_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 6. THANH TRẠNG THÁI -->
+        <Grid Grid.Row="6" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="txtCountStatus" Grid.Column="0" Text="Đang tải danh mục..."
+                       Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+            <TextBlock Grid.Column="1" Text="Mẹo: Double-Click hoặc Enter để chèn • ESC đóng"
+                       Foreground="#64748B" FontSize="10.5" VerticalAlignment="Center"/>
+        </Grid>
+    </Grid>
+</Window>

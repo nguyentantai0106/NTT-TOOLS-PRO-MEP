@@ -176,6 +176,7 @@
 
     <Compile Include="Models\CableTrayModels.cs" />
     <Compile Include="Models\ConduitModels.cs" />
+    <Compile Include="Models\Mep3DModels.cs" />
 
     <Compile Include="Models\CadLayoutProcessorModels.cs" />
     <Compile Include="Models\RoomBoundaryModels.cs" />
@@ -209,6 +210,13 @@
 
     <Compile Include="Services\CableTrayService.cs" />
     <Compile Include="Services\ConduitService.cs" />
+    <Compile Include="Services\ConduitAutoEraseService.cs" />
+    <Compile Include="Services\Mep3DExtractorService.cs" />
+    <Compile Include="Services\ElectricalLod300MeshBuilder.cs" />
+    <Compile Include="Services\Mep3DStudioServer.cs" />
+    <Compile Include="Services\Mep3DWebExportService.cs" />
+    <Compile Include="Models\QuickBlockModels.cs" />
+    <Compile Include="Services\QuickBlockLibraryService.cs" />
 
     <Compile Include="Services\ArchitecturalKnowledgeService.cs" />
     <Compile Include="Services\LayerLearningService.cs" />
@@ -249,6 +257,12 @@
     </Compile>
 
     <Compile Include="Views\PaletteParts\TaiAiPaletteControl.Xlmb.cs">
+
+      <DependentUpon>TaiAiPaletteControl.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\PaletteParts\TaiAiPaletteControl.Utilities.cs">
 
       <DependentUpon>TaiAiPaletteControl.xaml</DependentUpon>
 
@@ -299,6 +313,18 @@
     <Compile Include="Views\SettingsDialog.xaml.cs">
 
       <DependentUpon>SettingsDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\QuickBlockSearchDialog.xaml.cs">
+
+      <DependentUpon>QuickBlockSearchDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\Mep3DViewerWindow.xaml.cs">
+
+      <DependentUpon>Mep3DViewerWindow.xaml</DependentUpon>
 
     </Compile>
 
@@ -363,6 +389,22 @@
     </Page>
 
     <Page Include="Views\UnknownEntitiesReviewDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\QuickBlockSearchDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\Mep3DViewerWindow.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 
