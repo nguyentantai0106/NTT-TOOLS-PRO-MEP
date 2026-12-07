@@ -130,6 +130,7 @@ namespace TaiAiAddin.Models
         public List<Mep3DPoint> FootprintPoly { get; set; }
         public List<int> OpenPortEdges { get; set; }
         public double BranchWidthMm { get; set; }
+        public double EndHeightMm { get; set; }
         public Mep3DPoint Center { get; set; }
         public double RotationRad { get; set; }
 

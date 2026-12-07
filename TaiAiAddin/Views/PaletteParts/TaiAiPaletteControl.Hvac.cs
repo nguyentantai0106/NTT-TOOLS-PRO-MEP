@@ -1477,6 +1477,128 @@ namespace TaiAiAddin.Views
 
 
 
+        #region Phân Hệ Ống Gió Block Chuẩn SMACNA + TCVN 5687:2024 (VOG / VON / VOPL / VPK / VOM / BOQOG)
+
+        private void SyncSmacnaDuctConfigFromUi()
+        {
+            DuctDesignConfig cfg = DuctDrawingService.ActiveConfig ?? new DuctDesignConfig();
+
+            double val;
+            if (txtSmacnaW != null && double.TryParse(txtSmacnaW.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
+            {
+                cfg.Shape = DuctShape.Rectangular;
+                cfg.WidthMm = val;
+            }
+            if (txtSmacnaH != null && double.TryParse(txtSmacnaH.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
+                cfg.HeightMm = val;
+            if (txtSmacnaD != null && double.TryParse(txtSmacnaD.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
+                cfg.DiameterMm = val;
+
+            cfg.FlangeType = SmacnaStandards.GetRecommendedFlange(Math.Max(cfg.WidthMm, cfg.HeightMm), cfg.Shape);
+            DuctDrawingService.ActiveConfig = cfg;
+        }
+
+        private void BtnSmacnaQuickSys_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            DuctDesignConfig cfg = DuctDrawingService.ActiveConfig ?? new DuctDesignConfig();
+            DuctSystemType parsed;
+            if (Enum.TryParse<DuctSystemType>(btn.Tag.ToString(), true, out parsed))
+            {
+                cfg.SystemType = parsed;
+                DuctDrawingService.ActiveConfig = cfg;
+                if (txtStatus != null)
+                {
+                    txtStatus.Text = string.Format("✓ Đã chọn hệ ống gió: {0} ({1})",
+                        SmacnaStandards.GetSystemDuctPrefix(parsed), SmacnaStandards.GetSystemDisplayName(parsed));
+                }
+            }
+            // Gọi thẳng VOG luôn cho thao tác 1-click siêu nhanh
+            RunSmacnaCadCommand("VOG", string.Format("🌀 Vẽ ống gió {0} (VOG)...", SmacnaStandards.GetSystemDuctPrefix(cfg.SystemType)));
+        }
+
+        private void RunSmacnaCadCommand(string cmdName, string statusMsg)
+        {
+            SyncSmacnaDuctConfigFromUi();
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            if (txtStatus != null) txtStatus.Text = statusMsg;
+            doc.SendStringToExecute(cmdName + " ", true, false, true);
+        }
+
+        private void BtnSmacnaVog_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VOG", "🌀 Đang kích hoạt Live Jig vẽ ống gió Block SMACNA (VOG)...");
+        }
+
+        private void BtnSmacnaVon_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VON", "🔀 Đang kích hoạt lệnh rẽ nhánh ShoeTap/Tê/Y từ ống chính (VON)...");
+        }
+
+        private void BtnSmacnaVopl_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VOPL", "📐 Đang kích hoạt lệnh chuyển đường PL sang tuyến Block SMACNA (VOPL)...");
+        }
+
+        private void BtnSmacnaVpk_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VPK", "🔧 Đang kích hoạt lệnh chèn Van gió / Cổ bạt / Co Z / Nắp bịt (VPK)...");
+        }
+
+        private void BtnSmacnaVom_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VOM", "〰 Đang kích hoạt lệnh nối Ống mềm Flex tới miệng gió (VOM)...");
+        }
+
+        private void BtnSmacnaBoq_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("BOQOG", "📊 Đang tổng hợp BOQ tôn ống gió SMACNA & xuất bảng CAD + Excel (BOQOG)...");
+        }
+
+        private void BtnSmacnaOg3D_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("OG3D", "🧊 Đang dựng/đồng bộ mô hình BIM 3D LOD 300 từ tuyến 2D (OG3D)...");
+        }
+
+        private void BtnSmacnaTb3D_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("TB3D", "🌀 Đang mở tra cứu 464 Block Hybrid 2D+3D Quạt/FCU/AHU/Van/Miệng gió (TB3D)...");
+        }
+
+        private void BtnSmacnaTaoKho3D_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("TAOKHO3D", "📦 Đang khởi tạo kho 464 file Block Hybrid 2D+3D (NTT-3D-...)...");
+        }
+
+        private void BtnQuickSearchHvac3D_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Commands.OpenQuickBlockSearchDialog("HVAC", "Ống gió 3D");
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi mở Tìm nhanh Block Ống gió 3D: {0}", ex.Message);
+            }
+        }
+
+        private void BtnOpenHvac3DFolder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string folder = Duct3DBlockLibraryService.Get3DLibraryRoot();
+                Process.Start("explorer.exe", folder);
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = string.Format("Lỗi mở thư mục Ống gió 3D: {0}", ex.Message);
+            }
+        }
+
+        #endregion
+
         #endregion
 
 

@@ -2847,9 +2847,86 @@
 
 
 
-                        <!-- NHÓM 2: VẼ ỐNG GIÓ TỰ ĐỘNG THEO ĐƯỜNG PL & TĂNG GIẢM SIZE -->
+                        <!-- NHÓM 1B: ỐNG GIÓ BLOCK SMACNA SIÊU GỌN (LISP NAM / HVAC 15) -->
+                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
+                            <Expander.Header>
+                                <DockPanel HorizontalAlignment="Stretch">
+                                    <TextBlock Text="🌀 ỐNG GIÓ SMACNA (VOG / VON / VOM / VPK)" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
+                                    <Border Background="#00E5FF" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                        <TextBlock Text="BLOCK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    </Border>
+                                </DockPanel>
+                            </Expander.Header>
+                            <StackPanel>
+                                <!-- Hàng 1: Chọn nhanh 4 hệ gió 1-click -->
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnSysSad" Content="SAD Cấp" Tag="SA" Click="BtnSmacnaQuickSys_Click"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Foreground="#00E5FF" FontWeight="Bold" Padding="2,4"/>
+                                    <Button Grid.Column="2" x:Name="btnSysRad" Content="RAD Hồi" Tag="RA" Click="BtnSmacnaQuickSys_Click"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Foreground="#FF9100" FontWeight="Bold" Padding="2,4"/>
+                                    <Button Grid.Column="4" x:Name="btnSysFad" Content="FAD Tươi" Tag="FA" Click="BtnSmacnaQuickSys_Click"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Foreground="#00E676" FontWeight="Bold" Padding="2,4"/>
+                                    <Button Grid.Column="6" x:Name="btnSysEad" Content="EAD Thải" Tag="EA" Click="BtnSmacnaQuickSys_Click"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Foreground="#FF5252" FontWeight="Bold" Padding="2,4"/>
+                                </Grid>
 
-                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
+                                <!-- Hàng 2: 1 dòng duy nhất nhập kích thước W x H / ØD -->
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Rộng W (mm):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBox x:Name="txtSmacnaW" Style="{StaticResource DarkTextBoxStyle}" Text="500"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Cao H (mm):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBox x:Name="txtSmacnaH" Style="{StaticResource DarkTextBoxStyle}" Text="250"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Tròn/Flex ØD:" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBox x:Name="txtSmacnaD" Style="{StaticResource DarkTextBoxStyle}" Text="200"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Nút chính VOG -->
+                                <Button x:Name="btnSmacnaVog" Content="🚀 Vẽ Ống Gió Live Jig (VOG)"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnSmacnaVog_Click" Margin="0,0,0,3"/>
+                                <TextBlock Text="Lệnh tắt: VOG (vẽ) • VON (nhánh) • VOM (mềm) • VPK • BOQOG • OG3D"
+                                           FontSize="8.6" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,5"/>
+                                <!-- Nút Tìm & Chèn Nhanh 464 Block Ống Gió & Thiết Bị 3D (có góc nhìn 3D xoay 360°) -->
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="34"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnQuickSearchHvac3D" Content="🔍 Tìm &amp; Chèn Nhanh Block Ống Gió &amp; TB 3D"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Foreground="#00E5FF" FontWeight="Bold"
+                                            Click="BtnQuickSearchHvac3D_Click" Padding="6,6"/>
+                                    <Button Grid.Column="2" x:Name="btnOpenHvac3DFolder" Content="📂"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenHvac3DFolder_Click"
+                                            ToolTip="Mở thư mục 464 Block Ống gió &amp; Thiết bị 3D (Thư Viện\DHKK\Ong gio 3D)"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- NHÓM 2: VẼ ỐNG GIÓ TỰ ĐỘNG THEO ĐƯỜNG PL & TĂNG GIẢM SIZE (Ẩn gọn - đã thay bằng VOPL Block SMACNA) -->
+
+                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Visibility="Collapsed">
 
                             <Expander.Header>
 
@@ -5074,10 +5151,10 @@
                                 </ComboBox>
                             </Grid>
 
-                            <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Giá treo, Dày tôn, Dài cây, Nhãn, Cỡ chữ, Tiện ích) -->
+                            <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Giá treo, Dày tôn, Dài cây, Nhãn, Cỡ chữ) -->
                             <Expander x:Name="expTmcAdvanced" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,8">
                                 <Expander.Header>
-                                    <TextBlock Text="⚙ Tùy chọn nâng cao (Giá treo, Dày tôn, Cỡ chữ, Tiện ích)" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Text="⚙ Tùy chọn nâng cao (Giá treo, Dày tôn, Cỡ chữ)" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
                                 </Expander.Header>
                                 <StackPanel Margin="0,4,0,0">
                                     <!-- Bước giá treo ti ren Unistrut & Độ dày tole -->
@@ -5110,7 +5187,7 @@
                                               IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,6"/>
 
                                     <!-- Tỷ lệ bản vẽ & Cỡ chữ ghi chú TMC -->
-                                    <StackPanel Margin="0,0,0,8">
+                                    <StackPanel Margin="0,0,0,2">
                                         <TextBlock Text="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -5132,46 +5209,6 @@
                                                     ToolTip="Quét chọn vùng (hoặc Enter toàn bản vẽ) để áp dụng cỡ chữ TMC vừa chọn"/>
                                         </Grid>
                                     </StackPanel>
-
-                                    <!-- Tiện ích phụ: Cập nhật Block đang chọn, Vẽ theo Polyline, Live Jig -->
-                                    <Button x:Name="btnUpdateSelectedTmc" Content="🔄 Cập Nhật Kích Thước Block Đang Chọn"
-                                            Style="{StaticResource FluidConfigButtonStyle}"
-                                            Background="#00838F" Foreground="White" BorderThickness="0"
-                                            Click="BtnUpdateSelectedTmc_Click" Margin="0,0,0,6"
-                                            ToolTip="Cập nhật kích thước Block Thang Máng Cáp trên bản vẽ theo đúng thông số W x H vừa chọn/nhập (Lệnh NTTTMCUPDATE)"/>
-
-                                    <Button x:Name="btnRouteTmcAlongPl"
-                                            Style="{StaticResource FluidConfigButtonStyle}"
-                                            Background="#E65100" Foreground="White" BorderThickness="0"
-                                            Click="BtnRouteTmcAlongPl_Click" Margin="0,0,0,6"
-                                            Padding="8,6"
-                                            ToolTip="Chọn đường Polyline tim máng: Tự động chạy Block động, bo co 90/45 và rải giá treo 1.5m (Lệnh NTTTMCROUTE)">
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <TextBlock Text="📐" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Vẽ Tuyến TMC Theo Polyline (Tự Bo Co &amp; Giá Đỡ)" FontWeight="SemiBold" FontSize="11"/>
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button x:Name="btnQuickRouteTmc" Style="{StaticResource FluidConfigButtonStyle}"
-                                            Click="BtnQuickRouteTmc_Click" ToolTip="Vẽ Thang Máng Cáp trực quan thời gian thực (Live Dynamic Jig): Rê chuột dãn máng, click hiện ngay"
-                                            Padding="8,7" Margin="0,0,0,2"
-                                            Background="#004D40" BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1.2">
-                                        <Grid HorizontalAlignment="Stretch">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="⚡" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="#FFD600"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="VẼ THANG MÁNG CÁP (LIVE JIG ĐỘNG)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentCyan}"/>
-                                                <TextBlock Text="Kéo dãn Block động theo con trỏ chuột trong thời gian thực" FontSize="9" Foreground="#94A3B8"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="2" Background="{DynamicResource AccentCyan}" CornerRadius="3" Padding="4,1" VerticalAlignment="Center">
-                                                <TextBlock Text="LIVE JIG" FontSize="8" FontWeight="Bold" Foreground="{DynamicResource BgPrimary}"/>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
                                 </StackPanel>
                             </Expander>
 

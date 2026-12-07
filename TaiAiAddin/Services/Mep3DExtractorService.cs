@@ -1324,6 +1324,14 @@ namespace TaiAiAddin.Services
                     // 3. Nếu là Ống điện -> đồng bộ luôn NTT_CONDUIT_DATA
                     TryUpdateConduitXDataElevation(db, tr, ent, elevText);
 
+                    // 4. Nếu là Ống gió / Thiết bị HVAC SMACNA -> đồng bộ luôn NTT_HVAC_DUCT (BOP)
+                    DuctMetadata ductMeta = DuctMetadata.ReadFromEntity(ent);
+                    if (ductMeta != null)
+                    {
+                        ductMeta.BopMm = newElevationMm;
+                        DuctMetadata.AttachToEntity(tr, db, ent, ductMeta);
+                    }
+
                     tr.Commit();
                 }
 
@@ -1370,6 +1378,12 @@ namespace TaiAiAddin.Services
                         CableTrayService.StampTmcXData(db, tr, ent, tmcP);
                     }
                     TryUpdateConduitXDataElevation(db, tr, ent, elevText);
+                    DuctMetadata ductMeta = DuctMetadata.ReadFromEntity(ent);
+                    if (ductMeta != null)
+                    {
+                        ductMeta.BopMm = newElevationMm;
+                        DuctMetadata.AttachToEntity(tr, db, ent, ductMeta);
+                    }
                     updated++;
                 }
                 tr.Commit();
@@ -1741,12 +1755,235 @@ namespace TaiAiAddin.Services
             catch { return bref.Name ?? ""; }
         }
 
+        private static Mep3DItem BuildHvacSmacnaMep3DItem(
+            BlockReference bref, string bName, DuctMetadata meta,
+            Mep3DSceneSettings settings, Mep3DOverride ov, ref int seq)
+        {
+            string bUpper = (bName ?? "").ToUpperInvariant();
+            string part = meta != null && !string.IsNullOrEmpty(meta.PartType) ? meta.PartType.ToUpperInvariant() : "DEVICE";
+            string sysCode = meta != null && !string.IsNullOrEmpty(meta.SystemCode) ? meta.SystemCode.ToUpperInvariant() : "SA";
+            bool isRound = (meta != null && string.Equals(meta.Shape, "ROUND", StringComparison.OrdinalIgnoreCase))
+                           || bUpper.Contains("-ROUND") || bUpper.Contains("-RDUCT") || bUpper.Contains("-RELBOW")
+                           || bUpper.Contains("-FLEX") || bUpper.Contains("-SFLEX");
+
+            double bopMm = 2800.0;
+            bool hasEl = false;
+            if (ov != null && ov.HasElevation) { bopMm = ov.ElevationMm; hasEl = true; }
+            else if (meta != null && meta.BopMm > 1.0) { bopMm = meta.BopMm; hasEl = true; }
+            else if (bref.Position.Z > 10.0) { bopMm = bref.Position.Z; hasEl = true; }
+
+            double w1 = (meta != null && meta.W1 > 10.0) ? meta.W1 : Math.Max(150.0, Math.Abs(bref.ScaleFactors.Y) * 1000.0);
+            double h1 = (meta != null && meta.H1 > 10.0) ? meta.H1 : (isRound ? w1 : 250.0);
+            double len = (meta != null && meta.LengthMm > 10.0) ? meta.LengthMm : Math.Max(200.0, Math.Abs(bref.ScaleFactors.X) * 1000.0);
+            double w2 = (meta != null && meta.W2 > 10.0) ? meta.W2 : w1;
+
+            string colorHex = "#00E5FF"; // SAD Cyan
+            if (sysCode == "RA") colorHex = "#FF9100";      // RAD Cam
+            else if (sysCode == "FA") colorHex = "#00E676"; // FAD Xanh lá
+            else if (sysCode == "EA") colorHex = "#FF5252"; // EAD Đỏ
+            else if (sysCode == "SEA") colorHex = "#E879F9";// SEAD Tím
+
+            double rot = bref.Rotation;
+            double cos = Math.Cos(rot);
+            double sin = Math.Sin(rot);
+            Point3d p0 = bref.Position;
+
+            seq++;
+            Mep3DItem it = new Mep3DItem
+            {
+                Id = "HVAC_" + seq,
+                EntityHandle = bref.Handle.ToString(),
+                System = Mep3DSystem.HvacDuct,
+                LayerName = bref.Layer,
+                BlockName = bName,
+                ColorHex = colorHex,
+                WidthMm = w1,
+                DepthMm = len,
+                HeightMm = h1,
+                DiameterMm = isRound ? w1 : 0.0,
+                ElevationMm = bopMm,
+                ElevationText = FormatElevationText(bopMm),
+                HasExplicitElevation = hasEl,
+                LengthMm = len,
+                IsSteel = true,
+                RotationRad = rot,
+                SubType = string.Format("Ống gió {0} ({1})", sysCode, part)
+            };
+
+            if (part == "STRAIGHT" || part == "RECT_TDC" || part == "RECT_C" || part == "ROUND_SPIRAL"
+                || part == "REDUCER" || part == "RECT2ROUND" || part == "OFFSET_Z" || part == "ENDCAP")
+            {
+                it.Shape = isRound ? Mep3DShapeType.RoundPipe : Mep3DShapeType.RectBox;
+                it.WidthMm = w1;
+                it.HeightMm = h1;
+                double h2 = (meta != null && meta.H2 > 10.0) ? meta.H2 : h1;
+                if (part == "REDUCER" || part == "RECT2ROUND" || Math.Abs(w2 - w1) > 1.0 || Math.Abs(h2 - h1) > 1.0)
+                {
+                    it.BranchWidthMm = w2;
+                    it.EndHeightMm = h2;
+                    it.SubType = string.Format("Côn thu {0} ({1:0}x{2:0} -> {3:0}x{4:0})", sysCode, w1, h1, w2, h2);
+                }
+                double zLine = isRound ? (bopMm + w1 * 0.5) : bopMm;
+                it.PathPoints.Add(new Mep3DPoint(p0.X, p0.Y, zLine));
+                it.PathPoints.Add(new Mep3DPoint(p0.X + cos * len, p0.Y + sin * len, zLine));
+            }
+            else if (part == "ELBOW90" || part == "ELBOW45" || part == "ELBOW90_RECT" || part == "ELBOW45_RECT" || part == "ELBOW90_ROUND" || part == "ELBOW45_ROUND")
+            {
+                it.Shape = isRound ? Mep3DShapeType.RoundPipe : Mep3DShapeType.RectBox;
+                double angRad = (part.Contains("45") ? 45.0 : 90.0) * Math.PI / 180.0;
+                double rCtr = w1;
+                double zLine = isRound ? (bopMm + w1 * 0.5) : bopMm;
+                int segs = 6;
+                for (int i = 0; i <= segs; i++)
+                {
+                    double a = -Math.PI * 0.5 + angRad * i / segs;
+                    double lx = rCtr * Math.Cos(a);
+                    double ly = rCtr + rCtr * Math.Sin(a);
+                    double wx = p0.X + lx * cos - ly * sin;
+                    double wy = p0.Y + lx * sin + ly * cos;
+                    it.PathPoints.Add(new Mep3DPoint(wx, wy, zLine));
+                }
+                it.SubType = string.Format("Co gió {0}° {1} ({2:0}x{3:0})", part.Contains("45") ? 45 : 90, sysCode, w1, h1);
+            }
+            else if (part == "FLEX" || part == "FLEX_3D")
+            {
+                it.Shape = Mep3DShapeType.RoundPipe;
+                it.IsFlexible = true;
+                it.DiameterMm = w1;
+                double zLine = bopMm + w1 * 0.5;
+
+                // Ưu tiên 1: Đọc chuỗi điểm đường cong 360° thực tế từ XData NTT_HVAC_FLEX_PTS (khớp 100% với 2D!)
+                ResultBuffer rbPts = bref.GetXDataForApplication(DuctDrawingService.RegAppFlexPath);
+                if (rbPts != null)
+                {
+                    try
+                    {
+                        TypedValue[] tvs = rbPts.AsArray();
+                        for (int i = 0; i < tvs.Length; i++)
+                        {
+                            if (tvs[i].TypeCode == (int)DxfCode.ExtendedDataWorldXCoordinate && tvs[i].Value is Point3d)
+                            {
+                                Point3d pt = (Point3d)tvs[i].Value;
+                                it.PathPoints.Add(new Mep3DPoint(pt.X, pt.Y, zLine));
+                            }
+                        }
+                    }
+                    finally { rbPts.Dispose(); }
+                }
+
+                // Fallback nếu là ống mềm cũ không có NTT_HVAC_FLEX_PTS
+                if (it.PathPoints.Count < 2)
+                {
+                    double dx = len;
+                    double dy = 0.0;
+                    if (bUpper.StartsWith("NTT-DUCT-SFLEX-"))
+                    {
+                        string[] tk = bUpper.Split('-');
+                        if (tk.Length >= 5)
+                        {
+                            double parsedDx;
+                            if (double.TryParse(tk[3], NumberStyles.Any, CultureInfo.InvariantCulture, out parsedDx)) dx = parsedDx;
+                            string dyStr = tk[4];
+                            double parsedDy;
+                            if (dyStr.Length > 1 && double.TryParse(dyStr.Substring(1), NumberStyles.Any, CultureInfo.InvariantCulture, out parsedDy))
+                            {
+                                dy = dyStr[0] == 'N' ? -parsedDy : parsedDy;
+                            }
+                        }
+                    }
+                    double handle = dx * 0.48;
+                    int steps = 7;
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        double t = (double)i / steps;
+                        double mt = 1.0 - t;
+                        double lx = 3.0 * mt * mt * t * handle + 3.0 * mt * t * t * (dx - handle) + t * t * t * dx;
+                        double ly = 3.0 * mt * t * t * dy + t * t * t * dy;
+                        it.PathPoints.Add(new Mep3DPoint(p0.X + lx * cos - ly * sin, p0.Y + lx * sin + ly * cos, zLine));
+                    }
+                }
+                it.SubType = string.Format("Ống mềm Flex Ø{0:0} ({1})", w1, sysCode);
+            }
+            else if (part == "SHOETAP" || part == "SHOETAP_RECT" || part == "SHOETAP_R2C" || part == "SHOETAP_VCD" || part == "SADDLE45_ROUND" || part == "SPININ_COLLAR")
+            {
+                it.Shape = Mep3DShapeType.RectBox;
+                it.Center = new Mep3DPoint(p0.X, p0.Y, bopMm);
+                it.WidthMm = w1;
+                it.HeightMm = h1;
+                it.DepthMm = Math.Max(140.0, len > 50.0 ? len : w1 * 0.7);
+                it.IsWallMounted = (bref.ScaleFactors.Y < 0.0);
+                it.SubType = string.Format("Gót giày {0} ({1})", bName, sysCode);
+            }
+            else if (part == "TEE" || part == "WYE" || part == "RADTEE")
+            {
+                it.Shape = Mep3DShapeType.RectBox;
+                double neck = Math.Max(200.0, w1 * 0.7);
+                double ny = bref.ScaleFactors.Y < 0 ? -neck : neck;
+                it.PathPoints.Add(new Mep3DPoint(p0.X, p0.Y, bopMm));
+                it.PathPoints.Add(new Mep3DPoint(p0.X - ny * sin, p0.Y + ny * cos, bopMm));
+                it.SubType = string.Format("Rẽ nhánh {0} ({1:0}x{2:0})", part, w1, h1);
+            }
+            else if (part == "RISER")
+            {
+                it.Shape = Mep3DShapeType.RectBox;
+                it.WidthMm = w1;
+                it.DepthMm = h1;
+                it.HeightMm = 3200.0;
+                it.Center = new Mep3DPoint(p0.X, p0.Y, 0.0);
+                it.ElevationMm = 0.0;
+                it.SubType = string.Format("Trục đứng Riser {0} ({1:0}x{2:0})", sysCode, w1, h1);
+            }
+            else
+            {
+                // Quạt, FCU, AHU, ERV, Van VCD/FD/MFD/VAV, Miệng gió, Hộp Plenum, Chụp hút bếp, Giá treo
+                it.Shape = (part.Contains("AXIAL") || part.Contains("JET") || part.Contains("ROOF") || part.Contains("ROUND"))
+                    ? Mep3DShapeType.Cylinder
+                    : Mep3DShapeType.RectBox;
+                it.Center = new Mep3DPoint(p0.X, p0.Y, bopMm);
+                it.WidthMm = len;
+                it.DepthMm = w1;
+                it.HeightMm = h1;
+                if (part == "DIFFUSER" || part == "DIFF_SLOT")
+                {
+                    it.WidthMm = w1;
+                    it.DepthMm = h1;
+                    it.HeightMm = 240.0;
+                }
+                it.SubType = string.Format("Thiết bị HVAC: {0}", bName);
+            }
+
+            ComputeItemBounds(it);
+            return it;
+        }
+
         private static List<Mep3DItem> TryExtractBlockEntity(Transaction tr, BlockReference bref, Mep3DSceneSettings settings, Mep3DOverride ov, List<TextHint> textHints, ref int seq)
         {
             List<Mep3DItem> results = new List<Mep3DItem>();
             string bName = GetEffectiveBlockName(tr, bref);
             string bUpper = bName.ToUpperInvariant();
             string layerUpper = (bref.Layer ?? "").ToUpperInvariant();
+
+            // Bỏ qua các bản sao 3D đồng bộ nội bộ (NTT_HVAC_3D_SYNC) để tránh vẽ đúp khi đã trích từ Block gốc
+            ResultBuffer rbSyncSkip = bref.GetXDataForApplication(Duct3DBuilderService.RegApp3DMirror);
+            if (rbSyncSkip != null)
+            {
+                rbSyncSkip.Dispose();
+                return results;
+            }
+
+            // --- 0. ỐNG GIÓ, PHỤ KIỆN & THIẾT BỊ HVAC SMACNA (NTT_HVAC_DUCT / NTT-DUCT-* / NTT-3D-*) ---
+            DuctMetadata ductMeta = DuctMetadata.ReadFromEntity(bref);
+            bool isHvacSmacnaBlock = ductMeta != null || bUpper.StartsWith("NTT-DUCT-") || bUpper.StartsWith("NTT-3D-");
+            if (isHvacSmacnaBlock)
+            {
+                if (bUpper.Contains("INSUL-BAND")) return results;
+                Mep3DItem hvacItem = BuildHvacSmacnaMep3DItem(bref, bName, ductMeta, settings, ov, ref seq);
+                if (hvacItem != null)
+                {
+                    results.Add(hvacItem);
+                    return results;
+                }
+            }
 
             // --- 1. THANG MÁNG CÁP (TMC) ---
             CableTrayParams tmcP;

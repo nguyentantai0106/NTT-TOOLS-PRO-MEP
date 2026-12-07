@@ -42,9 +42,8 @@ namespace TaiAiAddin.Services
 
         public static string GetLibraryRootPath()
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string bundleLib = Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện");
-            if (Directory.Exists(bundleLib)) return bundleLib;
+            string devPath = @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện";
+            if (Directory.Exists(devPath)) return devPath;
 
             try
             {
@@ -64,10 +63,11 @@ namespace TaiAiAddin.Services
             }
             catch { }
 
-            string devPath = @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện";
-            if (Directory.Exists(devPath)) return devPath;
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string bundleLib = Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện");
+            if (Directory.Exists(bundleLib)) return bundleLib;
 
-            return bundleLib;
+            return devPath;
         }
 
         public static string NormalizeSearchText(string text)
@@ -259,6 +259,11 @@ namespace TaiAiAddin.Services
                         subCat = "Box & Tủ điện";
                         defLayer = "MEP_ELEC_PANEL";
                     }
+                    else if (cat == "HVAC" && subNorm.Contains("ong gio 3d"))
+                    {
+                        subCat = "Ống gió 3D";
+                        defLayer = "M-HVAC-SA";
+                    }
 
                     string blkName = Path.GetFileNameWithoutExtension(filePath);
                     string dispName = BuildFriendlyDisplayName(blkName, jsonMap);
@@ -290,6 +295,51 @@ namespace TaiAiAddin.Services
                         SearchText = NormalizeSearchText(searchRaw)
                     });
                 }
+
+                // Tự động đồng bộ đủ 464 Block Hybrid 2D+3D HVAC (NTT-3D-...) vào Thư viện tìm nhanh
+                try
+                {
+                    HashSet<string> existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < items.Count; i++) existingNames.Add(items[i].BlockName);
+
+                    string root3D = Duct3DBlockLibraryService.Get3DLibraryRoot();
+                    List<Duct3DBlockSpec> hvac3D = Duct3DBlockLibraryService.GetCatalog();
+                    for (int i = 0; i < hvac3D.Count; i++)
+                    {
+                        Duct3DBlockSpec sp = hvac3D[i];
+                        string fullPath = sp.GetFullDwgPath(root3D);
+                        if (existingNames.Contains(sp.BlockName))
+                        {
+                            // Cập nhật tên hiển thị tiếng Việt đẹp cho file DWG đã quét
+                            for (int j = 0; j < items.Count; j++)
+                            {
+                                if (string.Equals(items[j].BlockName, sp.BlockName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    items[j].DisplayName = sp.Description;
+                                    items[j].SubCategory = "Ống gió 3D";
+                                    items[j].SearchText = NormalizeSearchText(sp.BlockName + " " + sp.Description + " " + sp.Category + " ong gio 3d hvac quat van mieng gio");
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            items.Add(new QuickBlockItem
+                            {
+                                BlockName = sp.BlockName,
+                                DisplayName = sp.Description,
+                                Category = "HVAC",
+                                SubCategory = "Ống gió 3D",
+                                FilePath = fullPath,
+                                IsFromDrawing = false,
+                                DefaultLayer = "M-HVAC-SA",
+                                SearchText = NormalizeSearchText(sp.BlockName + " " + sp.Description + " " + sp.Category + " ong gio 3d hvac quat van mieng gio")
+                            });
+                            existingNames.Add(sp.BlockName);
+                        }
+                    }
+                }
+                catch { }
 
                 items.Sort(delegate(QuickBlockItem a, QuickBlockItem b)
                 {
@@ -1081,6 +1131,17 @@ namespace TaiAiAddin.Services
                 tr.Commit();
             }
 
+            if (!item.IsFromDrawing && !string.IsNullOrEmpty(item.BlockName) && item.BlockName.StartsWith("NTT-3D-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
+                {
+                    Duct3DBlockSpec sp3d = HvacLod300MeshBuilder.FindSpecByBlockName(item.BlockName);
+                    if (sp3d != null)
+                    {
+                        item.FilePath = Duct3DBlockLibraryService.EnsureSingleSpecDwg(sp3d);
+                    }
+                }
+            }
             if (item.IsFromDrawing || string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
                 return ObjectId.Null;
 

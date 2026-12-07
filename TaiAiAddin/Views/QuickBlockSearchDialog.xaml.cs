@@ -389,17 +389,20 @@ namespace TaiAiAddin.Views
                 return;
             }
 
-            Mep3DItem m3d = BuildPreviewMep3DItem(item, _isWallMounted);
-            if (m3d == null)
+            List<Lod300Part> parts = HvacLod300MeshBuilder.BuildPartsByBlockName(item.BlockName);
+            if (parts == null || parts.Count == 0)
             {
-                vp3dPreview.Visibility = Visibility.Collapsed;
-                txt3dHint.Visibility = Visibility.Collapsed;
-                pnlPreviewEmpty.Visibility = Visibility.Visible;
-                txtPreviewPlaceholder.Text = "Block 2D thuần (chuyển sang 📐 2D để xem)";
-                return;
+                Mep3DItem m3d = BuildPreviewMep3DItem(item, _isWallMounted);
+                if (m3d == null)
+                {
+                    vp3dPreview.Visibility = Visibility.Collapsed;
+                    txt3dHint.Visibility = Visibility.Collapsed;
+                    pnlPreviewEmpty.Visibility = Visibility.Visible;
+                    txtPreviewPlaceholder.Text = "Block 2D thuần (chuyển sang 📐 2D để xem)";
+                    return;
+                }
+                parts = ElectricalLod300MeshBuilder.BuildParts(m3d, 3600.0);
             }
-
-            List<Lod300Part> parts = ElectricalLod300MeshBuilder.BuildParts(m3d, 3600.0);
             if (parts == null || parts.Count == 0)
             {
                 vp3dPreview.Visibility = Visibility.Collapsed;
@@ -736,7 +739,17 @@ namespace TaiAiAddin.Views
 
         private void LstBlocks_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            UpdatePreview(lstBlocks.SelectedItem as QuickBlockItem);
+            QuickBlockItem sel = lstBlocks.SelectedItem as QuickBlockItem;
+            if (sel != null && !string.IsNullOrEmpty(sel.BlockName) && sel.BlockName.StartsWith("NTT-3D-", StringComparison.OrdinalIgnoreCase))
+            {
+                // Tự động bật góc nhìn 3D xoay 360° cho Block Ống gió & Thiết bị 3D
+                if (!_is3DPreviewMode)
+                {
+                    _is3DPreviewMode = true;
+                    UpdatePreviewModeButtons();
+                }
+            }
+            UpdatePreview(sel);
         }
 
         private void LstBlocks_MouseDoubleClick(object sender, MouseButtonEventArgs e)

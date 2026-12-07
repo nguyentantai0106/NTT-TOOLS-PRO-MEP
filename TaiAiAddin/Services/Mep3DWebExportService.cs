@@ -38,6 +38,8 @@ namespace TaiAiAddin.Services
                     obj["dep"] = Math.Round((it.DepthMm > 0.1 ? it.DepthMm : it.WidthMm) * inv, 4);
                     obj["h"] = Math.Round(it.HeightMm * inv, 4);
                     obj["d"] = Math.Round(it.DiameterMm * inv, 4);
+                    if (it.BranchWidthMm > 1.0) obj["w2"] = Math.Round(it.BranchWidthMm * inv, 4);
+                    if (it.EndHeightMm > 1.0) obj["h2"] = Math.Round(it.EndHeightMm * inv, 4);
                     obj["el"] = Math.Round(it.ElevationMm * inv, 3);
                     obj["elMm"] = Math.Round(it.ElevationMm, 1);
                     obj["elTxt"] = it.ElevationDisplay;
@@ -47,6 +49,7 @@ namespace TaiAiAddin.Services
                     obj["tray"] = it.IsTrayPerforated;
                     obj["flex"] = it.IsFlexible;
                     obj["steel"] = it.IsSteel;
+                    obj["wall"] = it.IsWallMounted;
                     obj["matTag"] = it.MaterialTag ?? "";
                     obj["matCol"] = it.MaterialColorHex ?? "";
                     obj["lod"] = (int)it.LodKind;
@@ -96,10 +99,18 @@ namespace TaiAiAddin.Services
                         };
                         obj["rot"] = Math.Round(it.RotationRad, 4);
                     }
+                    List<Lod300Part> lodParts = null;
                     if (it.Shape == Mep3DShapeType.Lod300Assembly && it.LodKind != ElectricalLod300Kind.None)
                     {
                         double ceilMm = scene.Settings != null ? scene.Settings.CeilingHeightMm : 3600.0;
-                        List<Lod300Part> lodParts = ElectricalLod300MeshBuilder.BuildParts(it, ceilMm);
+                        lodParts = ElectricalLod300MeshBuilder.BuildParts(it, ceilMm);
+                    }
+                    else if (it.System == Mep3DSystem.HvacDuct && it.Center != null && !string.IsNullOrEmpty(it.BlockName))
+                    {
+                        lodParts = HvacLod300MeshBuilder.BuildPartsByBlockName(it.BlockName);
+                    }
+                    if (lodParts != null && lodParts.Count > 0)
+                    {
                         List<Dictionary<string, object>> pList = new List<Dictionary<string, object>>();
                         for (int pIdx = 0; pIdx < lodParts.Count; pIdx++)
                         {
@@ -963,11 +974,115 @@ namespace TaiAiAddin.Services
             sb.AppendLine("}");
 
             sb.AppendLine("function buildDuctRun(it, g, toV){");
-            sb.AppendLine("  const pts=it.pts.map(toV); if(pts.length<2) return; const w=Math.max(0.08,it.w||0.4), h=Math.max(0.06,it.h||0.25), mat=makeTrackedMat(getRealisticSpec(it), it.color, false), flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.8,roughness:0.3},'#0284c7',false);");
-            sb.AppendLine("  const geo=buildSweptProfileGeo(pts,[[-w*0.5,0],[w*0.5,0],[w*0.5,h],[-w*0.5,h]],true); if(geo){ const m=new THREE.Mesh(geo,mat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
-            sb.AppendLine("  let acc=0, nextF=1.2; for(let i=0;i<pts.length-1;i++){ const a=pts[i],b=pts[i+1],dv=new THREE.Vector3().subVectors(b,a),l=dv.length(); if(l<0.01) continue; const yaw=Math.atan2(-dv.z,dv.x); while(nextF<acc+l){ const p=new THREE.Vector3().lerpVectors(a,b,(nextF-acc)/l); const fm=new THREE.Mesh(new THREE.BoxGeometry(0.025,h+0.03,w+0.03),flgMat); fm.position.set(p.x,p.y+h*0.5,p.z); fm.rotation.y=yaw; g.add(fm); nextF+=1.2; } acc+=l; }");
+            sb.AppendLine("  const pts=it.pts.map(toV); if(pts.length<2) return;");
+            sb.AppendLine("  const w1=Math.max(0.08,it.w||0.4), h1=Math.max(0.06,it.h||0.25);");
+            sb.AppendLine("  const w2=(it.w2 && it.w2>0.05)?it.w2:w1, h2=(it.h2 && it.h2>0.05)?it.h2:h1;");
+            sb.AppendLine("  const isTaper=(Math.abs(w2-w1)>0.005 || Math.abs(h2-h1)>0.005) && pts.length===2;");
+            sb.AppendLine("  const mat=makeTrackedMat({color:'#cbd5e1',metalness:0.78,roughness:0.26}, it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.86,roughness:0.22}, '#0284c7', false);");
+            sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
+            sb.AppendLine("  function addTdcFlange(pos, yaw, fw, fh, dirSign){");
+            sb.AppendLine("    const fg=new THREE.Group(); const lip=0.030, thk=0.018;");
+            sb.AppendLine("    fg.position.set(pos.x, pos.y+fh*0.5, pos.z); fg.rotation.y=yaw;");
+            sb.AppendLine("    const xOff=dirSign*(thk*0.5);");
+            sb.AppendLine("    const topB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,fw+lip*2),flgMat); topB.position.set(xOff,fh*0.5+lip*0.5,0); fg.add(topB);");
+            sb.AppendLine("    const botB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,fw+lip*2),flgMat); botB.position.set(xOff,-fh*0.5-lip*0.5,0); fg.add(botB);");
+            sb.AppendLine("    const lftB=new THREE.Mesh(new THREE.BoxGeometry(thk,fh,lip),flgMat); lftB.position.set(xOff,0,fw*0.5+lip*0.5); fg.add(lftB);");
+            sb.AppendLine("    const rgtB=new THREE.Mesh(new THREE.BoxGeometry(thk,fh,lip),flgMat); rgtB.position.set(xOff,0,-fw*0.5-lip*0.5); fg.add(rgtB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(c=>{");
+            sb.AppendLine("      const k=new THREE.Mesh(new THREE.BoxGeometry(thk+0.006,0.034,0.034),boltMat); k.position.set(xOff,c[0]*(fh*0.5+lip*0.48),c[1]*(fw*0.5+lip*0.48)); fg.add(k);");
+            sb.AppendLine("    });");
+            sb.AppendLine("    if(fw>=0.38){ const cl=new THREE.Mesh(new THREE.BoxGeometry(thk+0.008,0.022,0.045),boltMat); cl.position.set(xOff,fh*0.5+lip*0.6,0); fg.add(cl); }");
+            sb.AppendLine("    g.add(fg);");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if(isTaper){");
+            sb.AppendLine("    const a=pts[0], b=pts[1], dv=new THREE.Vector3().subVectors(b,a), len=dv.length(); if(len<0.02) return;");
+            sb.AppendLine("    const yaw=Math.atan2(-dv.z,dv.x), col=Math.min(0.04,len*0.14);");
+            sb.AppendLine("    const xs=[0, col, len-col, len], ws=[w1, w1, w2, w2], hs=[h1, h1, h2, h2];");
+            sb.AppendLine("    const posArr=[];");
+            sb.AppendLine("    function ring(xi, wi, hi){ return [[xi,0,-wi*0.5],[xi,0,wi*0.5],[xi,hi,wi*0.5],[xi,hi,-wi*0.5]]; }");
+            sb.AppendLine("    for(let s=0;s<3;s++){");
+            sb.AppendLine("      const r0=ring(xs[s],ws[s],hs[s]), r1=ring(xs[s+1],ws[s+1],hs[s+1]);");
+            sb.AppendLine("      for(let f=0;f<4;f++){ const fn=(f+1)%4; const p0=r0[f],p1=r0[fn],p2=r1[fn],p3=r1[f]; posArr.push(...p0,...p1,...p2, ...p0,...p2,...p3); }");
+            sb.AppendLine("    }");
+            sb.AppendLine("    const tGeo=new THREE.BufferGeometry(); tGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr,3)); tGeo.computeVertexNormals();");
+            sb.AppendLine("    const m=new THREE.Mesh(tGeo,mat); m.position.copy(a); m.rotation.y=yaw; m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m);");
+            sb.AppendLine("    addTdcFlange(a, yaw, w1, h1, 1); addTdcFlange(b, yaw, w2, h2, -1);");
+            sb.AppendLine("    return;");
+            sb.AppendLine("  }");
+            sb.AppendLine("  let geo=buildSweptProfileGeo(pts,[[-w1*0.5,0],[w1*0.5,0],[w1*0.5,h1],[-w1*0.5,h1]],true);");
+            sb.AppendLine("  if(geo){ geo=geo.toNonIndexed(); geo.computeVertexNormals(); const m=new THREE.Mesh(geo,mat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
+            sb.AppendLine("  const d0=new THREE.Vector3().subVectors(pts[1],pts[0]); if(d0.length()>0.005) addTdcFlange(pts[0], Math.atan2(-d0.z,d0.x), w1, h1, 1);");
+            sb.AppendLine("  const dn=new THREE.Vector3().subVectors(pts[pts.length-1],pts[pts.length-2]); if(dn.length()>0.005) addTdcFlange(pts[pts.length-1], Math.atan2(-dn.z,dn.x), w1, h1, -1);");
+            sb.AppendLine("  // Gân tăng cứng Cross-Break mảnh trên mặt trên mỗi đốt thẳng chuẩn LOD400");
+            sb.AppendLine("  if(pts.length===2){ const dv=new THREE.Vector3().subVectors(pts[1],pts[0]), len=dv.length(); if(len>0.35 && w1>=0.25){");
+            sb.AppendLine("    const yaw=Math.atan2(-dv.z,dv.x), mid=new THREE.Vector3().addVectors(pts[0],pts[1]).multiplyScalar(0.5);");
+            sb.AppendLine("    const diag=Math.hypot(len-0.08, w1-0.06), ang=Math.atan2(w1-0.06, len-0.08);");
+            sb.AppendLine("    [-ang, ang].forEach(a=>{ const rib=new THREE.Mesh(new THREE.BoxGeometry(diag,0.003,0.004),flgMat); rib.position.set(mid.x,mid.y+h1+0.0015,mid.z); rib.rotation.y=yaw+a; g.add(rib); });");
+            sb.AppendLine("  }}");
             sb.AppendLine("}");
 
+            sb.AppendLine("function buildShoeTap45(it, g, toV){");
+            sb.AppendLine("  const c=toV(it.center), w=Math.max(0.1,it.w||0.2), h=Math.max(0.1,it.h||0.25), neck=Math.max(0.18,it.dep||Math.max(0.22,w*0.85));");
+            sb.AppendLine("  const sgn=it.wall?-1:1;");
+            sb.AppendLine("  const bUp=(it.block||'').toUpperCase();");
+            sb.AppendLine("  const isRectOut=(bUp.indexOf('SHOETAP-RECT')>=0);");
+            sb.AppendLine("  const hasVcd=(bUp.indexOf('VCD')>=0);");
+            sb.AppendLine("  const mat=makeTrackedMat({color:'#cbd5e1',metalness:0.80,roughness:0.24}, it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.86,roughness:0.20}, '#0284c7', false);");
+            sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
+            sb.AppendLine("  const redMat=makeTrackedMat({color:'#ef4444',metalness:0.35,roughness:0.35}, '#ef4444', false);");
+            sb.AppendLine("  const holder=new THREE.Group(); holder.position.copy(c); holder.rotation.y=(it.rot||0);");
+            sb.AppendLine("  // Tỷ lệ chuẩn bản vẽ mẫu BKVN: cổ bám ống 50mm, cổ ra 50mm, vát 45°");
+            sb.AppendLine("  const colBase=Math.min(0.05, neck*0.22), colOut=Math.min(0.055, neck*0.26);");
+            sb.AppendLine("  const slopeLen=Math.max(0.06, neck-colBase-colOut);");
+            sb.AppendLine("  const xMin=-0.5*w - slopeLen, xMax=0.5*w, baseW=xMax-xMin, baseCtrX=0.5*(xMin+xMax);");
+            sb.AppendLine("  // 4 tai bích gấp phẳng cắt khuyết 4 góc đặc trưng (mẫu BKVN)");
+            sb.AppendLine("  const tab=0.024, tThk=0.008, zTab=-sgn*0.004;");
+            sb.AppendLine("  const tabTop=new THREE.Mesh(new THREE.BoxGeometry(baseW-0.006, tab, tThk), flgMat); tabTop.position.set(baseCtrX, h+tab*0.5, zTab); holder.add(tabTop);");
+            sb.AppendLine("  const tabBot=new THREE.Mesh(new THREE.BoxGeometry(baseW-0.006, tab, tThk), flgMat); tabBot.position.set(baseCtrX, -tab*0.5, zTab); holder.add(tabBot);");
+            sb.AppendLine("  const tabLft=new THREE.Mesh(new THREE.BoxGeometry(tab, h-0.006, tThk), flgMat); tabLft.position.set(xMin-tab*0.5, h*0.5, zTab); holder.add(tabLft);");
+            sb.AppendLine("  const tabRgt=new THREE.Mesh(new THREE.BoxGeometry(tab, h-0.006, tThk), flgMat); tabRgt.position.set(xMax+tab*0.5, h*0.5, zTab); holder.add(tabRgt);");
+            sb.AppendLine("  if(isRectOut){");
+            sb.AppendLine("    // CHÂN RẼ VUÔNG - VUÔNG (BKVN): cổ 50mm -> vát 45° -> cổ 50mm -> bích TDC 4 ke góc");
+            sb.AppendLine("    const shape=new THREE.Shape();");
+            sb.AppendLine("    shape.moveTo(xMin, 0); shape.lineTo(xMax, 0); shape.lineTo(xMax, sgn*neck); shape.lineTo(-0.5*w, sgn*neck); shape.lineTo(-0.5*w, sgn*(neck-colOut)); shape.lineTo(xMin, sgn*colBase); shape.closePath();");
+            sb.AppendLine("    const extGeo=new THREE.ExtrudeGeometry(shape, {depth:h, bevelEnabled:false}); extGeo.rotateX(-Math.PI/2);");
+            sb.AppendLine("    const body=new THREE.Mesh(extGeo.toNonIndexed(), mat); body.geometry.computeVertexNormals(); body.castShadow=true; body.receiveShadow=true; body.userData=it; addCadEdges(body); holder.add(body); pickables.push(body);");
+            sb.AppendLine("    const lip=0.028, thk=0.018, zOut=-sgn*(neck-thk*0.5);");
+            sb.AppendLine("    const tB=new THREE.Mesh(new THREE.BoxGeometry(w+lip*2,lip,thk),flgMat); tB.position.set(0,h+lip*0.5,zOut); holder.add(tB);");
+            sb.AppendLine("    const bB=new THREE.Mesh(new THREE.BoxGeometry(w+lip*2,lip,thk),flgMat); bB.position.set(0,-lip*0.5,zOut); holder.add(bB);");
+            sb.AppendLine("    const lB=new THREE.Mesh(new THREE.BoxGeometry(lip,h,thk),flgMat); lB.position.set(-w*0.5-lip*0.5,h*0.5,zOut); holder.add(lB);");
+            sb.AppendLine("    const rB=new THREE.Mesh(new THREE.BoxGeometry(lip,h,thk),flgMat); rB.position.set(w*0.5+lip*0.5,h*0.5,zOut); holder.add(rB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cc=>{ const k=new THREE.Mesh(new THREE.BoxGeometry(0.032,0.032,thk+0.006),boltMat); k.position.set(cc[0]*(w*0.5+lip*0.48),h*0.5+cc[1]*(h*0.5+lip*0.48),zOut); holder.add(k); });");
+            sb.AppendLine("  } else {");
+            sb.AppendLine("    // CHÂN RẼ VUÔNG - TRÒN (BKVN ẢNH 1): cổ vuông 30mm -> Loft Vuông sang Tròn 24 múi hội tụ 4 góc -> cổ tròn 55mm + 2 gân Duct Beads");
+            sb.AppendLine("    const rOut=w*0.5, cy=h*0.5, z0=0, zBase=-sgn*0.028, zLoftEnd=-sgn*(neck-colOut), zEnd=-sgn*neck;");
+            sb.AppendLine("    // 1. Cổ đế vuông bám ống chính");
+            sb.AppendLine("    const baseCol=new THREE.Mesh(new THREE.BoxGeometry(baseW, h, 0.028), mat); baseCol.position.set(baseCtrX, cy, zBase*0.5); baseCol.castShadow=true; addCadEdges(baseCol); holder.add(baseCol);");
+            sb.AppendLine("    // 2. Thân chuyển tiếp Loft từ 4 góc chữ nhật (xMin..xMax, 0..h) sang vòng tròn (cx=0, cy, rOut)");
+            sb.AppendLine("    const segs=24, posArr=[];");
+            sb.AppendLine("    const corners=[[xMax,h],[xMin,h],[xMin,0],[xMax,0]];");
+            sb.AppendLine("    for(let i=0;i<segs;i++){");
+            sb.AppendLine("      const a0=(i/segs)*Math.PI*2, a1=((i+1)/segs)*Math.PI*2;");
+            sb.AppendLine("      const q0=Math.floor(((a0%(Math.PI*2))+Math.PI*2)/(Math.PI*0.5))%4;");
+            sb.AppendLine("      const q1=Math.floor(((a1%(Math.PI*2))+Math.PI*2)/(Math.PI*0.5))%4;");
+            sb.AppendLine("      const c0=corners[q0], c1=corners[q1];");
+            sb.AppendLine("      const p0=[c0[0], c0[1], zBase], p1=[c1[0], c1[1], zBase];");
+            sb.AppendLine("      const p2=[rOut*Math.cos(a1), cy+rOut*Math.sin(a1), zLoftEnd];");
+            sb.AppendLine("      const p3=[rOut*Math.cos(a0), cy+rOut*Math.sin(a0), zLoftEnd];");
+            sb.AppendLine("      if(sgn>0){ posArr.push(...p0,...p2,...p1, ...p0,...p3,...p2); } else { posArr.push(...p0,...p1,...p2, ...p0,...p2,...p3); }");
+            sb.AppendLine("    }");
+            sb.AppendLine("    const loftGeo=new THREE.BufferGeometry(); loftGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr,3)); loftGeo.computeVertexNormals();");
+            sb.AppendLine("    const loftMesh=new THREE.Mesh(loftGeo, mat); loftMesh.castShadow=true; loftMesh.receiveShadow=true; loftMesh.userData=it; addCadEdges(loftMesh); holder.add(loftMesh); pickables.push(loftMesh);");
+            sb.AppendLine("    // 3. Cổ tròn đầu ra dài 55mm + 2 vòng gân tăng cứng Duct Beads chống tuột đai siết");
+            sb.AppendLine("    const collar=new THREE.Mesh(new THREE.CylinderGeometry(rOut, rOut, colOut, 24), mat);");
+            sb.AppendLine("    collar.rotation.x=Math.PI/2; collar.position.set(0, cy, 0.5*(zLoftEnd+zEnd)); collar.castShadow=true; collar.userData=it; holder.add(collar); pickables.push(collar);");
+            sb.AppendLine("    [0.35, 0.78].forEach(f=>{ const bead=new THREE.Mesh(new THREE.TorusGeometry(rOut+0.004, 0.005, 8, 24), flgMat); bead.position.set(0, cy, zLoftEnd+(zEnd-zLoftEnd)*f); holder.add(bead); });");
+            sb.AppendLine("    if(hasVcd){ const hdl=new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.022), redMat); hdl.position.set(rOut+0.055, cy, 0.5*(zLoftEnd+zEnd)); holder.add(hdl); }");
+            sb.AppendLine("  }");
+            sb.AppendLine("  g.add(holder);");
+            sb.AppendLine("}");
             sb.AppendLine("const toV = p => new THREE.Vector3(p[0], p[2], -p[1]);");
             sb.AppendLine("function buildScene(data, doFit){");
             sb.AppendLine("  const prevVis = {}; sysDefs.forEach(s => { if(groups[s[0]]) prevVis[s[0]] = groups[s[0]].visible; });");
@@ -987,6 +1102,7 @@ namespace TaiAiAddin.Services
             sb.AppendLine("  const sysCounts = {};");
             sb.AppendLine("  (data.items||[]).forEach(it => {");
             sb.AppendLine("    sysCounts[it.sys] = (sysCounts[it.sys]||0)+1; const g = groups[it.sys]; if(!g) return;");
+            sb.AppendLine("    if(it.block && (it.block.toUpperCase().indexOf('SHOETAP')>=0 || it.block.toUpperCase().indexOf('SADDLE45')>=0) && it.center){ buildShoeTap45(it,g,toV); return; }");
             sb.AppendLine("    if(it.parts && it.parts.length && it.center){");
             sb.AppendLine("      const holder = new THREE.Group(); holder.position.copy(toV(it.center)); holder.rotation.y = (it.rot||0);");
             sb.AppendLine("      it.parts.forEach(p => {");
@@ -1003,7 +1119,8 @@ namespace TaiAiAddin.Services
             sb.AppendLine("    if((it.lod===36 || it.lod===37) && it.pts && it.pts.length >= 3 && it.shape===0){ buildTrayRiser(it,g,toV); return; }");
             sb.AppendLine("    if(it.poly && it.poly.length >= 3 && it.shape===0){ buildTrayFittingPoly(it,g,toV); return; }");
             sb.AppendLine("    if(it.pts && it.pts.length >= 2){ if(it.shape===0) buildTrayRun(it,g,toV); else if(it.shape===2) buildPipeRun(it,g,toV); else buildDuctRun(it,g,toV); return; }");
-            sb.AppendLine("    if(it.center){ const c=toV(it.center), h=Math.max(0.03,it.h||0.1), mat=makeTrackedMat(getRealisticSpec(it), it.color, false); const m=(it.shape===3)?new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.008,(it.d||0.06)*0.5),Math.max(0.008,(it.d||0.06)*0.5),h,20),mat):new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.05,it.w||0.2),h,Math.max(0.05,it.dep||it.w||0.2)),mat); m.position.set(c.x,c.y+h*0.5,c.z); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
+            sb.AppendLine("    if(it.block && it.block.toUpperCase().indexOf('SHOETAP')>=0 && it.center){ buildShoeTap45(it,g,toV); return; }");
+            sb.AppendLine("    if(it.center){ const c=toV(it.center), h=Math.max(0.03,it.h||0.1), mat=makeTrackedMat(getRealisticSpec(it), it.color, false); const m=(it.shape===3)?new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.008,(it.d||it.w||0.06)*0.5),Math.max(0.008,(it.d||it.w||0.06)*0.5),h,20),mat):new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.05,it.w||0.2),h,Math.max(0.05,it.dep||it.w||0.2)),mat); m.position.set(c.x,c.y+h*0.5,c.z); m.rotation.y=(it.rot||0); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
             sb.AppendLine("  });");
 
             // Clashes
