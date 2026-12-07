@@ -65,7 +65,11 @@ namespace TaiAiAddin.Models
         TrayElbowUpDown = 32,
         TrayTee = 33,
         TrayCross = 34,
-        TrayReducer = 35
+        TrayReducer = 35,
+        TrayRiserUp = 36,
+        TrayRiserDown = 37,
+        TrayVerticalTee = 38,
+        TrayVerticalShaft = 39
     }
 
     public class Mep3DPoint
@@ -108,6 +112,7 @@ namespace TaiAiAddin.Models
         public double HeightMm { get; set; }
         public double DiameterMm { get; set; }
         public double ElevationMm { get; set; }
+        public double TargetElevationMm { get; set; }
         public string ElevationText { get; set; }
         public double LengthMm { get; set; }
 
@@ -115,6 +120,9 @@ namespace TaiAiAddin.Models
         public bool IsTrayPerforated { get; set; }
         public bool IsFlexible { get; set; }
         public bool IsSteel { get; set; }
+        public bool IsWallMounted { get; set; }
+        public string MaterialTag { get; set; }
+        public string MaterialColorHex { get; set; }
         public bool HasExplicitElevation { get; set; }
         public bool ExcludeFromClash { get; set; }
 

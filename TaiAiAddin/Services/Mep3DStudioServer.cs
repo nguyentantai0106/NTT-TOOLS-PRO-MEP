@@ -287,12 +287,25 @@ namespace TaiAiAddin.Services
                 if (path == "/api/rotate")
                 {
                     string handle = ctx.Request.QueryString["handle"] ?? "";
+                    string part = ctx.Request.QueryString["part"] ?? "NORMAL";
                     double deg = 90.0;
                     double.TryParse(ctx.Request.QueryString["deg"], NumberStyles.Any, CultureInfo.InvariantCulture, out deg);
                     string msg = "";
                     bool ok = (bool)InvokeOnCadMainThread(delegate ()
                     {
-                        return Mep3DExtractorService.RotateEntityInCad(handle, deg, out msg);
+                        return Mep3DExtractorService.RotateEntityInCad(handle, deg, part, out msg);
+                    }, 5000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/mount")
+                {
+                    string handle = ctx.Request.QueryString["handle"] ?? "";
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return Mep3DExtractorService.ToggleBlockWallMountInCad(handle, out msg);
                     }, 5000);
                     WriteJsonResult(ctx, ok, msg);
                     return;

@@ -9,6 +9,13 @@ namespace TaiAiAddin.Models
         Tray      // Khay cáp đột lỗ thông khí
     }
 
+    public enum CableTrayMaterial
+    {
+        PowderCoatedStd = 0, // Sơn tĩnh điện (STD) - cho phép chọn màu
+        GalvanizedZinc = 1,  // Tôn mạ kẽm (Pre-galvanized)
+        HotDipGalvanized = 2 // Mạ kẽm nhúng nóng (HDG)
+    }
+
     public class CableTrayParams
     {
         public CableTrayType Type { get; set; }
@@ -23,6 +30,38 @@ namespace TaiAiAddin.Models
         public string ElevationText { get; set; } // Cao độ lắp đặt TMC theo spec điện (VD: "+3.20m")
         public double StandardLengthM { get; set; } // Chiều dài tiêu chuẩn 1 cây máng theo spec điện (m, VD: 2.5 hoặc 3.0)
         public double TextHeightMm { get; set; } // Cỡ chữ ghi chú theo tỷ lệ bản vẽ (VD: 1/100 -> 200mm)
+        public CableTrayMaterial Material { get; set; } // Vật liệu: STD / Kẽm / Nhúng nóng
+        public string StdColorHex { get; set; } // Mã màu sơn tĩnh điện STD (VD: #CBD5E1, #EF4444)
+
+        public string MaterialCode
+        {
+            get
+            {
+                if (Material == CableTrayMaterial.GalvanizedZinc) return "ZINC";
+                if (Material == CableTrayMaterial.HotDipGalvanized) return "HDG";
+                return "STD";
+            }
+        }
+
+        public string MaterialShortLabel
+        {
+            get
+            {
+                if (Material == CableTrayMaterial.GalvanizedZinc) return "Kẽm";
+                if (Material == CableTrayMaterial.HotDipGalvanized) return "Nhúng nóng";
+                return "STD";
+            }
+        }
+
+        public string MaterialFullLabel
+        {
+            get
+            {
+                if (Material == CableTrayMaterial.GalvanizedZinc) return "Tôn mạ kẽm";
+                if (Material == CableTrayMaterial.HotDipGalvanized) return "Mạ kẽm nhúng nóng (HDG)";
+                return "Sơn tĩnh điện (STD)";
+            }
+        }
 
         public CableTrayParams()
         {
@@ -38,6 +77,8 @@ namespace TaiAiAddin.Models
             ElevationText = "+3.20m";
             StandardLengthM = 2.5;
             TextHeightMm = 200.0;
+            Material = CableTrayMaterial.PowderCoatedStd;
+            StdColorHex = "#CBD5E1";
         }
     }
 
@@ -59,5 +100,6 @@ namespace TaiAiAddin.Models
         public double StandardLengthM { get; set; }
         public int StandardStickCount { get; set; }
         public string ElevationText { get; set; }
+        public string MaterialLabel { get; set; }
     }
 }

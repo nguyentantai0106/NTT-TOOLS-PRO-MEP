@@ -231,6 +231,20 @@ namespace TaiAiAddin.Views
             bool insertSupports = (chkTmcInsertSupports != null && chkTmcInsertSupports.IsChecked == true);
             bool addAnnotations = (chkTmcAddAnnotations != null && chkTmcAddAnnotations.IsChecked == true);
 
+            CableTrayMaterial mat = CableTrayMaterial.PowderCoatedStd;
+            if (cbTmcMaterial != null && cbTmcMaterial.SelectedIndex == 1)
+                mat = CableTrayMaterial.GalvanizedZinc;
+            else if (cbTmcMaterial != null && cbTmcMaterial.SelectedIndex == 2)
+                mat = CableTrayMaterial.HotDipGalvanized;
+
+            string stdColorHex = "#CBD5E1";
+            if (cbTmcStdColor != null)
+            {
+                ComboBoxItem cItem = cbTmcStdColor.SelectedItem as ComboBoxItem;
+                if (cItem != null && cItem.Tag != null && !string.IsNullOrEmpty(cItem.Tag.ToString()))
+                    stdColorHex = cItem.Tag.ToString().Trim();
+            }
+
             return new CableTrayParams
             {
                 Type = trayType,
@@ -242,8 +256,31 @@ namespace TaiAiAddin.Views
                 AddAnnotations = addAnnotations,
                 ElevationText = elevationText,
                 StandardLengthM = standardLengthM,
-                TextHeightMm = GetTextHeightFromScaleCombo(cbTmcDrawScale, 200.0)
+                TextHeightMm = GetTextHeightFromScaleCombo(cbTmcDrawScale, 200.0),
+                Material = mat,
+                StdColorHex = stdColorHex
             };
+        }
+
+        private void CbTmcMaterial_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (pnlTmcStdColor == null || cbTmcMaterial == null) return;
+            pnlTmcStdColor.Visibility = (cbTmcMaterial.SelectedIndex == 0) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        }
+
+        private void CbTmcStdColor_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (brdTmcStdColorPreview == null || cbTmcStdColor == null) return;
+            ComboBoxItem cItem = cbTmcStdColor.SelectedItem as ComboBoxItem;
+            if (cItem != null && cItem.Tag != null)
+            {
+                try
+                {
+                    System.Windows.Media.Color col = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(cItem.Tag.ToString());
+                    brdTmcStdColorPreview.Background = new System.Windows.Media.SolidColorBrush(col);
+                }
+                catch { }
+            }
         }
 
         private static double GetTextHeightFromScaleCombo(ComboBox cb, double defaultVal)

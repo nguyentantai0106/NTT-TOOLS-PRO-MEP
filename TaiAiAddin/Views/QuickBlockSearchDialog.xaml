@@ -243,24 +243,56 @@
             <Border Grid.Column="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="185"/>
-                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="*" MinHeight="185"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Khung Thumbnail -->
-                    <Border Grid.Row="0" Background="#0D111A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="6">
-                        <Grid>
-                            <Image x:Name="imgPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <!-- Khung Thumbnail 2D & Xem 3D Tương Tác -->
+                    <Border Grid.Row="0" Background="#0D111A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="4"
+                            MouseLeftButtonDown="Preview3D_MouseDown" MouseMove="Preview3D_MouseMove"
+                            MouseLeftButtonUp="Preview3D_MouseUp" MouseWheel="Preview3D_MouseWheel">
+                        <Grid ClipToBounds="True">
+                            <Image x:Name="imgPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Margin="4"/>
+                            <Viewport3D x:Name="vp3dPreview" Visibility="Collapsed">
+                                <Viewport3D.Camera>
+                                    <PerspectiveCamera x:Name="cam3dPreview" Position="2.2,-2.2,1.6" LookDirection="-2.2,2.2,-1.6" UpDirection="0,0,1" FieldOfView="40"/>
+                                </Viewport3D.Camera>
+                                <ModelVisual3D x:Name="mv3dLights">
+                                    <ModelVisual3D.Content>
+                                        <Model3DGroup>
+                                            <AmbientLight Color="#909090"/>
+                                            <DirectionalLight Color="#FFFFFF" Direction="-0.6,0.8,-0.9"/>
+                                            <DirectionalLight Color="#94A3B8" Direction="0.7,-0.5,0.4"/>
+                                        </Model3DGroup>
+                                    </ModelVisual3D.Content>
+                                </ModelVisual3D>
+                                <ModelVisual3D x:Name="mv3dContent"/>
+                            </Viewport3D>
                             <StackPanel x:Name="pnlPreviewEmpty" VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <TextBlock Text="📦" FontSize="34" HorizontalAlignment="Center" Opacity="0.65"/>
                                 <TextBlock x:Name="txtPreviewPlaceholder" Text="Chọn 1 Block để xem trước"
                                            Foreground="#64748B" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
+                            <!-- Nút chuyển nhanh chế độ 2D / 3D -->
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2"
+                                    Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="5" Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="btnMode2D" Content="📐 2D" Padding="6,2" FontSize="10" FontWeight="Bold"
+                                            Background="#00E5FF" Foreground="#0B1120" BorderThickness="0" Cursor="Hand"
+                                            Click="BtnMode2D_Click"/>
+                                    <Button x:Name="btnMode3D" Content="🧊 3D" Padding="6,2" FontSize="10" FontWeight="Bold"
+                                            Background="Transparent" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand"
+                                            Click="BtnMode3D_Click" Margin="2,0,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="txt3dHint" Text="Kéo chuột xoay 360° • Lăn Zoom"
+                                       HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,0,0,2"
+                                       Foreground="#64748B" FontSize="9.5" Visibility="Collapsed"/>
                         </Grid>
                     </Border>
 
-                    <!-- Thông tin chi tiết -->
+                    <!-- Thông tin chi tiết + Góc xoay & Cao độ EL -->
                     <StackPanel Grid.Row="1" Margin="0,10,0,8">
                         <TextBlock x:Name="txtDetailTitle" Text="Chưa chọn Block" Foreground="#F8FAFC"
                                    FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
@@ -268,6 +300,70 @@
                                    FontFamily="JetBrains Mono, Cascadia Code, Consolas" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         <TextBlock x:Name="txtDetailMeta" Text="" Foreground="#94A3B8" FontSize="10.5"
                                    Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                        <!-- Tùy chọn Góc xoay nhanh & Cao độ EL khi chèn -->
+                        <Border Background="#12161F" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,8,0,0">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Góc xoay:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                    <UniformGrid Grid.Column="1" Columns="4">
+                                        <Button x:Name="btnRot0" Content="0°" Tag="0" Click="BtnRotPreset_Click"
+                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="Bold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
+                                        <Button x:Name="btnRot90" Content="90°" Tag="90" Click="BtnRotPreset_Click"
+                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
+                                        <Button x:Name="btnRot180" Content="180°" Tag="180" Click="BtnRotPreset_Click"
+                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
+                                        <Button x:Name="btnRot270" Content="270°" Tag="270" Click="BtnRotPreset_Click"
+                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Cursor="Hand"/>
+                                    </UniformGrid>
+                                </Grid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Kiểu lắp:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                    <UniformGrid Grid.Column="1" Columns="2">
+                                        <Button x:Name="btnMountFlat" Content="▬ Gắn trần" Tag="FLAT" Click="BtnMountPreset_Click"
+                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="Bold" Padding="3,3" Margin="0,0,4,0" Cursor="Hand"/>
+                                        <Button x:Name="btnMountWall" Content="▮ Gắn tường (Đứng)" Tag="WALL" Click="BtnMountPreset_Click"
+                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                FontSize="10.5" FontWeight="SemiBold" Padding="3,3" Cursor="Hand"/>
+                                    </UniformGrid>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Cao độ EL:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="cboInsertElev" Grid.Column="1" IsEditable="True" Height="25"
+                                              FontSize="11.5" FontFamily="JetBrains Mono, Cascadia Code, Consolas"
+                                              VerticalContentAlignment="Center"
+                                              ToolTip="Chọn hoặc nhập cao độ 3D (VD: +3.20m). Chọn 'Mặc định' để dùng cao độ tự động theo chuẩn TCVN.">
+                                        <ComboBoxItem Content="Mặc định" IsSelected="True"/>
+                                        <ComboBoxItem Content="+0.00m"/>
+                                        <ComboBoxItem Content="+0.30m"/>
+                                        <ComboBoxItem Content="+1.20m"/>
+                                        <ComboBoxItem Content="+1.50m"/>
+                                        <ComboBoxItem Content="+2.20m"/>
+                                        <ComboBoxItem Content="+2.80m"/>
+                                        <ComboBoxItem Content="+3.00m"/>
+                                        <ComboBoxItem Content="+3.20m"/>
+                                        <ComboBoxItem Content="+3.50m"/>
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <!-- Nút hành động -->

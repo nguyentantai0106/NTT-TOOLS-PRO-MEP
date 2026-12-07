@@ -74,7 +74,7 @@ namespace TaiAiAddin.Services
             {
                 case ElectricalLod300Kind.PanelFloor:
                 case ElectricalLod300Kind.PanelWall:
-                    BuildPanelParts(parts, w, dep, h, it.LodKind == ElectricalLod300Kind.PanelFloor);
+                    BuildPanelParts(parts, w, dep, h, it.LodKind == ElectricalLod300Kind.PanelFloor, it.BlockName);
                     break;
 
                 case ElectricalLod300Kind.RoundBox1:
@@ -117,7 +117,7 @@ namespace TaiAiAddin.Services
                     break;
 
                 case ElectricalLod300Kind.PullBox:
-                    BuildPullBoxParts(parts, w, dep, h, bodyCol, lidCol);
+                    BuildPullBoxParts(parts, w, dep, h, bodyCol, lidCol, it.IsWallMounted);
                     break;
 
                 case ElectricalLod300Kind.LightFixture:
@@ -129,11 +129,11 @@ namespace TaiAiAddin.Services
                     break;
 
                 case ElectricalLod300Kind.SwitchWall:
-                    BuildSwitchParts(parts);
+                    BuildSwitchParts(parts, it.BlockName);
                     break;
 
                 case ElectricalLod300Kind.SocketWall:
-                    BuildSocketParts(parts);
+                    BuildSocketParts(parts, it.BlockName);
                     break;
 
                 case ElectricalLod300Kind.MotionSensor:
@@ -157,6 +157,32 @@ namespace TaiAiAddin.Services
                 case ElectricalLod300Kind.TrayElbowUpDown:
                     BuildTrayFittingParts(parts, it.LodKind, w, dep, h, string.IsNullOrEmpty(it.ColorHex) ? "#06B6D4" : it.ColorHex);
                     break;
+            }
+
+            // Mọi dạng hộp tròn / conduit body / hộp chia ngả khi bật Gắn tường (Đứng) -> xoay +90° quanh trục X để mặt nắp quay ra trước (-Y)
+            if (it.IsWallMounted && it.LodKind != ElectricalLod300Kind.PullBox)
+            {
+                for (int pi = 0; pi < parts.Count; pi++)
+                {
+                    Lod300Part pt = parts[pi];
+                    double ny = -pt.LocalZ;
+                    double nz = pt.LocalY;
+                    pt.LocalY = ny;
+                    pt.LocalZ = nz;
+                    if (pt.Type == Lod300PrimType.Box)
+                    {
+                        double tmp = pt.SizeY;
+                        pt.SizeY = pt.SizeZ;
+                        pt.SizeZ = tmp;
+                    }
+                    else
+                    {
+                        double ney = -pt.EndZ;
+                        double nez = pt.EndY;
+                        pt.EndY = ney;
+                        pt.EndZ = nez;
+                    }
+                }
             }
 
             return parts;
@@ -215,19 +241,101 @@ namespace TaiAiAddin.Services
 
         #region Chi tiết từng nhóm thiết bị LOD300
 
-        private static void BuildPanelParts(List<Lod300Part> parts, double w, double d, double h, bool isFloor)
+        private static void BuildPanelParts(List<Lod300Part> parts, double w, double d, double h, bool isFloor, string blockName)
         {
-            double plinthH = isFloor ? 0.10 : 0.0;
-            double bodyH = Math.Max(0.30, h - plinthH);
+            string bUp = (blockName ?? "").ToUpperInvariant();
 
-            // 1. Chân đế Plinth đen (tủ đứng MSB / ATS / MCC / SDB / CAP)
+            // A. MÁY BIẾN ÁP (MBA): Thân máy + 2 dàn cánh tản nhiệt + 3 sứ trung thế nâu gốm + 4 sứ hạ thế
+            if (bUp.Contains("-MBA-"))
+            {
+                double tankH = h * 0.72;
+                double tankW = w * 0.76;
+                double tankD = d * 0.78;
+                AddPartBox(parts, 0, 0, 0.06, w * 0.86, d * 0.82, 0.12, "#1E293B", false); // Khung bệ sắt I
+                AddPartBox(parts, 0, 0, 0.12 + tankH * 0.5, tankW, tankD, tankH, "#475569", false); // Thân thùng dầu
+                AddPartBox(parts, 0, 0, 0.12 + tankH + 0.02, tankW + 0.06, tankD + 0.06, 0.04, "#334155", false); // Nắp máy
+                // 2 dàn cánh tản nhiệt 2 bên (6 cánh mỗi bên)
+                for (int f = 0; f < 6; f++)
+                {
+                    double fy = -tankD * 0.42 + f * (tankD * 0.84 / 5.0);
+                    AddPartBox(parts, -tankW * 0.5 - 0.08, fy, 0.12 + tankH * 0.5, 0.14, 0.022, tankH * 0.82, "#64748B", false);
+                    AddPartBox(parts, tankW * 0.5 + 0.08, fy, 0.12 + tankH * 0.5, 0.14, 0.022, tankH * 0.82, "#64748B", false);
+                }
+                // 3 Sứ cách điện cao áp (nâu gốm) phía sau + 4 sứ hạ thế phía trước
+                double lidZ = 0.12 + tankH + 0.04;
+                for (int i = -1; i <= 1; i++)
+                {
+                    double bx = i * (tankW * 0.28);
+                    AddPartCyl(parts, bx, tankD * 0.22, lidZ, bx, tankD * 0.22, lidZ + h * 0.22, 0.045, 10, "#92400E", false);
+                    AddPartCyl(parts, bx, tankD * 0.22, lidZ + h * 0.22, bx, tankD * 0.22, lidZ + h * 0.25, 0.014, 8, "#D97706", false);
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    double bx = -tankW * 0.30 + i * (tankW * 0.20);
+                    AddPartCyl(parts, bx, -tankD * 0.25, lidZ, bx, -tankD * 0.25, lidZ + h * 0.11, 0.026, 8, "#B45309", false);
+                }
+                return;
+            }
+
+            // B. TỦ RACK MẠNG / SERVER (42U / 12U): Khung đen nhám + cửa kính xanh đen + 4 thanh switch LED
+            if (bUp.Contains("-RACK"))
+            {
+                double plinthH = isFloor ? 0.08 : 0.0;
+                double bodyH = Math.Max(0.35, h - plinthH);
+                if (isFloor) AddPartBox(parts, 0, 0, plinthH * 0.5, w - 0.04, d - 0.04, plinthH, "#0F172A", false);
+                AddPartBox(parts, 0, 0, plinthH + bodyH * 0.5, w, d, bodyH, "#1E293B", false);
+                double frontY = -d * 0.5 - 0.012;
+                // Khung cửa trước + mặt kính xanh đen
+                AddPartBox(parts, 0, frontY, plinthH + bodyH * 0.5, w - 0.04, 0.018, bodyH - 0.04, "#0F172A", false);
+                AddPartBox(parts, 0, frontY - 0.008, plinthH + bodyH * 0.5, w - 0.14, 0.008, bodyH - 0.14, "#1E3A5F", false);
+                // Các thanh switch / server LED xanh dương & xanh lá
+                int units = isFloor ? 5 : 3;
+                for (int u = 0; u < units; u++)
+                {
+                    double uz = plinthH + bodyH * (0.22 + u * (0.62 / Math.Max(1, units - 1)));
+                    AddPartBox(parts, 0, frontY - 0.013, uz, w - 0.20, 0.006, 0.035, "#334155", false);
+                    AddPartBox(parts, -w * 0.28, frontY - 0.017, uz, 0.04, 0.004, 0.012, "#22C55E", true);
+                    AddPartBox(parts, -w * 0.20, frontY - 0.017, uz, 0.04, 0.004, 0.012, "#00E5FF", true);
+                }
+                return;
+            }
+
+            // C. TRỤ SẠC XE ĐIỆN (EV CHARGER): Thân trắng viền cyan + màn hình LED + hốc súng sạc
+            if (bUp.Contains("-EV-"))
+            {
+                AddPartBox(parts, 0, 0, 0.04, w + 0.08, d + 0.08, 0.08, "#334155", false);
+                AddPartBox(parts, 0, 0, 0.08 + (h - 0.08) * 0.5, w, d, h - 0.08, "#F8FAFC", false);
+                AddPartBox(parts, -w * 0.5 - 0.006, 0, 0.08 + (h - 0.08) * 0.5, 0.012, d * 0.86, h - 0.12, "#0EA5E9", false);
+                AddPartBox(parts, w * 0.5 + 0.006, 0, 0.08 + (h - 0.08) * 0.5, 0.012, d * 0.86, h - 0.12, "#0EA5E9", false);
+                double frontY = -d * 0.5 - 0.008;
+                AddPartBox(parts, 0, frontY, h * 0.72, w * 0.56, 0.012, 0.18, "#0F172A", false);
+                AddPartBox(parts, 0, frontY - 0.008, h * 0.72, w * 0.48, 0.004, 0.13, "#00E5FF", true);
+                // Hốc súng sạc bên hông phải
+                AddPartBox(parts, w * 0.5 + 0.035, 0, h * 0.55, 0.06, 0.07, 0.16, "#1E293B", false);
+                return;
+            }
+
+            // D. CÁC DÒNG TỦ ĐIỆN CHUẨN (MSB, RMU, ATS, CAP, MCC, PCCC, FACP, EMDB, UPS, BATT, PV, DDC, MD, IP65, DB...)
+            double plinthH2 = isFloor ? 0.10 : 0.0;
+            double bodyH2 = Math.Max(0.30, h - plinthH2);
+
+            bool isFire = bUp.Contains("-PCCC-") || bUp.Contains("-FACP-");
+            bool isEmdb = bUp.Contains("-EMDB-");
+            bool isDarkPower = bUp.Contains("-UPS-") || bUp.Contains("-BATT-");
+            bool isIp65 = bUp.Contains("-IP65-");
+            bool isMd = bUp.Contains("-MD-");
+            bool isThreeBay = bUp.Contains("-RMU-") || w >= 2.2;
+
+            string bodyColor = isFire ? "#B91C1C" : (isEmdb ? "#C2410C" : (isDarkPower ? "#1E293B" : "#94A3B8"));
+            string doorColor = isFire ? "#DC2626" : (isEmdb ? "#EA580C" : (isDarkPower ? "#334155" : "#E2E8F0"));
+
+            // 1. Chân đế Plinth đen (tủ đứng) hoặc 4 tai treo tường (tủ treo)
             if (isFloor)
             {
-                AddPartBox(parts, 0, 0, plinthH * 0.5, w - 0.02, d - 0.02, plinthH, "#1E293B", false);
+                AddPartBox(parts, 0, 0, plinthH2 * 0.5, w - 0.02, d - 0.02, plinthH2, "#1E293B", false);
             }
             else
             {
-                // 4 tai treo tường cho tủ treo (DB / LP / CP / DBCH)
                 double earX = w * 0.5 + 0.015;
                 double earY = d * 0.5 - 0.01;
                 AddPartBox(parts, -earX, earY, h - 0.04, 0.03, 0.012, 0.05, "#64748B", false);
@@ -236,43 +344,64 @@ namespace TaiAiAddin.Services
                 AddPartBox(parts, earX, earY, 0.04, 0.03, 0.012, 0.05, "#64748B", false);
             }
 
-            // 2. Thân vỏ tủ tôn sơn tĩnh điện RAL 7035
-            AddPartBox(parts, 0, 0, plinthH + bodyH * 0.5, w, d, bodyH, "#94A3B8", false);
+            // 2. Thân vỏ tủ
+            AddPartBox(parts, 0, 0, plinthH2 + bodyH2 * 0.5, w, d, bodyH2, bodyColor, false);
 
-            // 3. Cánh cửa nổi phía trước (-Y) — nếu tủ rộng >= 1.0m chia 2 cánh đối xứng
-            double frontY = -d * 0.5 - 0.012;
-            if (w >= 1.0)
+            // Mái che mưa nhô ra mặt trước cho tủ ngoài trời IP65
+            if (isIp65)
+            {
+                AddPartBox(parts, 0, -0.04, h + 0.018, w + 0.05, d + 0.10, 0.032, "#CBD5E1", false);
+            }
+
+            // 3. Cánh cửa phía trước (-Y): chia 3 khoang (RMU / MSB 3600), 2 cánh (>=1.0m) hoặc 1 cánh
+            double frontY2 = -d * 0.5 - 0.012;
+            if (isThreeBay)
+            {
+                double bayW = w / 3.0;
+                for (int b = -1; b <= 1; b++)
+                {
+                    double bx = b * bayW;
+                    AddPartBox(parts, bx, frontY2, plinthH2 + bodyH2 * 0.5, bayW - 0.03, 0.02, bodyH2 - 0.03, doorColor, false);
+                    AddPartBox(parts, bx + bayW * 0.36, frontY2 - 0.018, plinthH2 + bodyH2 * 0.5, 0.024, 0.022, 0.11, "#1E293B", false);
+                }
+            }
+            else if (w >= 1.0)
             {
                 double leafW = w * 0.47;
-                AddPartBox(parts, -w * 0.245, frontY, plinthH + bodyH * 0.5, leafW, 0.02, bodyH - 0.03, "#E2E8F0", false);
-                AddPartBox(parts, w * 0.245, frontY, plinthH + bodyH * 0.5, leafW, 0.02, bodyH - 0.03, "#E2E8F0", false);
-                // Tay khóa 2 cánh
-                AddPartBox(parts, -0.04, frontY - 0.018, plinthH + bodyH * 0.5, 0.026, 0.022, 0.11, "#334155", false);
-                AddPartBox(parts, 0.04, frontY - 0.018, plinthH + bodyH * 0.5, 0.026, 0.022, 0.11, "#334155", false);
+                AddPartBox(parts, -w * 0.245, frontY2, plinthH2 + bodyH2 * 0.5, leafW, 0.02, bodyH2 - 0.03, doorColor, false);
+                AddPartBox(parts, w * 0.245, frontY2, plinthH2 + bodyH2 * 0.5, leafW, 0.02, bodyH2 - 0.03, doorColor, false);
+                AddPartBox(parts, -0.04, frontY2 - 0.018, plinthH2 + bodyH2 * 0.5, 0.026, 0.022, 0.11, "#334155", false);
+                AddPartBox(parts, 0.04, frontY2 - 0.018, plinthH2 + bodyH2 * 0.5, 0.026, 0.022, 0.11, "#334155", false);
             }
             else
             {
-                AddPartBox(parts, 0, frontY, plinthH + bodyH * 0.5, w - 0.03, 0.02, bodyH - 0.03, "#E2E8F0", false);
-                AddPartBox(parts, w * 0.36, frontY - 0.018, plinthH + bodyH * 0.5, 0.024, 0.02, 0.095, "#334155", false);
+                AddPartBox(parts, 0, frontY2, plinthH2 + bodyH2 * 0.5, w - 0.03, 0.02, bodyH2 - 0.03, doorColor, false);
+                AddPartBox(parts, w * 0.36, frontY2 - 0.018, plinthH2 + bodyH2 * 0.5, 0.024, 0.02, 0.095, "#334155", false);
             }
 
-            // 4. 3 Đèn báo pha Đỏ - Vàng - Xanh phát sáng + Đồng hồ đa năng kỹ thuật số
-            double lampZ = h - Math.Min(0.16, bodyH * 0.15);
-            double lampY = frontY - 0.014;
+            // Ô cửa kính soi chỉ số cho Tủ Công Tơ (MD)
+            if (isMd)
+            {
+                AddPartBox(parts, 0, frontY2 - 0.014, plinthH2 + bodyH2 * 0.62, w * 0.52, 0.008, bodyH2 * 0.30, "#1E3A5F", false);
+            }
+
+            // 4. 3 Đèn báo pha Đỏ - Vàng - Xanh phát sáng + Đồng hồ / LCD kỹ thuật số
+            double lampZ = h - Math.Min(0.16, bodyH2 * 0.16);
+            double lampY = frontY2 - 0.014;
             AddPartCyl(parts, -0.075, lampY, lampZ, -0.075, lampY - 0.015, lampZ, 0.012, 8, "#EF4444", true);
             AddPartCyl(parts, -0.040, lampY, lampZ, -0.040, lampY - 0.015, lampZ, 0.012, 8, "#FACC15", true);
             AddPartCyl(parts, -0.005, lampY, lampZ, -0.005, lampY - 0.015, lampZ, 0.012, 8, "#22C55E", true);
 
-            // Đồng hồ đo màn hình Cyan
-            double meterX = Math.Min(0.11, w * 0.25);
-            AddPartBox(parts, meterX, lampY, lampZ, 0.096, 0.016, 0.096, "#1E293B", false);
-            AddPartBox(parts, meterX, lampY - 0.009, lampZ, 0.074, 0.004, 0.052, "#00E5FF", true);
+            double meterX = Math.Min(0.11, w * 0.24);
+            double meterW = (bUp.Contains("-FACP-") || bUp.Contains("-UPS-")) ? 0.15 : 0.096;
+            AddPartBox(parts, meterX, lampY, lampZ, meterW, 0.016, 0.096, "#1E293B", false);
+            AddPartBox(parts, meterX, lampY - 0.009, lampZ, meterW - 0.022, 0.004, 0.052, "#00E5FF", true);
 
             // 5. Khe tản nhiệt đáy cánh cửa
-            double louverZ = plinthH + 0.14;
+            double louverZ = plinthH2 + 0.14;
             for (int k = 0; k < 3; k++)
             {
-                AddPartBox(parts, 0, frontY - 0.011, louverZ + k * 0.025, Math.Min(0.32, w * 0.45), 0.005, 0.010, "#475569", false);
+                AddPartBox(parts, 0, frontY2 - 0.011, louverZ + k * 0.025, Math.Min(0.32, w * 0.45), 0.005, 0.010, "#475569", false);
             }
         }
 
@@ -428,15 +557,28 @@ namespace TaiAiAddin.Services
             }
         }
 
-        private static void BuildPullBoxParts(List<Lod300Part> parts, double w, double d, double h, string bodyCol, string lidCol)
+        private static void BuildPullBoxParts(List<Lod300Part> parts, double w, double d, double h, string bodyCol, string lidCol, bool isWallMounted)
         {
+            if (isWallMounted)
+            {
+                // Dựng đứng 90° áp tường: mặt nắp + 4 vít quay ra phía trước (-Y), chiều cao đứng h theo trục Z
+                AddPartBox(parts, 0, 0, 0, w, d, h, bodyCol, false);
+                AddPartBox(parts, 0, -d * 0.5 - 0.003, 0, w + 0.008, 0.006, h + 0.008, lidCol, false);
+                double sx = w * 0.42, sz = h * 0.42;
+                double yIn = -d * 0.5 - 0.005, yOut = -d * 0.5 - 0.010;
+                AddPartCyl(parts, -sx, yIn, -sz, -sx, yOut, -sz, 0.004, 6, "#475569", false);
+                AddPartCyl(parts, sx, yIn, -sz, sx, yOut, -sz, 0.004, 6, "#475569", false);
+                AddPartCyl(parts, -sx, yIn, sz, -sx, yOut, sz, 0.004, 6, "#475569", false);
+                AddPartCyl(parts, sx, yIn, sz, sx, yOut, sz, 0.004, 6, "#475569", false);
+                return;
+            }
             AddPartBox(parts, 0, 0, 0, w, d, h, bodyCol, false);
             AddPartBox(parts, 0, 0, h * 0.5 + 0.003, w + 0.008, d + 0.008, 0.006, lidCol, false);
-            double sx = w * 0.42, sy = d * 0.42;
-            AddPartCyl(parts, -sx, -sy, h * 0.5 + 0.005, -sx, -sy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
-            AddPartCyl(parts, sx, -sy, h * 0.5 + 0.005, sx, -sy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
-            AddPartCyl(parts, -sx, sy, h * 0.5 + 0.005, -sx, sy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
-            AddPartCyl(parts, sx, sy, h * 0.5 + 0.005, sx, sy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
+            double fx = w * 0.42, fy = d * 0.42;
+            AddPartCyl(parts, -fx, -fy, h * 0.5 + 0.005, -fx, -fy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
+            AddPartCyl(parts, fx, -fy, h * 0.5 + 0.005, fx, -fy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
+            AddPartCyl(parts, -fx, fy, h * 0.5 + 0.005, -fx, fy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
+            AddPartCyl(parts, fx, fy, h * 0.5 + 0.005, fx, fy, h * 0.5 + 0.010, 0.004, 6, "#475569", false);
         }
 
         private static void BuildLightFixtureParts(List<Lod300Part> parts, double w, double d, double h)
@@ -469,22 +611,120 @@ namespace TaiAiAddin.Services
             AddPartCyl(parts, fw * 0.34, 0, 0.07, fw * 0.34, -0.02, 0.13, 0.036, 10, "#FEF08A", true);
         }
 
-        private static void BuildSwitchParts(List<Lod300Part> parts)
+        private static void BuildSwitchParts(List<Lod300Part> parts, string blockName)
         {
-            // Mặt công tắc âm tường 86x120mm + đế âm + phím nhấn
-            AddPartBox(parts, 0, 0.022, 0, 0.075, 0.044, 0.110, "#475569", false); // Đế âm
-            AddPartBox(parts, 0, -0.005, 0, 0.086, 0.012, 0.120, "#F8FAFC", false); // Mặt nạ trắng
-            AddPartBox(parts, 0, -0.013, 0.012, 0.042, 0.008, 0.026, "#CBD5E1", false); // Phím 1
-            AddPartBox(parts, 0, -0.013, -0.018, 0.042, 0.008, 0.026, "#CBD5E1", false); // Phím 2
+            string bUp = (blockName ?? "").ToUpperInvariant();
+            // Chuẩn mặt nạ Panasonic Wide Series 70x120mm + đế âm 50mm
+            AddPartBox(parts, 0, 0.024, 0, 0.062, 0.044, 0.106, "#475569", false);   // Đế âm
+            AddPartBox(parts, 0, -0.005, 0, 0.070, 0.011, 0.120, "#F8FAFC", false);  // Mặt nạ trắng bo vát
+            AddPartBox(parts, 0, -0.010, 0, 0.042, 0.003, 0.074, "#E2E8F0", false);  // Khung âm giữa
+
+            if (bUp.Contains("DIMMER"))
+            {
+                AddPartCyl(parts, 0, -0.011, 0, 0, -0.026, 0, 0.017, 16, "#E2E8F0", false);
+                AddPartBox(parts, 0, -0.027, 0.008, 0.003, 0.002, 0.010, "#334155", false);
+                return;
+            }
+            if (bUp.Contains("20A"))
+            {
+                AddPartBox(parts, 0, -0.014, -0.004, 0.036, 0.007, 0.024, "#F1F5F9", false);
+                AddPartBox(parts, 0, -0.014, 0.022, 0.012, 0.005, 0.008, "#EF4444", false); // Đèn báo đỏ 20A
+                return;
+            }
+
+            int gangs = 2;
+            if (bUp.Contains("1HAT") || bUp.Contains("2CHIEU")) gangs = 1;
+            else if (bUp.Contains("3HAT")) gangs = 3;
+            else if (bUp.Contains("2HAT")) gangs = 2;
+
+            double keyH = (gangs == 3) ? 0.022 : 0.025;
+            double pitch = (gangs == 3) ? 0.024 : 0.028;
+            double zStart = (gangs - 1) * 0.5 * pitch;
+            for (int i = 0; i < gangs; i++)
+            {
+                double kz = zStart - i * pitch;
+                AddPartBox(parts, 0, -0.014, kz, 0.038, 0.006, keyH, "#F1F5F9", false);           // Phím nhấn Wide
+                AddPartBox(parts, 0.012, -0.0175, kz, 0.0025, 0.002, 0.009, "#1E293B", false);    // Khe đèn báo dọc Panasonic
+            }
         }
 
-        private static void BuildSocketParts(List<Lod300Part> parts)
+        private static void BuildSocketParts(List<Lod300Part> parts, string blockName)
         {
-            // Ổ cắm đôi âm tường 120x86mm + lỗ cắm 3 chấu
-            AddPartBox(parts, 0, 0.022, 0, 0.110, 0.044, 0.075, "#475569", false);
-            AddPartBox(parts, 0, -0.005, 0, 0.120, 0.012, 0.086, "#F8FAFC", false);
-            AddPartBox(parts, -0.026, -0.012, 0, 0.030, 0.004, 0.032, "#1E293B", false);
-            AddPartBox(parts, 0.026, -0.012, 0, 0.030, 0.004, 0.032, "#1E293B", false);
+            string bUp = (blockName ?? "").ToUpperInvariant();
+
+            // 1. Ổ cắm âm sàn 120x120mm (nằm phẳng trên mặt sàn)
+            if (bUp.Contains("AMSAN"))
+            {
+                AddPartBox(parts, 0, 0, -0.025, 0.110, 0.110, 0.050, "#475569", false); // Hộp đế âm sàn
+                AddPartBox(parts, 0, 0, 0.004, 0.120, 0.120, 0.008, "#CBD5E1", false);  // Nắp nhôm xước
+                AddPartBox(parts, 0, 0, 0.009, 0.096, 0.096, 0.002, "#94A3B8", false);  // Viền nắp mở
+                AddPartBox(parts, -0.024, 0, 0.010, 0.026, 0.026, 0.002, "#1E293B", false);
+                AddPartBox(parts, 0.024, 0, 0.010, 0.026, 0.026, 0.002, "#2563EB", false);
+                return;
+            }
+
+            // 2. Ổ cắm chống nước IP55 (hộp 86x86mm có nắp che)
+            if (bUp.Contains("IP55") || bUp.Contains("CHONGNUOC"))
+            {
+                AddPartBox(parts, 0, 0.018, 0, 0.086, 0.044, 0.086, "#94A3B8", false);
+                AddPartBox(parts, 0, -0.010, 0, 0.088, 0.014, 0.088, "#64748B", false); // Nắp che chống nước
+                AddPartBox(parts, 0, -0.018, -0.036, 0.028, 0.006, 0.010, "#1E293B", false); // Chốt gài dưới
+                return;
+            }
+
+            // Chuẩn mặt nạ Panasonic Wide 70x120mm
+            AddPartBox(parts, 0, 0.024, 0, 0.062, 0.044, 0.106, "#475569", false);
+            AddPartBox(parts, 0, -0.005, 0, 0.070, 0.011, 0.120, "#F8FAFC", false);
+            AddPartBox(parts, 0, -0.010, 0, 0.042, 0.003, 0.078, "#E2E8F0", false);
+
+            // 3. Ổ mạng RJ45 (Đơn / Đôi)
+            if (bUp.Contains("RJ45") || bUp.Contains("OMANG"))
+            {
+                bool dbl = bUp.Contains("DOI");
+                double[] zs = dbl ? new double[] { 0.018, -0.018 } : new double[] { 0.0 };
+                for (int i = 0; i < zs.Length; i++)
+                {
+                    AddPartBox(parts, 0, -0.013, zs[i], 0.024, 0.005, 0.024, "#F1F5F9", false);
+                    AddPartBox(parts, 0, -0.016, zs[i], 0.013, 0.004, 0.011, "#0F172A", false); // Khe RJ45
+                    AddPartBox(parts, 0, -0.016, zs[i] + 0.009, 0.010, 0.003, 0.003, "#3B82F6", false); // Nhãn Cat6 xanh
+                }
+                return;
+            }
+
+            // 4. Ổ cắm Tivi đồng trục (TV)
+            if (bUp.Contains("-TV-") || bUp.EndsWith("-TV"))
+            {
+                AddPartBox(parts, 0, -0.013, 0, 0.026, 0.005, 0.026, "#F1F5F9", false);
+                AddPartCyl(parts, 0, -0.014, 0, 0, -0.022, 0, 0.006, 12, "#94A3B8", false);
+                return;
+            }
+
+            // 5. Ổ điện thoại RJ11
+            if (bUp.Contains("RJ11"))
+            {
+                AddPartBox(parts, 0, -0.013, 0, 0.024, 0.005, 0.024, "#F1F5F9", false);
+                AddPartBox(parts, 0, -0.016, 0, 0.010, 0.004, 0.009, "#0F172A", false);
+                AddPartBox(parts, 0, -0.016, 0.009, 0.010, 0.003, 0.003, "#22C55E", false);
+                return;
+            }
+
+            // 6. Ổ cắm điện 3 cực (Đơn / Đôi / Đôi+USB)
+            bool isSingle = bUp.Contains("DON3CUC");
+            bool hasUsb = bUp.Contains("USB");
+            double[] sockZs = isSingle ? new double[] { 0.0 } : (hasUsb ? new double[] { 0.024, -0.004 } : new double[] { 0.020, -0.020 });
+            for (int i = 0; i < sockZs.Length; i++)
+            {
+                double sz = sockZs[i];
+                AddPartBox(parts, 0, -0.013, sz, 0.036, 0.005, 0.028, "#F1F5F9", false);
+                AddPartBox(parts, -0.008, -0.016, sz + 0.004, 0.004, 0.003, 0.008, "#0F172A", false); // Lỗ L
+                AddPartBox(parts, 0.008, -0.016, sz + 0.004, 0.004, 0.003, 0.008, "#0F172A", false);  // Lỗ N
+                AddPartCyl(parts, 0, -0.014, sz - 0.007, 0, -0.017, sz - 0.007, 0.003, 8, "#0F172A", false); // Lỗ tiếp địa E
+            }
+            if (hasUsb)
+            {
+                AddPartBox(parts, -0.008, -0.016, -0.029, 0.011, 0.003, 0.005, "#2563EB", false); // USB-A
+                AddPartBox(parts, 0.009, -0.016, -0.029, 0.008, 0.003, 0.004, "#0F172A", false);  // USB-C
+            }
         }
 
         private static void BuildMotionSensorParts(List<Lod300Part> parts)

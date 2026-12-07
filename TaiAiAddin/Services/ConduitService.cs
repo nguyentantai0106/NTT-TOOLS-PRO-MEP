@@ -906,6 +906,7 @@ namespace TaiAiAddin.Services
             public Vector3d OutwardDir { get; set; }
             public string ElevationText { get; set; }
             public double MainWidth { get; set; }
+            public double MainHeight { get; set; }
         }
 
         internal class CachedTmcSegment
@@ -915,13 +916,46 @@ namespace TaiAiAddin.Services
             public Vector3d Normal;
             public double LengthMm;
             public double WidthMm;
+            public double HeightMm;
             public string ElevationText;
         }
 
-        private static bool TryReadTmcElevationFromXData(Entity ent, out string elevText, out double widthMm)
+        public static bool CanConduitConnectToTray(double conduitDiameterMm, double trayHeightMm, out double maxAllowedMm)
+        {
+            double h = trayHeightMm > 10.0 ? trayHeightMm : 100.0;
+            maxAllowedMm = h * 0.5;
+            return conduitDiameterMm <= maxAllowedMm + 0.01;
+        }
+
+        public static string ComputeTrayMidHeightElevationText(string trayElevText, double trayHeightMm)
+        {
+            double baseMm = 3200.0;
+            double parsed;
+            if (!string.IsNullOrEmpty(trayElevText) && TryParseElevationMm(trayElevText, out parsed))
+                baseMm = parsed;
+            double h = trayHeightMm > 10.0 ? trayHeightMm : 100.0;
+            double midM = (baseMm + h * 0.5) / 1000.0;
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1:0.00}m", midM >= 0.0 ? "+" : "", midM);
+        }
+
+        private static bool AreConduitAndTraySameLevel(string trayElevText, double trayHeightMm, string conduitElevText)
+        {
+            if (string.IsNullOrEmpty(trayElevText)) return true;
+            if (AreSameElevation(trayElevText, conduitElevText)) return true;
+            double zTray, zCond;
+            if (TryParseElevationMm(trayElevText, out zTray) && TryParseElevationMm(conduitElevText, out zCond))
+            {
+                double h = trayHeightMm > 10.0 ? trayHeightMm : 100.0;
+                return Math.Abs(zCond - (zTray + h * 0.5)) <= 35.0 || (zCond >= zTray - 15.0 && zCond <= zTray + h + 15.0);
+            }
+            return false;
+        }
+
+        private static bool TryReadTmcElevationFromXData(Entity ent, out string elevText, out double widthMm, out double heightMm)
         {
             elevText = "";
             widthMm = 0.0;
+            heightMm = 100.0;
             if (ent == null) return false;
             try
             {
@@ -937,6 +971,12 @@ namespace TaiAiAddin.Services
                             string[] parts = s.Split('|');
                             if (parts.Length >= 3)
                                 double.TryParse(parts[2], NumberStyles.Any, CultureInfo.InvariantCulture, out widthMm);
+                            if (parts.Length >= 4)
+                            {
+                                double parsedH;
+                                if (double.TryParse(parts[3], NumberStyles.Any, CultureInfo.InvariantCulture, out parsedH) && parsedH > 10.0)
+                                    heightMm = parsedH;
+                            }
                             if (parts.Length >= 9)
                                 elevText = parts[8];
                             return true;
@@ -981,11 +1021,18 @@ namespace TaiAiAddin.Services
 
         private static bool TryReadTmcElevationAny(BlockReference br, Transaction tr, out string elevText, out double widthMm)
         {
-            if (TryReadTmcElevationFromXData(br, out elevText, out widthMm))
+            double ignoredH;
+            return TryReadTmcElevationAny(br, tr, out elevText, out widthMm, out ignoredH);
+        }
+
+        private static bool TryReadTmcElevationAny(BlockReference br, Transaction tr, out string elevText, out double widthMm, out double heightMm)
+        {
+            if (TryReadTmcElevationFromXData(br, out elevText, out widthMm, out heightMm))
                 return true;
 
             elevText = "";
             widthMm = 0.0;
+            heightMm = 100.0;
             if (br == null) return false;
 
             // 1. Thử đọc cao độ từ XData của Htools / HTS nếu có
@@ -1297,8 +1344,8 @@ namespace TaiAiAddin.Services
                     }
 
                     string tmcElev;
-                    double xdW;
-                    TryReadTmcElevationAny(br, tr, out tmcElev, out xdW);
+                    double xdW, xdH;
+                    TryReadTmcElevationAny(br, tr, out tmcElev, out xdW, out xdH);
                     if (xdW > 40.0 && segW <= 1.0) segW = xdW;
                     if (segW < 40.0 || segL < 20.0) continue;
 
@@ -1309,6 +1356,7 @@ namespace TaiAiAddin.Services
                         Normal = normal,
                         LengthMm = segL,
                         WidthMm = segW,
+                        HeightMm = xdH > 10.0 ? xdH : 100.0,
                         ElevationText = tmcElev
                     });
                 }
@@ -1354,7 +1402,8 @@ namespace TaiAiAddin.Services
                         MainNormal = s.Normal,
                         OutwardDir = outward,
                         ElevationText = s.ElevationText,
-                        MainWidth = s.WidthMm
+                        MainWidth = s.WidthMm,
+                        MainHeight = s.HeightMm > 10.0 ? s.HeightMm : 100.0
                     };
                 }
             }
@@ -1372,9 +1421,11 @@ namespace TaiAiAddin.Services
         internal static void DrawTmcEdgeSnapMarker(Gi.ViewportDraw vd, DetectedTmcEdgeHit hit, ConduitParams p)
         {
             if (vd == null || hit == null || p == null) return;
-            bool sameElev = string.IsNullOrEmpty(hit.ElevationText) || AreSameElevation(hit.ElevationText, p.ElevationText);
+            bool sameElev = AreConduitAndTraySameLevel(hit.ElevationText, hit.MainHeight, p.ElevationText);
+            double maxD;
+            bool sizeOk = CanConduitConnectToTray(p.DiameterMm, hit.MainHeight, out maxD);
             Gi.ViewportGeometry geom = vd.Geometry;
-            vd.SubEntityTraits.Color = (short)(sameElev ? 3 : 1); // Xanh lá = khớp cao độ sẵn sàng chèn đầu răng; Đỏ = khác cao độ
+            vd.SubEntityTraits.Color = (short)((sameElev && sizeOk) ? 3 : 1); // Xanh lá = hợp lệ (<= 50% H & cùng cốt); Đỏ = khác cốt hoặc ống quá lớn (> 50% H)
 
             Point3d ep = hit.OuterEdgePt;
             Vector3d outD = hit.OutwardDir;
@@ -1419,6 +1470,10 @@ namespace TaiAiAddin.Services
             double rot = Math.Atan2(inwardDir.Y, inwardDir.X);
             Point3d socketMouthPt = tmcHit.OuterEdgePt + tmcHit.OutwardDir * (lFlange + lSock);
 
+            // Đồng bộ cao độ kết nối vào đúng vị trí H/2 của thành máng (VD: máng EL +3.20m, H=100 -> ống & đầu nối ở EL +3.25m)
+            ConduitParams connParamsAtMid = p.Clone();
+            connParamsAtMid.ElevationText = ComputeTrayMidHeightElevationText(tmcHit.ElevationText, tmcHit.MainHeight);
+
             using (DocumentLock docLock = doc.LockDocument())
             {
                 ObjectId btrId = EnsureConduitBlockImported(doc.Database, connBlockName);
@@ -1430,7 +1485,7 @@ namespace TaiAiAddin.Services
                     BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
                     BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
-                    BlockReference br = InsertBlockWithAtts(ms, tr, btrId, insertPt, rot, new Scale3d(1, 1, 1), connLayer, p, 0.0);
+                    BlockReference br = InsertBlockWithAtts(ms, tr, btrId, insertPt, rot, new Scale3d(1, 1, 1), connLayer, connParamsAtMid, 0.0);
                     if (br != null && outCreatedIds != null) outCreatedIds.Add(br.ObjectId);
                     tr.Commit();
                 }
@@ -1459,6 +1514,7 @@ namespace TaiAiAddin.Services
             public double HeightMm;
             public string ElevationText;
             public string BlockName;
+            public bool IsWallMountedTopPort;
         }
 
         internal class DetectedBoxPortHit
@@ -1472,6 +1528,7 @@ namespace TaiAiAddin.Services
             public List<Point3d> AllEdgePorts;
             public string ElevationText;
             public string BoxName;
+            public bool IsWallMountedTopPort;
         }
 
         /// <summary>
@@ -1550,7 +1607,8 @@ namespace TaiAiAddin.Services
         private static bool IsSquareBoxBlockName(string upperBn)
         {
             if (string.IsNullOrEmpty(upperBn)) return false;
-            return upperBn.StartsWith("NTT_BOXVUONG_") ||
+            return upperBn.EndsWith("_WALL") ||
+                   upperBn.StartsWith("NTT_BOXVUONG_") ||
                    upperBn.Contains("BOXVUONG") ||
                    upperBn.Contains("BOX_VUONG") ||
                    upperBn.Contains("PULLBOX") ||
@@ -1650,6 +1708,35 @@ namespace TaiAiAddin.Services
                         double tmpW;
                         TryReadTmcElevationAny(br, tr, out boxElev, out tmpW);
                     }
+                    bool isWallTop = bn.EndsWith("_WALL");
+                    if (string.IsNullOrWhiteSpace(boxElev))
+                    {
+                        try
+                        {
+                            ResultBuffer rbM3d = br.GetXDataForApplication(Mep3DExtractorService.RegAppMep3D);
+                            if (rbM3d != null)
+                            {
+                                using (rbM3d)
+                                {
+                                    foreach (TypedValue tv in rbM3d.AsArray())
+                                    {
+                                        if (tv.TypeCode == (short)DxfCode.ExtendedDataAsciiString && tv.Value != null)
+                                        {
+                                            string s = tv.Value.ToString();
+                                            if (s.StartsWith("M3D|"))
+                                            {
+                                                string[] ps = s.Split('|');
+                                                double emm;
+                                                if (ps.Length >= 2 && double.TryParse(ps[1], NumberStyles.Any, CultureInfo.InvariantCulture, out emm))
+                                                    boxElev = string.Format(CultureInfo.InvariantCulture, "{0:+0.00;-0.00;+0.00}m", emm / 1000.0);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
 
                     list.Add(new CachedSquareBox
                     {
@@ -1660,7 +1747,8 @@ namespace TaiAiAddin.Services
                         WidthMm = wMm,
                         HeightMm = hMm,
                         ElevationText = boxElev ?? "",
-                        BlockName = bn
+                        BlockName = bn,
+                        IsWallMountedTopPort = isWallTop
                     });
                 }
                 tr.Commit();
@@ -1683,6 +1771,31 @@ namespace TaiAiAddin.Services
                 double ly = rel.DotProduct(box.DirY);
                 double hx = box.WidthMm * 0.5;
                 double hy = box.HeightMm * 0.5;
+
+                // Hộp gắn tường (*_WALL): KHÔNG bắt cổng 4 cạnh xung quanh — CHỈ bắt duy nhất tâm vòng tròn đỉnh hộp để ống từ trên cắm xuống!
+                if (box.IsWallMountedTopPort)
+                {
+                    double dc = pt2d.DistanceTo(box.CenterPt);
+                    double snapRad = Math.Max(hx, hy) + 35.0;
+                    if (dc <= snapRad && dc < bestDist)
+                    {
+                        bestDist = dc;
+                        best = new DetectedBoxPortHit
+                        {
+                            PortPt = box.CenterPt,
+                            OutwardDir = box.DirY,
+                            EdgeTangent = box.DirX,
+                            EdgeLengthMm = box.WidthMm,
+                            PortIndex = 0,
+                            PortCount = 1,
+                            AllEdgePorts = new List<Point3d> { box.CenterPt },
+                            ElevationText = box.ElevationText,
+                            BoxName = box.BlockName,
+                            IsWallMountedTopPort = true
+                        };
+                    }
+                    continue;
+                }
 
                 // Vùng hút nam châm quanh hộp vuông (+70mm bên ngoài mỗi cạnh)
                 if (Math.Abs(lx) > hx + 70.0 || Math.Abs(ly) > hy + 70.0) continue;
@@ -1742,6 +1855,18 @@ namespace TaiAiAddin.Services
             Gi.ViewportGeometry geom = vd.Geometry;
             Vector3d outD = hit.OutwardDir;
             Vector3d tang = hit.EdgeTangent;
+
+            if (hit.IsWallMountedTopPort)
+            {
+                // Đánh dấu cổng cắm ống từ trên xuống ngay tâm vòng tròn đỉnh hộp (xanh lá sáng)
+                vd.SubEntityTraits.Color = 3;
+                Point3d cp = hit.PortPt;
+                double rMark = Math.Max(13.0, p.DiameterMm * 0.65);
+                geom.Circle(cp, rMark, Vector3d.ZAxis);
+                geom.WorldLine(cp - tang * (rMark * 1.45), cp + tang * (rMark * 1.45));
+                geom.WorldLine(cp - outD * (rMark * 1.45), cp + outD * (rMark * 1.45));
+                return;
+            }
 
             // Vẽ tất cả các vị trí Point chia đều trên cạnh hộp (dấu + màu vàng sáng)
             if (hit.AllEdgePorts != null)
@@ -4323,7 +4448,10 @@ namespace TaiAiAddin.Services
                 br.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
                 ms.AppendEntity(br);
                 tr.AddNewlyCreatedDBObject(br, true);
-                StampConduitXData(doc.Database, tr, br, p, absDeltaZMm, "VERT_DROP");
+                string vertExtra = string.Format("VERT_DROP|Z1:{0}|Z2:{1}",
+                    (oldElev ?? "+3.00m").Replace("|", "/").Trim(),
+                    (newElev ?? "+3.00m").Replace("|", "/").Trim());
+                StampConduitXData(doc.Database, tr, br, p, absDeltaZMm, vertExtra);
 
                 if (p.AddAnnotations)
                 {
@@ -4415,7 +4543,10 @@ namespace TaiAiAddin.Services
                 br.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
                 ms.AppendEntity(br);
                 tr.AddNewlyCreatedDBObject(br, true);
-                StampConduitXData(doc.Database, tr, br, p, trueLenMm, "Z_OFFSET");
+                string dazExtra = string.Format("Z_OFFSET|Z1:{0}|Z2:{1}",
+                    (oldElev ?? "+3.00m").Replace("|", "/").Trim(),
+                    (newElev ?? "+3.00m").Replace("|", "/").Trim());
+                StampConduitXData(doc.Database, tr, br, p, trueLenMm, dazExtra);
 
                 if (p.AddAnnotations)
                 {
@@ -5565,7 +5696,15 @@ namespace TaiAiAddin.Services
             }
             else if (pendingStartTmcHit != null)
             {
-                if (!string.IsNullOrEmpty(pendingStartTmcHit.ElevationText) && !AreSameElevation(pendingStartTmcHit.ElevationText, p.ElevationText))
+                double maxAllowedD;
+                if (!CanConduitConnectToTray(p.DiameterMm, pendingStartTmcHit.MainHeight, out maxAllowedD))
+                {
+                    ed.WriteMessage(string.Format(
+                        "\n[CẢNH BÁO KẾT NỐI] Không thể kết nối ống điện Ø{0} vào máng cáp H={1:F0}mm vì ống quá lớn (vượt quá 50% H của máng, tối đa Ø{2:F0})!\n",
+                        p.DiameterMm, pendingStartTmcHit.MainHeight, maxAllowedD));
+                    pendingStartTmcHit = null;
+                }
+                else if (!AreConduitAndTraySameLevel(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight, p.ElevationText))
                 {
                     ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Khác cao độ TMC (TMC: EL {0} ≠ Ống: EL {1}) -> Không chèn đầu răng nối TMC! (Đổi ô Cao độ khớp {0} để nối)\n",
                         pendingStartTmcHit.ElevationText, p.ElevationText));
@@ -5573,9 +5712,10 @@ namespace TaiAiAddin.Services
                 }
                 else
                 {
+                    p.ElevationText = ComputeTrayMidHeightElevationText(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight);
                     wcsStart = pendingStartTmcHit.OuterEdgePt;
-                    ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Đã bắt dính mép TMC (W{0:F0} | EL {1}) -> kéo chuột hướng ống đi ra để tự chèn {2} Ø{3}!\n",
-                        pendingStartTmcHit.MainWidth, p.ElevationText,
+                    ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Bắt mép TMC (W{0:F0}×H{1:F0}) -> Kết nối tại tâm thành H={2:F0}mm (EL {3}), kéo chuột để chèn {4} Ø{5}!\n",
+                        pendingStartTmcHit.MainWidth, pendingStartTmcHit.MainHeight, pendingStartTmcHit.MainHeight * 0.5, p.ElevationText,
                         p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
                 }
             }
@@ -6060,15 +6200,48 @@ namespace TaiAiAddin.Services
                 List<Point3d> appendedEndPipePts = null;
                 if (endBoxHit != null)
                 {
-                    Point3d mouthPt = InsertSquareBoxPortConnector(doc, endBoxHit, p, routeEntities);
-                    extraConnectors++;
-                    nextWcs = mouthPt;
-                    endedOnJunction = true;
-                    endOffsetFromEdgeMm = GetConnectorLengthFromEdgeMm(p.DiameterMm);
-                    ed.WriteMessage(string.Format(
-                        "\n[ỐNG ĐIỆN] Đã tự hút cổng {0}/{1} trên Hộp Vuông {2} & chèn {3} Ø{4}!\n",
-                        endBoxHit.PortIndex + 1, endBoxHit.PortCount, endBoxHit.BoxName,
-                        p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                    if (endBoxHit.IsWallMountedTopPort)
+                    {
+                        nextWcs = endBoxHit.PortPt;
+                        endedOnJunction = true;
+                        double pipeZMm;
+                        if (!TryParseElevationMm(p.ElevationText, out pipeZMm)) pipeZMm = 3000.0;
+                        double boxZMm = pipeZMm;
+                        if (!string.IsNullOrWhiteSpace(endBoxHit.ElevationText))
+                        {
+                            double tmpBoxZ;
+                            if (TryParseElevationMm(endBoxHit.ElevationText, out tmpBoxZ)) boxZMm = tmpBoxZ;
+                        }
+                        double dzBox = Math.Abs(boxZMm - pipeZMm);
+                        if (dzBox > 30.0)
+                        {
+                            string boxElFmt = string.Format(CultureInfo.InvariantCulture, "{0:+0.00;-0.00;+0.00}m", boxZMm / 1000.0);
+                            Vector3d refD = (nextWcs - lastWcs).Length > 1.0 ? (nextWcs - lastWcs).GetNormal() : Vector3d.XAxis;
+                            InsertElevationDropSymbol(doc, nextWcs, refD, p, p.ElevationText, boxElFmt, dzBox, boxZMm > pipeZMm);
+                            extraElevationLenM += dzBox / 1000.0;
+                            ed.WriteMessage(string.Format(
+                                "\n[ỐNG ĐIỆN] Đã cắm thẳng từ trên ({0} → {1}) vào tâm đỉnh hộp gắn tường {2}!\n",
+                                p.ElevationText, boxElFmt, endBoxHit.BoxName));
+                        }
+                        else
+                        {
+                            ed.WriteMessage(string.Format(
+                                "\n[ỐNG ĐIỆN] Đã kết nối vào tâm lỗ đột đỉnh hộp gắn tường {0}!\n",
+                                endBoxHit.BoxName));
+                        }
+                    }
+                    else
+                    {
+                        Point3d mouthPt = InsertSquareBoxPortConnector(doc, endBoxHit, p, routeEntities);
+                        extraConnectors++;
+                        nextWcs = mouthPt;
+                        endedOnJunction = true;
+                        endOffsetFromEdgeMm = GetConnectorLengthFromEdgeMm(p.DiameterMm);
+                        ed.WriteMessage(string.Format(
+                            "\n[ỐNG ĐIỆN] Đã tự hút cổng {0}/{1} trên Hộp Vuông {2} & chèn {3} Ø{4}!\n",
+                            endBoxHit.PortIndex + 1, endBoxHit.PortCount, endBoxHit.BoxName,
+                            p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                    }
                 }
                 else if (endV240Hit != null)
                 {
@@ -6087,13 +6260,21 @@ namespace TaiAiAddin.Services
                 }
                 else if (endTmcHit != null)
                 {
-                    if (!string.IsNullOrEmpty(endTmcHit.ElevationText) && !AreSameElevation(endTmcHit.ElevationText, p.ElevationText))
+                    double maxAllowedD;
+                    if (!CanConduitConnectToTray(p.DiameterMm, endTmcHit.MainHeight, out maxAllowedD))
+                    {
+                        ed.WriteMessage(string.Format(
+                            "\n[CẢNH BÁO KẾT NỐI] Không thể kết nối ống điện Ø{0} vào máng cáp H={1:F0}mm vì ống quá lớn (vượt quá 50% H của máng, tối đa Ø{2:F0})!\n",
+                            p.DiameterMm, endTmcHit.MainHeight, maxAllowedD));
+                    }
+                    else if (!AreConduitAndTraySameLevel(endTmcHit.ElevationText, endTmcHit.MainHeight, p.ElevationText))
                     {
                         ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Khác cao độ TMC (EL {0} ≠ EL {1}) -> Vẽ vượt qua độc lập!\n",
                             endTmcHit.ElevationText, p.ElevationText));
                     }
                     else
                     {
+                        p.ElevationText = ComputeTrayMidHeightElevationText(endTmcHit.ElevationText, endTmcHit.MainHeight);
                         double approachSign = (lastWcs - endTmcHit.CenterlinePt).DotProduct(endTmcHit.MainNormal) >= 0.0 ? 1.0 : -1.0;
                         endTmcHit.OutwardDir = endTmcHit.MainNormal * approachSign;
                         endTmcHit.OuterEdgePt = endTmcHit.CenterlinePt + endTmcHit.OutwardDir * (endTmcHit.MainWidth / 2.0);
@@ -6102,8 +6283,9 @@ namespace TaiAiAddin.Services
                         nextWcs = mouthPt;
                         endedOnJunction = true;
                         endOffsetFromEdgeMm = GetConnectorLengthFromEdgeMm(p.DiameterMm);
-                        ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Đã tự chèn {0} Ø{1} tại điểm đâm vào mép TMC!\n",
-                            p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                        ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Đã chèn {0} Ø{1} vào giữa thành máng H={2:F0}mm (vị trí H={3:F0}mm | EL {4})!\n",
+                            p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm,
+                            endTmcHit.MainHeight, endTmcHit.MainHeight * 0.5, p.ElevationText));
                     }
                 }
                 else
@@ -6491,14 +6673,24 @@ namespace TaiAiAddin.Services
                         DetectedTmcEdgeHit tmcHit = FindBestTmcEdgeHit(cachedTmcSegs, posWcs);
                         if (tmcHit != null)
                         {
-                            bool sameElev = string.IsNullOrEmpty(tmcHit.ElevationText) || AreSameElevation(tmcHit.ElevationText, p.ElevationText);
+                            double maxAllowedD;
+                            if (!CanConduitConnectToTray(d, tmcHit.MainHeight, out maxAllowedD))
+                            {
+                                ed.WriteMessage(string.Format(
+                                    "\n[CẢNH BÁO KẾT NỐI] Không thể kết nối đầu nối Ø{0} vào máng cáp H={1:F0}mm vì ống quá lớn (vượt quá 50% H, tối đa Ø{2:F0})!\n",
+                                    d, tmcHit.MainHeight, maxAllowedD));
+                                continue;
+                            }
+                            bool sameElev = AreConduitAndTraySameLevel(tmcHit.ElevationText, tmcHit.MainHeight, p.ElevationText);
                             if (sameElev)
                             {
                                 ConduitParams connParams = p.Clone();
                                 connParams.Kind = isFlexConn ? ConduitKind.Flex : ConduitKind.Rigid;
                                 connParams.DiameterMm = d;
+                                connParams.ElevationText = ComputeTrayMidHeightElevationText(tmcHit.ElevationText, tmcHit.MainHeight);
                                 InsertTmcEdgeConnector(doc, tmcHit, connParams, null);
-                                ed.WriteMessage(string.Format("\n[PHỤ KIỆN ỐNG] Đã tự hút & chèn {0} vào mép TMC (W={1:F0}mm)!", blkName, tmcHit.MainWidth));
+                                ed.WriteMessage(string.Format("\n[PHỤ KIỆN ỐNG ↔ TMC] Đã chèn {0} vào giữa thành TMC (H={1:F0}mm -> vị trí H={2:F0}mm | EL {3})!",
+                                    blkName, tmcHit.MainHeight, tmcHit.MainHeight * 0.5, connParams.ElevationText));
                                 continue;
                             }
                             else

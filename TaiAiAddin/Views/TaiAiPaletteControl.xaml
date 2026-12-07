@@ -5026,12 +5026,53 @@
                                 </StackPanel>
                             </Grid>
 
-                            <!-- Hàng 2: Cao độ lắp đặt (EL/BOP) đưa ra ngoài ngay dưới W x H -->
-                            <StackPanel Margin="0,0,0,8">
-                                <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                         ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
-                            </StackPanel>
+                            <!-- Hàng 2: Cao độ lắp đặt (EL/BOP) & Vật liệu TMC (STD / Kẽm / Nhúng nóng) -->
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                             ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Vật liệu TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="cbTmcMaterial" Style="{StaticResource DarkComboBoxStyle}"
+                                              SelectionChanged="CbTmcMaterial_SelectionChanged"
+                                              ToolTip="Chọn vật liệu chế tạo Thang Máng Cáp: Sơn tĩnh điện (STD), Tôn mạ kẽm, Mạ kẽm nhúng nóng (HDG)">
+                                        <ComboBoxItem Content="STD (Sơn tĩnh điện)" Tag="STD" IsSelected="True"/>
+                                        <ComboBoxItem Content="Kẽm (Tôn mạ kẽm)" Tag="ZINC"/>
+                                        <ComboBoxItem Content="Nhúng nóng (HDG)" Tag="HDG"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Hàng 2B: Chọn màu sơn tĩnh điện STD (chỉ hiển thị khi chọn STD) -->
+                            <Grid x:Name="pnlTmcStdColor" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" x:Name="brdTmcStdColorPreview" Width="22" Height="22" CornerRadius="4"
+                                        Background="#CBD5E1" BorderBrush="#64748B" BorderThickness="1" VerticalAlignment="Center"
+                                        ToolTip="Xem trước màu sơn tĩnh điện (STD) hiển thị trên BIM 3D Studio"/>
+                                <ComboBox Grid.Column="2" x:Name="cbTmcStdColor" Style="{StaticResource DarkComboBoxStyle}"
+                                          SelectionChanged="CbTmcStdColor_SelectionChanged"
+                                          ToolTip="Chọn màu sơn tĩnh điện (STD) cho Thang Máng Cáp">
+                                    <ComboBoxItem Content="Màu STD: Xám ghi (RAL 7032)" Tag="#CBD5E1" IsSelected="True"/>
+                                    <ComboBoxItem Content="Màu STD: Kem sáng (RAL 7035)" Tag="#E2E8F0"/>
+                                    <ComboBoxItem Content="Màu STD: Đỏ PCCC" Tag="#EF4444"/>
+                                    <ComboBoxItem Content="Màu STD: Cam công nghiệp" Tag="#F97316"/>
+                                    <ComboBoxItem Content="Màu STD: Vàng điện nhẹ" Tag="#EAB308"/>
+                                    <ComboBoxItem Content="Màu STD: Xanh dương" Tag="#3B82F6"/>
+                                    <ComboBoxItem Content="Màu STD: Xanh lá" Tag="#22C55E"/>
+                                    <ComboBoxItem Content="Màu STD: Đen nhám" Tag="#334155"/>
+                                </ComboBox>
+                            </Grid>
 
                             <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Giá treo, Dày tôn, Dài cây, Nhãn, Cỡ chữ, Tiện ích) -->
                             <Expander x:Name="expTmcAdvanced" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,8">

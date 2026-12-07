@@ -101,9 +101,27 @@ namespace TaiAiAddin.Services
                     BlockReference bref = ent as BlockReference;
                     if (bref != null)
                     {
-                        List<Mep3DItem> blkItems = TryExtractBlockEntity(tr, bref, settings, hasOv ? ov : null, ref itemSeq);
+                        List<Mep3DItem> blkItems = TryExtractBlockEntity(tr, bref, settings, hasOv ? ov : null, textHints, ref itemSeq);
                         if (blkItems != null && blkItems.Count > 0)
                         {
+                            CableTrayParams tmcMatP;
+                            if (CableTrayService.TryReadTmcXData(bref, out tmcMatP) && tmcMatP != null)
+                            {
+                                string mTag = tmcMatP.MaterialCode;
+                                string mCol = string.IsNullOrEmpty(tmcMatP.StdColorHex) ? "#CBD5E1" : tmcMatP.StdColorHex;
+                                string mDisp = tmcMatP.MaterialShortLabel;
+                                for (int bi = 0; bi < blkItems.Count; bi++)
+                                {
+                                    Mep3DItem item = blkItems[bi];
+                                    if (item != null && item.System == Mep3DSystem.CableTray && item.LodKind != ElectricalLod300Kind.TraySupportUnistrut)
+                                    {
+                                        item.MaterialTag = mTag;
+                                        item.MaterialColorHex = mCol;
+                                        if (!string.IsNullOrEmpty(item.SubType) && !item.SubType.Contains("["))
+                                            item.SubType = item.SubType + " [" + mDisp + "]";
+                                    }
+                                }
+                            }
                             scene.Items.AddRange(blkItems);
                             continue;
                         }
@@ -134,11 +152,496 @@ namespace TaiAiAddin.Services
 
             // Bước 2.5: Kế thừa loại TMC (Tray đột lỗ / Ladder / Trunking) & cao độ từ đoạn thẳng lân cận cho các Co/Tê cũ chưa gắn XData
             PropagateTmcFittingTypes(scene.Items);
+            ConnectRiserExitsToHorizontalTrays(scene.Items);
+            AlignConduitsConnectedToTrays(scene.Items);
+            SmoothVerticalConduitElbows(scene.Items);
+            AlignPullBoxesToTouchingConnectors(scene.Items);
 
             // Bước 3: Chuẩn hóa Bounding Box, tâm gốc OriginX/OriginY (chống giật tọa độ VN2000) & lọc nền 2D gần vùng MEP
             FinalizeBoundsAndArchLines(scene, rawArchSegments);
 
             return scene;
+        }
+
+        /// <summary>
+        /// Bo cung tròn 3D mượt (bán kính R = 6×D) tại các đỉnh gãy khúc của đường tim ống (Đá Z 45°).
+        /// </summary>
+        private static List<Mep3DPoint> Fillet3DPolyline(List<Mep3DPoint> pts, double radiusMm, int arcSteps)
+        {
+            if (pts == null || pts.Count < 3 || radiusMm < 5.0) return pts;
+            if (arcSteps < 4) arcSteps = 8;
+            List<Mep3DPoint> res = new List<Mep3DPoint>();
+            res.Add(pts[0]);
+
+            for (int i = 1; i < pts.Count - 1; i++)
+            {
+                Mep3DPoint a = pts[i - 1];
+                Mep3DPoint b = pts[i];
+                Mep3DPoint c = pts[i + 1];
+
+                double v1x = a.X - b.X, v1y = a.Y - b.Y, v1z = a.Z - b.Z;
+                double v2x = c.X - b.X, v2y = c.Y - b.Y, v2z = c.Z - b.Z;
+                double l1 = Math.Sqrt(v1x * v1x + v1y * v1y + v1z * v1z);
+                double l2 = Math.Sqrt(v2x * v2x + v2y * v2y + v2z * v2z);
+                if (l1 < 5.0 || l2 < 5.0) { res.Add(b); continue; }
+
+                double u1x = v1x / l1, u1y = v1y / l1, u1z = v1z / l1;
+                double u2x = v2x / l2, u2y = v2y / l2, u2z = v2z / l2;
+                double cosA = u1x * u2x + u1y * u2y + u1z * u2z;
+                if (cosA > 0.998 || cosA < -0.998) { res.Add(b); continue; }
+
+                double theta = Math.Acos(cosA);
+                double halfTan = Math.Tan(theta * 0.5);
+                if (halfTan < 1e-4) { res.Add(b); continue; }
+
+                double t = radiusMm / halfTan;
+                double maxT = 0.45 * Math.Min(l1, l2);
+                double effR = radiusMm;
+                if (t > maxT)
+                {
+                    t = maxT;
+                    effR = t * halfTan;
+                }
+                if (effR < 5.0) { res.Add(b); continue; }
+
+                double t1x = b.X + u1x * t, t1y = b.Y + u1y * t, t1z = b.Z + u1z * t;
+                double t2x = b.X + u2x * t, t2y = b.Y + u2y * t, t2z = b.Z + u2z * t;
+
+                double bx = u1x + u2x, by = u1y + u2y, bz = u1z + u2z;
+                double bLen = Math.Sqrt(bx * bx + by * by + bz * bz);
+                if (bLen < 1e-6) { res.Add(b); continue; }
+                bx /= bLen; by /= bLen; bz /= bLen;
+
+                double distO = effR / Math.Sin(theta * 0.5);
+                double ox = b.X + bx * distO, oy = b.Y + by * distO, oz = b.Z + bz * distO;
+
+                double r1x = t1x - ox, r1y = t1y - oy, r1z = t1z - oz;
+                double r2x = t2x - ox, r2y = t2y - oy, r2z = t2z - oz;
+                double e1x = r1x / effR, e1y = r1y / effR, e1z = r1z / effR;
+                double proj = r2x * e1x + r2y * e1y + r2z * e1z;
+                double p2x = r2x - e1x * proj, p2y = r2y - e1y * proj, p2z = r2z - e1z * proj;
+                double p2Len = Math.Sqrt(p2x * p2x + p2y * p2y + p2z * p2z);
+                if (p2Len < 1e-6) { res.Add(b); continue; }
+                double e2x = p2x / p2Len, e2y = p2y / p2Len, e2z = p2z / p2Len;
+
+                double dotR = (r1x * r2x + r1y * r2y + r1z * r2z) / (effR * effR);
+                if (dotR > 1.0) dotR = 1.0; else if (dotR < -1.0) dotR = -1.0;
+                double sweep = Math.Acos(dotR);
+
+                for (int s = 0; s <= arcSteps; s++)
+                {
+                    double ang = sweep * s / arcSteps;
+                    double ca = Math.Cos(ang), sa = Math.Sin(ang);
+                    res.Add(new Mep3DPoint(
+                        ox + (e1x * ca + e2x * sa) * effR,
+                        oy + (e1y * ca + e2y * sa) * effR,
+                        oz + (e1z * ca + e2z * sa) * effR));
+                }
+            }
+
+            res.Add(pts[pts.Count - 1]);
+            return res;
+        }
+
+        /// <summary>
+        /// Bo cung tròn 90° mượt (R = 6×D) tại các điểm nối giữa ống điện ngang và ống đứng NTT_OngLenXuong_*.
+        /// </summary>
+        private static void SmoothVerticalConduitElbows(List<Mep3DItem> items)
+        {
+            if (items == null || items.Count < 2) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem vItem = items[i];
+                if (vItem == null || vItem.System != Mep3DSystem.ElectricalConduit || vItem.PathPoints == null || vItem.PathPoints.Count != 2)
+                    continue;
+                string vBlk = (vItem.BlockName ?? "").ToUpperInvariant();
+                if (!vBlk.StartsWith("NTT_ONGLENXUONG_")) continue;
+
+                Mep3DPoint p0 = vItem.PathPoints[0];
+                Mep3DPoint p1 = vItem.PathPoints[1];
+
+                // Nếu ống đứng cắm thẳng vào tâm đỉnh của 1 hộp gắn tường (IsWallMounted) -> căn đầu cắm khít mặt đỉnh hộp (Z_box + H/2)
+                for (int bIdx = 0; bIdx < items.Count; bIdx++)
+                {
+                    Mep3DItem box = items[bIdx];
+                    if (box == null || !box.IsWallMounted || box.Center == null) continue;
+                    double bxy = Math.Sqrt((box.Center.X - p0.X) * (box.Center.X - p0.X) + (box.Center.Y - p0.Y) * (box.Center.Y - p0.Y));
+                    if (bxy <= Math.Max(45.0, box.WidthMm * 0.45))
+                    {
+                        double zTopBox = box.ElevationMm + box.HeightMm * 0.5;
+                        if (Math.Abs(p1.Z - box.ElevationMm) <= Math.Abs(p0.Z - box.ElevationMm))
+                        {
+                            p1.Z = zTopBox;
+                        }
+                        else
+                        {
+                            p0.Z = zTopBox;
+                        }
+                        vItem.LengthMm = Math.Abs(p1.Z - p0.Z);
+                        ComputeItemBounds(vItem);
+                        break;
+                    }
+                }
+
+                double vLen = Math.Abs(p1.Z - p0.Z);
+                if (vLen < 60.0) continue;
+
+                double targetR = Math.Max(60.0, vItem.DiameterMm * 6.0);
+                double xyTol = Math.Max(45.0, vItem.DiameterMm * 2.5);
+                double zTol = Math.Max(60.0, vItem.DiameterMm * 2.5);
+
+                List<Mep3DPoint> startArc = null;
+                List<Mep3DPoint> endArc = null;
+
+                for (int endIdx = 0; endIdx < 2; endIdx++)
+                {
+                    Mep3DPoint pEnd = (endIdx == 0) ? p0 : p1;
+                    Mep3DPoint pOther = (endIdx == 0) ? p1 : p0;
+                    double uvz = (pOther.Z > pEnd.Z) ? 1.0 : -1.0;
+
+                    for (int j = 0; j < items.Count; j++)
+                    {
+                        if (j == i) continue;
+                        Mep3DItem hItem = items[j];
+                        if (hItem == null || hItem.System != Mep3DSystem.ElectricalConduit || hItem.PathPoints == null || hItem.PathPoints.Count < 2)
+                            continue;
+                        string hBlk = (hItem.BlockName ?? "").ToUpperInvariant();
+                        if (hBlk.StartsWith("NTT_ONGLENXUONG_")) continue;
+
+                        int touchIdx = -1;
+                        int adjIdx = -1;
+                        Mep3DPoint hStart = hItem.PathPoints[0];
+                        Mep3DPoint hEnd = hItem.PathPoints[hItem.PathPoints.Count - 1];
+                        if (Math.Sqrt((hStart.X - pEnd.X) * (hStart.X - pEnd.X) + (hStart.Y - pEnd.Y) * (hStart.Y - pEnd.Y)) <= xyTol && Math.Abs(hStart.Z - pEnd.Z) <= zTol)
+                        {
+                            touchIdx = 0; adjIdx = 1;
+                        }
+                        else if (Math.Sqrt((hEnd.X - pEnd.X) * (hEnd.X - pEnd.X) + (hEnd.Y - pEnd.Y) * (hEnd.Y - pEnd.Y)) <= xyTol && Math.Abs(hEnd.Z - pEnd.Z) <= zTol)
+                        {
+                            touchIdx = hItem.PathPoints.Count - 1; adjIdx = hItem.PathPoints.Count - 2;
+                        }
+                        if (touchIdx < 0) continue;
+
+                        Mep3DPoint pTouch = hItem.PathPoints[touchIdx];
+                        Mep3DPoint pAdj = hItem.PathPoints[adjIdx];
+                        double dx = pAdj.X - pTouch.X, dy = pAdj.Y - pTouch.Y;
+                        double segLen = Math.Sqrt(dx * dx + dy * dy);
+                        if (segLen < 40.0) continue;
+
+                        double effR = Math.Min(targetR, Math.Min(segLen * 0.45, vLen * 0.38));
+                        if (effR < 18.0) continue;
+
+                        double uhx = dx / segLen, uhy = dy / segLen;
+                        // Rút lùi đầu ống ngang về đúng điểm tiếp tuyến T_h
+                        Mep3DPoint tH = new Mep3DPoint(pEnd.X + uhx * effR, pEnd.Y + uhy * effR, pEnd.Z);
+                        hItem.PathPoints[touchIdx] = tH;
+                        hItem.LengthMm = ComputePathLength(hItem.PathPoints);
+                        ComputeItemBounds(hItem);
+
+                        // Tâm cung tròn 90°: O = pEnd + uH*R + uV*R
+                        double ox = pEnd.X + uhx * effR;
+                        double oy = pEnd.Y + uhy * effR;
+                        double oz = pEnd.Z + uvz * effR;
+
+                        const int steps = 8;
+                        List<Mep3DPoint> arcPts = new List<Mep3DPoint>();
+                        if (endIdx == 0)
+                        {
+                            // Đi từ T_h (ang=0) -> T_v (ang=90°)
+                            for (int s = 0; s <= steps; s++)
+                            {
+                                double ang = (Math.PI * 0.5) * s / steps;
+                                double ca = Math.Cos(ang), sa = Math.Sin(ang);
+                                arcPts.Add(new Mep3DPoint(
+                                    ox - uhx * (effR * sa),
+                                    oy - uhy * (effR * sa),
+                                    oz - uvz * (effR * ca)));
+                            }
+                            startArc = arcPts;
+                        }
+                        else
+                        {
+                            // Đi từ T_v (ang=90°) -> T_h (ang=0)
+                            for (int s = steps; s >= 0; s--)
+                            {
+                                double ang = (Math.PI * 0.5) * s / steps;
+                                double ca = Math.Cos(ang), sa = Math.Sin(ang);
+                                arcPts.Add(new Mep3DPoint(
+                                    ox - uhx * (effR * sa),
+                                    oy - uhy * (effR * sa),
+                                    oz - uvz * (effR * ca)));
+                            }
+                            endArc = arcPts;
+                        }
+                        break;
+                    }
+                }
+
+                if (startArc != null || endArc != null)
+                {
+                    List<Mep3DPoint> newPath = new List<Mep3DPoint>();
+                    if (startArc != null) newPath.AddRange(startArc); else newPath.Add(p0);
+                    if (endArc != null) newPath.AddRange(endArc); else newPath.Add(p1);
+                    vItem.PathPoints = newPath;
+                    vItem.LengthMm = ComputePathLength(newPath);
+                    ComputeItemBounds(vItem);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Đồng bộ 3D: Mọi Đầu nối ren / Đầu nối ruột gà & Ống điện chạm mép thành máng cáp TMC (cùng cốt đáy Z_tray)
+        /// có đường kính <= 50% H được tự động nâng tâm lên đúng vị trí giữa thành máng Z = Z_tray + H/2 (VD H=100 -> +50mm).
+        /// </summary>
+        private static void AlignPullBoxesToTouchingConnectors(List<Mep3DItem> items)
+        {
+            if (items == null || items.Count < 2) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem box = items[i];
+                if (box == null || box.LodKind != ElectricalLod300Kind.PullBox || box.HasExplicitElevation || box.Center == null) continue;
+                double halfW = Math.Max(40.0, box.WidthMm * 0.5) + 45.0;
+                double halfD = Math.Max(40.0, box.DepthMm * 0.5) + 45.0;
+                for (int j = 0; j < items.Count; j++)
+                {
+                    if (j == i) continue;
+                    Mep3DItem c = items[j];
+                    if (c == null || c.Center == null) continue;
+                    if (c.LodKind != ElectricalLod300Kind.BoxConnector) continue;
+                    if (Math.Abs(c.Center.X - box.Center.X) <= halfW && Math.Abs(c.Center.Y - box.Center.Y) <= halfD)
+                    {
+                        box.ElevationMm = c.ElevationMm;
+                        box.ElevationText = c.ElevationText;
+                        box.Center.Z = c.ElevationMm;
+                        ComputeItemBounds(box);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void AlignConduitsConnectedToTrays(List<Mep3DItem> items)
+        {
+            if (items == null || items.Count < 2) return;
+            List<Mep3DItem> trays = new List<Mep3DItem>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem it = items[i];
+                if (it != null && it.System == Mep3DSystem.CableTray && it.Shape == Mep3DShapeType.RectChannel &&
+                    it.LodKind == ElectricalLod300Kind.None && it.PathPoints != null && it.PathPoints.Count >= 2)
+                {
+                    trays.Add(it);
+                }
+            }
+            if (trays.Count == 0) return;
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem it = items[i];
+                if (it == null || it.System != Mep3DSystem.ElectricalConduit) continue;
+                bool isConn = (it.LodKind == ElectricalLod300Kind.BoxConnector);
+                bool isPipe = (it.Shape == Mep3DShapeType.RoundPipe && it.PathPoints != null && it.PathPoints.Count >= 2);
+                if (!isConn && !isPipe) continue;
+
+                double dMm = it.DiameterMm > 1.0 ? it.DiameterMm : 20.0;
+
+                for (int ti = 0; ti < trays.Count; ti++)
+                {
+                    Mep3DItem tray = trays[ti];
+                    double trayH = tray.HeightMm > 10.0 ? tray.HeightMm : 100.0;
+                    if (dMm > trayH * 0.5 + 0.01) continue; // Vượt 50% H -> không nối vào thành máng
+
+                    // Chỉ nâng nếu đang nằm đúng ở cốt đáy máng (chưa được nâng sẵn lên Z_tray + H/2)
+                    if (Math.Abs(it.ElevationMm - tray.ElevationMm) > 15.0) continue;
+
+                    Mep3DPoint a = tray.PathPoints[0];
+                    Mep3DPoint b = tray.PathPoints[tray.PathPoints.Count - 1];
+                    double dx = b.X - a.X, dy = b.Y - a.Y;
+                    double len = Math.Sqrt(dx * dx + dy * dy);
+                    if (len < 10.0) continue;
+                    double ux = dx / len, uy = dy / len;
+                    double nx = -uy, ny = ux;
+                    double halfW = tray.WidthMm * 0.5;
+
+                    bool touchesEdge = false;
+                    if (isConn && it.Center != null)
+                    {
+                        double rx = it.Center.X - a.X, ry = it.Center.Y - a.Y;
+                        double tAlong = rx * ux + ry * uy;
+                        double dPerp = Math.Abs(rx * nx + ry * ny);
+                        if (tAlong >= -30.0 && tAlong <= len + 30.0 && Math.Abs(dPerp - halfW) <= 45.0)
+                            touchesEdge = true;
+                    }
+                    else if (isPipe)
+                    {
+                        int[] eIdx = new int[] { 0, it.PathPoints.Count - 1 };
+                        for (int k = 0; k < 2; k++)
+                        {
+                            Mep3DPoint ep = it.PathPoints[eIdx[k]];
+                            double rx = ep.X - a.X, ry = ep.Y - a.Y;
+                            double tAlong = rx * ux + ry * uy;
+                            double dPerp = Math.Abs(rx * nx + ry * ny);
+                            if (tAlong >= -30.0 && tAlong <= len + 30.0 && Math.Abs(dPerp - halfW) <= (dMm + 45.0))
+                            {
+                                touchesEdge = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (touchesEdge)
+                    {
+                        double targetZ = tray.ElevationMm + trayH * 0.5;
+                        it.ElevationMm = targetZ;
+                        it.ElevationText = FormatElevationText(targetZ);
+                        if (it.Center != null) it.Center.Z = targetZ;
+                        if (it.PathPoints != null)
+                        {
+                            for (int pi = 0; pi < it.PathPoints.Count; pi++)
+                            {
+                                if (Math.Abs(it.PathPoints[pi].Z - tray.ElevationMm) <= 15.0)
+                                    it.PathPoints[pi].Z = targetZ;
+                            }
+                        }
+                        ComputeItemBounds(it);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void ConnectRiserExitsToHorizontalTrays(List<Mep3DItem> items)
+        {
+            if (items == null || items.Count < 2) return;
+            List<Mep3DItem> extraExits = new List<Mep3DItem>();
+            int nextSeq = items.Count + 100;
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem shaft = items[i];
+                if (shaft == null || shaft.System != Mep3DSystem.CableTray) continue;
+                if (shaft.LodKind != ElectricalLod300Kind.TrayVerticalShaft) continue;
+                if (shaft.PathPoints == null || shaft.PathPoints.Count < 3) continue;
+                // Chỉ áp dụng cho trục đứng sinh từ Co Lên/Xuống (BlockName kết thúc bằng _RISER_SHAFT)
+                if (string.IsNullOrEmpty(shaft.BlockName) || !shaft.BlockName.EndsWith("_RISER_SHAFT")) continue;
+
+                Mep3DPoint pTop = shaft.PathPoints[0];
+                Mep3DPoint pBot = shaft.PathPoints[1];
+                Mep3DPoint pRef = shaft.PathPoints[2];
+                bool wasDown = (pBot.Z < pTop.Z);
+                double zEnd = pBot.Z;
+                double h = Math.Max(40.0, shaft.HeightMm);
+
+                // Với Co Xuống: pRef = pShaft + fwd (fwd = pRef - pTop); với Co Lên: pRef = pShaft - fwd (fwd = pTop - pRef)
+                double rdx = pRef.X - pTop.X;
+                double rdy = pRef.Y - pTop.Y;
+                double rLen = Math.Sqrt(rdx * rdx + rdy * rdy);
+                if (rLen < 1.0) continue;
+                double fx = wasDown ? (rdx / rLen) : (-rdx / rLen);
+                double fy = wasDown ? (rdy / rLen) : (-rdy / rLen);
+
+                double snapTol = Math.Max(220.0, h * 2.5);
+                Mep3DItem bestTray = null;
+                int bestEndIdx = -1;
+                double bestDist = double.MaxValue;
+
+                for (int j = 0; j < items.Count; j++)
+                {
+                    if (j == i) continue;
+                    Mep3DItem seg = items[j];
+                    if (seg == null || seg.System != Mep3DSystem.CableTray || seg.Shape != Mep3DShapeType.RectChannel) continue;
+                    if (seg.LodKind != ElectricalLod300Kind.None) continue;
+                    if (seg.PathPoints == null || seg.PathPoints.Count < 2) continue;
+                    if (Math.Abs(seg.ElevationMm - zEnd) > 120.0) continue;
+
+                    int[] endIndices = new int[] { 0, seg.PathPoints.Count - 1 };
+                    for (int ei = 0; ei < 2; ei++)
+                    {
+                        int idx = endIndices[ei];
+                        int adjIdx = (idx == 0) ? 1 : (seg.PathPoints.Count - 2);
+                        Mep3DPoint ep = seg.PathPoints[idx];
+                        Mep3DPoint adj = seg.PathPoints[adjIdx];
+
+                        double d = Math.Sqrt(Math.Pow(ep.X - pBot.X, 2) + Math.Pow(ep.Y - pBot.Y, 2));
+                        if (d > snapTol) continue;
+
+                        double tx = adj.X - ep.X;
+                        double ty = adj.Y - ep.Y;
+                        double segL = Math.Sqrt(tx * tx + ty * ty);
+                        if (segL < h * 2.2) continue;
+
+                        double dot = (tx / segL) * fx + (ty / segL) * fy;
+                        if (dot > 0.85 && d < bestDist)
+                        {
+                            bestDist = d;
+                            bestTray = seg;
+                            bestEndIdx = idx;
+                        }
+                    }
+                }
+
+                if (bestTray != null && bestEndIdx >= 0)
+                {
+                    double exitNeck = wasDown ? (2.0 * h) : (1.0 * h);
+                    double zNeck2 = wasDown ? (zEnd + exitNeck) : (zEnd - exitNeck);
+                    double vRemaining = Math.Abs(pTop.Z - zNeck2);
+                    if (vRemaining < 20.0) continue;
+
+                    double exitAdvance = 2.0 * h;
+                    Mep3DPoint pExit = new Mep3DPoint(pBot.X + fx * exitAdvance, pBot.Y + fy * exitAdvance, zEnd);
+
+                    // 1. Cắt gọn đầu đoạn máng đứng dừng ở zNeck2
+                    shaft.PathPoints[1] = new Mep3DPoint(pBot.X, pBot.Y, zNeck2);
+                    shaft.ElevationMm = Math.Min(pTop.Z, zNeck2);
+                    shaft.TargetElevationMm = Math.Max(pTop.Z, zNeck2);
+                    shaft.LengthMm = vRemaining;
+                    shaft.ElevationText = FormatElevationText(pTop.Z) + " -> " + FormatElevationText(zNeck2);
+                    ComputeItemBounds(shaft);
+
+                    // 2. Cắt gọn đầu đoạn máng ngang tại pExit
+                    bestTray.PathPoints[bestEndIdx] = new Mep3DPoint(pExit.X, pExit.Y, bestTray.ElevationMm);
+                    ComputeItemBounds(bestTray);
+
+                    // 3. Tạo đối tượng Phụ kiện Co ra ngang 45° riêng biệt (Co Lên ngược cho đáy Co Xuống, Co Xuống ngược cho đỉnh Co Lên)
+                    nextSeq++;
+                    List<Mep3DPoint> exitPts = new List<Mep3DPoint>();
+                    exitPts.Add(new Mep3DPoint(pExit.X, pExit.Y, zEnd));
+                    exitPts.Add(new Mep3DPoint(pBot.X, pBot.Y, zEnd));
+                    exitPts.Add(new Mep3DPoint(pBot.X, pBot.Y, zNeck2));
+
+                    Mep3DItem exitElbow = new Mep3DItem
+                    {
+                        Id = "M3D_" + nextSeq,
+                        EntityHandle = shaft.EntityHandle,
+                        System = Mep3DSystem.CableTray,
+                        Shape = Mep3DShapeType.RectChannel,
+                        LodKind = wasDown ? ElectricalLod300Kind.TrayRiserUp : ElectricalLod300Kind.TrayRiserDown,
+                        SubType = (wasDown ? "Co ra ngang (đáy) " : "Co ra ngang (đỉnh) ") + (shaft.IsLadder ? "Thang cáp (Ladder)" : (shaft.IsTrayPerforated ? "Khay cáp (Tray)" : "Máng cáp (Trunking)")),
+                        LayerName = shaft.LayerName,
+                        BlockName = shaft.BlockName + "_EXIT",
+                        ColorHex = shaft.ColorHex,
+                        WidthMm = shaft.WidthMm,
+                        HeightMm = shaft.HeightMm,
+                        ElevationMm = zEnd,
+                        TargetElevationMm = zNeck2,
+                        ElevationText = FormatElevationText(zEnd),
+                        HasExplicitElevation = shaft.HasExplicitElevation,
+                        IsLadder = shaft.IsLadder,
+                        IsTrayPerforated = shaft.IsTrayPerforated,
+                        IsSteel = true,
+                        MaterialTag = shaft.MaterialTag,
+                        MaterialColorHex = shaft.MaterialColorHex,
+                        Center = new Mep3DPoint(pBot.X, pBot.Y, zEnd),
+                        RotationRad = shaft.RotationRad,
+                        PathPoints = exitPts,
+                        LengthMm = ComputePathLength(exitPts)
+                    };
+                    ComputeItemBounds(exitElbow);
+                    extraExits.Add(exitElbow);
+                }
+            }
+
+            if (extraExits.Count > 0) items.AddRange(extraExits);
         }
 
         private static void PropagateTmcFittingTypes(List<Mep3DItem> items)
@@ -540,12 +1043,156 @@ namespace TaiAiAddin.Services
             catch { return false; }
         }
 
-        public static bool RotateEntityInCad(string handleHex, double deltaDeg, out string message)
+        /// <summary>
+        /// Chuyển đổi chế độ Gắn trần (nằm ngang) ↔ Gắn tường (dựng đứng 90° — 2D co mặt đỉnh hộp như tủ điện).
+        /// </summary>
+        public static bool ToggleBlockWallMountInCad(string handleHex, out string message)
         {
             message = "";
             if (string.IsNullOrWhiteSpace(handleHex)) { message = "Thiếu Handle đối tượng."; return false; }
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) { message = "Không có bản vẽ AutoCAD nào đang mở."; return false; }
+            try
+            {
+                long hVal = Convert.ToInt64(handleHex.Trim(), 16);
+                Database db = doc.Database;
+                ObjectId id;
+                if (!db.TryGetObjectId(new Handle(hVal), out id) || id.IsNull || id.IsErased)
+                {
+                    message = "Không tìm thấy đối tượng Handle " + handleHex;
+                    return false;
+                }
+                using (DocumentLock docLock = doc.LockDocument())
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    BlockReference br = tr.GetObject(id, OpenMode.ForWrite) as BlockReference;
+                    if (br == null) { message = "Đối tượng không phải BlockReference."; return false; }
+
+                    Mep3DOverride curOv;
+                    bool hasOv = TryReadMep3DOverride(br, out curOv);
+                    bool newWall = !(hasOv && curOv != null && curOv.IsWallMounted);
+
+                    EnsureRegApp(db, tr, RegAppMep3D);
+                    string elTok = (hasOv && curOv != null && curOv.HasElevation)
+                        ? string.Format(CultureInfo.InvariantCulture, "{0:0.##}", curOv.ElevationMm)
+                        : "AUTO";
+                    string payload = newWall ? ("M3D|" + elTok + "|WALL") : ("M3D|" + elTok);
+                    using (ResultBuffer rb = new ResultBuffer(
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, RegAppMep3D),
+                        new TypedValue((int)DxfCode.ExtendedDataAsciiString, payload)))
+                    {
+                        br.XData = rb;
+                    }
+
+                    // Đồng bộ hình học 2D: với mọi dạng hộp box -> chuyển trực tiếp sang block mặt đỉnh *_WALL (2 viền + lỗ đột tâm + 3 DBPoint NODE)
+                    try
+                    {
+                        string curName = GetEffectiveBlockName(tr, br);
+                        BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                        Scale3d sc = br.ScaleFactors;
+                        double absX = Math.Max(0.01, Math.Abs(sc.X));
+                        if (QuickBlockLibraryService.IsAnyElectricalBoxBlock(curName))
+                        {
+                            if (newWall)
+                            {
+                                ObjectId wallBtrId = QuickBlockLibraryService.EnsureWallMountedBoxBlock(db, tr, curName, br.BlockTableRecord);
+                                if (!wallBtrId.IsNull) br.BlockTableRecord = wallBtrId;
+                                br.ScaleFactors = new Scale3d(sc.X, absX, sc.Z);
+                            }
+                            else
+                            {
+                                string baseName = curName.EndsWith("_WALL", StringComparison.OrdinalIgnoreCase)
+                                    ? curName.Substring(0, curName.Length - 5)
+                                    : curName;
+                                if (bt.Has(baseName)) br.BlockTableRecord = bt[baseName];
+                                br.ScaleFactors = new Scale3d(sc.X, absX, sc.Z);
+                            }
+                        }
+                        else
+                        {
+                            double targetY = newWall ? (absX * 0.55) : absX;
+                            br.ScaleFactors = new Scale3d(sc.X, targetY, sc.Z);
+                        }
+                    }
+                    catch { }
+
+                    tr.Commit();
+                    message = newWall ? "Đã dựng đứng Block (Gắn tường — 2D mặt đỉnh + 3D dựng 90°)." : "Đã hạ ngang Block (Gắn trần mặc định).";
+                }
+                doc.Editor.Regen();
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                message = "Lỗi chuyển kiểu lắp: " + ex.Message;
+                return false;
+            }
+        }
+
+        public static bool RotateEntityInCad(string handleHex, double deltaDeg, out string message)
+        {
+            return RotateEntityInCad(handleHex, deltaDeg, "NORMAL", out message);
+        }
+
+        private const string RegAppShaftRot = "NTT_MEP3D_SHAFTROT";
+
+        private static double ReadShaftRotationDeg(Entity ent)
+        {
+            if (ent == null) return 0.0;
+            try
+            {
+                ResultBuffer rb = ent.GetXDataForApplication(RegAppShaftRot);
+                if (rb == null) return 0.0;
+                using (rb)
+                {
+                    foreach (TypedValue tv in rb.AsArray())
+                    {
+                        if (tv.TypeCode == (short)DxfCode.ExtendedDataAsciiString && tv.Value != null)
+                        {
+                            double val;
+                            if (double.TryParse(tv.Value.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out val))
+                                return val;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return 0.0;
+        }
+
+        private static void AddShaftRotationDeg(Database db, Transaction tr, Entity ent, double deltaDeg)
+        {
+            if (db == null || tr == null || ent == null) return;
+            try
+            {
+                double cur = ReadShaftRotationDeg(ent);
+                double next = (cur + deltaDeg) % 360.0;
+                RegAppTable rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
+                if (!rat.Has(RegAppShaftRot))
+                {
+                    rat.UpgradeOpen();
+                    RegAppTableRecord rec = new RegAppTableRecord();
+                    rec.Name = RegAppShaftRot;
+                    rat.Add(rec);
+                    tr.AddNewlyCreatedDBObject(rec, true);
+                }
+                using (ResultBuffer rb = new ResultBuffer(
+                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, RegAppShaftRot),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, next.ToString("0.###", CultureInfo.InvariantCulture))))
+                {
+                    ent.XData = rb;
+                }
+            }
+            catch { }
+        }
+
+        public static bool RotateEntityInCad(string handleHex, double deltaDeg, string part, out string message)
+        {
+            message = "";
+            if (string.IsNullOrWhiteSpace(handleHex)) { message = "Thiếu Handle đối tượng."; return false; }
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) { message = "Không có bản vẽ AutoCAD nào đang mở."; return false; }
+            string partTag = (part ?? "NORMAL").Trim().ToUpperInvariant();
 
             try
             {
@@ -565,6 +1212,15 @@ namespace TaiAiAddin.Services
                     Entity ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
                     if (ent == null) { message = "Không thể mở đối tượng để xoay."; return false; }
 
+                    if (partTag == "SHAFT")
+                    {
+                        // Chỉ xoay riêng đoạn TMC trục đứng 3D quanh tâm của nó, giữ nguyên Co / Tê đứng yên!
+                        AddShaftRotationDeg(db, tr, ent, deltaDeg);
+                        tr.Commit();
+                        message = string.Format(CultureInfo.InvariantCulture, "Đã xoay riêng đoạn trục đứng {0:0}° (giữ nguyên Co/Tê).", deltaDeg);
+                        return true;
+                    }
+
                     Point3d pivot = Point3d.Origin;
                     BlockReference bref = ent as BlockReference;
                     if (bref != null) pivot = bref.Position;
@@ -578,10 +1234,15 @@ namespace TaiAiAddin.Services
                         catch { }
                     }
                     ent.TransformBy(Matrix3d.Rotation(rad, Vector3d.ZAxis, pivot));
+                    if (partTag == "CO")
+                    {
+                        // Bù góc ngược cho đoạn trục đứng để chỉ xoay riêng Co / Tê, không kéo xoay cả cụm!
+                        AddShaftRotationDeg(db, tr, ent, -deltaDeg);
+                    }
                     tr.Commit();
                 }
 
-                message = string.Format(CultureInfo.InvariantCulture, "Đã xoay đối tượng {0:0}° trên AutoCAD (Handle {1}).", deltaDeg, handleHex);
+                message = string.Format(CultureInfo.InvariantCulture, "Đã xoay riêng đối tượng {0:0}° trên AutoCAD (Handle {1}).", deltaDeg, handleHex);
                 return true;
             }
             catch (Exception ex)
@@ -808,6 +1469,7 @@ namespace TaiAiAddin.Services
         {
             public double ElevationMm { get; set; }
             public bool HasElevation { get; set; }
+            public bool IsWallMounted { get; set; }
         }
 
         private class TextHint
@@ -819,6 +1481,9 @@ namespace TaiAiAddin.Services
             public double DiameterMm { get; set; }
             public double ElevationMm { get; set; }
             public bool HasElevation { get; set; }
+            public double Z1Mm { get; set; }
+            public double Z2Mm { get; set; }
+            public bool HasZTransition { get; set; }
         }
 
         private static void EnsureRegApp(Database db, Transaction tr, string appName)
@@ -863,10 +1528,21 @@ namespace TaiAiAddin.Services
                             if (s.StartsWith("M3D|"))
                             {
                                 string[] parts = s.Split('|');
+                                Mep3DOverride res = new Mep3DOverride();
                                 double val;
                                 if (parts.Length >= 2 && double.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out val))
                                 {
-                                    ov = new Mep3DOverride { ElevationMm = val, HasElevation = true };
+                                    res.ElevationMm = val;
+                                    res.HasElevation = true;
+                                }
+                                for (int pi = 2; pi < parts.Length; pi++)
+                                {
+                                    if (string.Equals(parts[pi], "WALL", StringComparison.OrdinalIgnoreCase))
+                                        res.IsWallMounted = true;
+                                }
+                                if (res.HasElevation || res.IsWallMounted)
+                                {
+                                    ov = res;
                                     return true;
                                 }
                             }
@@ -946,6 +1622,11 @@ namespace TaiAiAddin.Services
                                     elevText = parts[5];
                                     found = true;
                                 }
+                                for (int pi = 6; pi < parts.Length; pi++)
+                                {
+                                    if (parts[pi].StartsWith("MAT:", StringComparison.OrdinalIgnoreCase))
+                                        matTag = parts[pi].Substring(4).Trim().ToUpperInvariant();
+                                }
                             }
                             else if (s.StartsWith("MAT="))
                             {
@@ -957,6 +1638,93 @@ namespace TaiAiAddin.Services
                 return found;
             }
             catch { return false; }
+        }
+
+        private static void TryReadConduitTransitionXData(Entity ent, out double trueLenMm, out double z1Mm, out double z2Mm, out bool hasZPair)
+        {
+            trueLenMm = 0.0; z1Mm = 0.0; z2Mm = 0.0; hasZPair = false;
+            try
+            {
+                ResultBuffer rb = ent.GetXDataForApplication(RegAppConduit);
+                if (rb == null) return;
+                bool hasZ1 = false, hasZ2 = false;
+                using (rb)
+                {
+                    foreach (TypedValue tv in rb.AsArray())
+                    {
+                        if (tv.TypeCode == (short)DxfCode.ExtendedDataAsciiString && tv.Value != null)
+                        {
+                            string s = tv.Value.ToString();
+                            if (!s.StartsWith("CDT|")) continue;
+                            string[] parts = s.Split('|');
+                            if (parts.Length >= 7)
+                            {
+                                double lenVal;
+                                if (double.TryParse(parts[6], NumberStyles.Any, CultureInfo.InvariantCulture, out lenVal) && lenVal > 0.0)
+                                    trueLenMm = lenVal;
+                            }
+                            for (int pi = 7; pi < parts.Length; pi++)
+                            {
+                                string tok = parts[pi];
+                                if (tok.StartsWith("Z1:", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    double v;
+                                    if (TryParseElevationMm(tok.Substring(3), out v)) { z1Mm = v; hasZ1 = true; }
+                                }
+                                else if (tok.StartsWith("Z2:", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    double v;
+                                    if (TryParseElevationMm(tok.Substring(3), out v)) { z2Mm = v; hasZ2 = true; }
+                                }
+                            }
+                        }
+                    }
+                }
+                hasZPair = hasZ1 && hasZ2;
+            }
+            catch { }
+        }
+
+        private static TextHint FindNearestZTransitionHint(List<TextHint> hints, double x, double y, double maxDist)
+        {
+            if (hints == null || hints.Count == 0) return null;
+            TextHint best = null;
+            double bestD2 = maxDist * maxDist;
+            for (int i = 0; i < hints.Count; i++)
+            {
+                TextHint h = hints[i];
+                if (h == null || !h.HasZTransition) continue;
+                double dx = h.Position.X - x;
+                double dy = h.Position.Y - y;
+                double d2 = dx * dx + dy * dy;
+                if (d2 < bestD2)
+                {
+                    bestD2 = d2;
+                    best = h;
+                }
+            }
+            return best;
+        }
+
+        private static double MeasureLocalPlanLengthOfBlock(Transaction tr, BlockReference bref, double fallbackLen)
+        {
+            try
+            {
+                BlockTableRecord btr = tr.GetObject(bref.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                if (btr == null) return fallbackLen;
+                double maxX = 0.0;
+                foreach (ObjectId eid in btr)
+                {
+                    Line ln = tr.GetObject(eid, OpenMode.ForRead) as Line;
+                    if (ln != null)
+                    {
+                        if (ln.StartPoint.X > maxX) maxX = ln.StartPoint.X;
+                        if (ln.EndPoint.X > maxX) maxX = ln.EndPoint.X;
+                    }
+                }
+                return (maxX >= 20.0) ? maxX : fallbackLen;
+            }
+            catch { return fallbackLen; }
         }
 
         private static string GetEffectiveBlockName(Transaction tr, BlockReference bref)
@@ -973,7 +1741,7 @@ namespace TaiAiAddin.Services
             catch { return bref.Name ?? ""; }
         }
 
-        private static List<Mep3DItem> TryExtractBlockEntity(Transaction tr, BlockReference bref, Mep3DSceneSettings settings, Mep3DOverride ov, ref int seq)
+        private static List<Mep3DItem> TryExtractBlockEntity(Transaction tr, BlockReference bref, Mep3DSceneSettings settings, Mep3DOverride ov, List<TextHint> textHints, ref int seq)
         {
             List<Mep3DItem> results = new List<Mep3DItem>();
             string bName = GetEffectiveBlockName(tr, bref);
@@ -1053,6 +1821,117 @@ namespace TaiAiAddin.Services
                 string subType = isLadder ? "Thang cáp (Ladder)" : (isTray ? "Khay cáp (Tray)" : "Máng cáp (Trunking)");
                 string colorHex = isLadder ? "#00E5FF" : (isTray ? "#2DD4BF" : "#38BDF8");
 
+                // 1A-0. Tê Mổ Đáy (Vertical Bottom-Drop Tee: NTT_VerticalTee_* / NTT Vertical Tee *)
+                bool isVerticalTee = bUpper.Contains("VERTICALTEE") || bUpper.Contains("VERTICAL TEE") ||
+                                     bUpper.Contains("VERTICAL_TEE") || bUpper.Contains("TEDAY") || bUpper.Contains("VTEE");
+                if (isVerticalTee)
+                {
+                    double z1Mm = elevMm;
+                    double z2Mm = Math.Max(300.0, z1Mm - 2900.0);
+                    double xdZ1, xdZ2;
+                    if (CableTrayService.TryReadTmcVerticalTeeXData(bref, out xdZ1, out xdZ2))
+                    {
+                        z1Mm = xdZ1;
+                        z2Mm = xdZ2;
+                        hasEl = true;
+                    }
+
+                    Matrix3d xform = bref.BlockTransform;
+                    Vector3d uIn = Vector3d.XAxis.TransformBy(xform);
+                    uIn = new Vector3d(uIn.X, uIn.Y, 0.0);
+                    if (uIn.Length > 1e-6)
+                    {
+                        uIn = uIn.GetNormal();
+                        Point3d pCur = bref.Position;
+                        double halfL = (3.0 * Math.Max(40.0, heightMm) + 100.0) * 0.5;
+                        double neckDrop = Math.Max(40.0, heightMm) * 1.5;
+                        double zNeck = Math.Max(z2Mm, z1Mm - neckDrop);
+                        Point3d pLeft = pCur - uIn * halfL;
+                        Point3d pRight = pCur + uIn * halfL;
+
+                        // Đối tượng 1: Phụ kiện Tê mổ đáy riêng (từ Z1 xuống cổ nối zNeck)
+                        List<Mep3DPoint> vteePts = new List<Mep3DPoint>();
+                        vteePts.Add(new Mep3DPoint(pLeft.X, pLeft.Y, z1Mm));
+                        vteePts.Add(new Mep3DPoint(pCur.X, pCur.Y, z1Mm));
+                        vteePts.Add(new Mep3DPoint(pRight.X, pRight.Y, z1Mm));
+                        vteePts.Add(new Mep3DPoint(pCur.X, pCur.Y, zNeck));
+
+                        string vSubType = isLadder ? "Thang cáp (Ladder)" : (isTray ? "Khay cáp (Tray)" : "Máng cáp (Trunking)");
+                        string vColorHex = isLadder ? "#00E5FF" : (isTray ? "#2DD4BF" : "#38BDF8");
+
+                        seq++;
+                        Mep3DItem vtee = new Mep3DItem
+                        {
+                            Id = "M3D_" + seq,
+                            EntityHandle = bref.Handle.ToString(),
+                            System = Mep3DSystem.CableTray,
+                            Shape = Mep3DShapeType.RectChannel,
+                            LodKind = ElectricalLod300Kind.TrayVerticalTee,
+                            SubType = "Tê mổ đáy " + vSubType,
+                            LayerName = bref.Layer,
+                            BlockName = bName,
+                            ColorHex = vColorHex,
+                            WidthMm = widthMm,
+                            HeightMm = heightMm,
+                            ElevationMm = z1Mm,
+                            TargetElevationMm = zNeck,
+                            ElevationText = FormatElevationText(z1Mm),
+                            HasExplicitElevation = hasEl,
+                            IsLadder = isLadder,
+                            IsTrayPerforated = isTray,
+                            IsSteel = true,
+                            Center = new Mep3DPoint(pCur.X, pCur.Y, z1Mm),
+                            RotationRad = bref.Rotation,
+                            PathPoints = vteePts,
+                            LengthMm = halfL * 2.0 + Math.Abs(z1Mm - zNeck)
+                        };
+                        ComputeItemBounds(vtee);
+                        results.Add(vtee);
+
+                        // Đối tượng 2: Đoạn TMC trục đứng riêng nối tiếp từ cổ Tê (zNeck) xuống cao độ đích Z2
+                        if (zNeck - z2Mm > 20.0)
+                        {
+                            double shaftRotRad = ReadShaftRotationDeg(bref) * Math.PI / 180.0;
+                            Vector3d shaftRefDir = uIn.RotateBy(shaftRotRad, Vector3d.ZAxis);
+                            Point3d pShaftRef = pCur + shaftRefDir * halfL;
+                            List<Mep3DPoint> shaftPts = new List<Mep3DPoint>();
+                            shaftPts.Add(new Mep3DPoint(pCur.X, pCur.Y, zNeck));
+                            shaftPts.Add(new Mep3DPoint(pCur.X, pCur.Y, z2Mm));
+                            shaftPts.Add(new Mep3DPoint(pShaftRef.X, pShaftRef.Y, zNeck)); // vector hướng fwd của trục đứng (xoay độc lập)
+
+                            seq++;
+                            Mep3DItem shaft = new Mep3DItem
+                            {
+                                Id = "M3D_" + seq,
+                                EntityHandle = bref.Handle.ToString(),
+                                System = Mep3DSystem.CableTray,
+                                Shape = Mep3DShapeType.RectChannel,
+                                LodKind = ElectricalLod300Kind.TrayVerticalShaft,
+                                SubType = "Trục đứng " + vSubType,
+                                LayerName = bref.Layer,
+                                BlockName = bName + "_SHAFT",
+                                ColorHex = vColorHex,
+                                WidthMm = widthMm,
+                                HeightMm = heightMm,
+                                ElevationMm = z2Mm,
+                                TargetElevationMm = zNeck,
+                                ElevationText = FormatElevationText(zNeck) + " -> " + FormatElevationText(z2Mm),
+                                HasExplicitElevation = hasEl,
+                                IsLadder = isLadder,
+                                IsTrayPerforated = isTray,
+                                IsSteel = true,
+                                Center = new Mep3DPoint(pCur.X, pCur.Y, (zNeck + z2Mm) * 0.5),
+                                RotationRad = bref.Rotation,
+                                PathPoints = shaftPts,
+                                LengthMm = zNeck - z2Mm
+                            };
+                            ComputeItemBounds(shaft);
+                            results.Add(shaft);
+                        }
+                        return results;
+                    }
+                }
+
                 // 1B. Co lượn 90° & Co 45° (NTT_Elbow_*): Dựng ĐƯỜNG CONG TRÒN MƯỢT 24 ĐOẠN KHÍT 0.00mm!
                 bool isElbow45 = bUpper.Contains("ELBOW_45") || bUpper.Contains("ELBOW 45") || bUpper.Contains("CO45");
                 bool isElbow90 = !isElbow45 && !bUpper.Contains("UP") && !bUpper.Contains("DOWN") && !bUpper.Contains("COLEN") && !bUpper.Contains("COXUONG") && !bUpper.Contains("ELBOW Z") &&
@@ -1114,17 +1993,41 @@ namespace TaiAiAddin.Services
                         }
                         else
                         {
-                            double fitDist = isLadder ? (0.4071 * widthMm) : (0.707 * widthMm);
-                            double r45 = fitDist / Math.Tan(Math.PI / 8.0);
+                            double fitDist = isLadder ? (0.40710678 * widthMm) : (0.70710678 * widthMm);
                             Point3d pStart = pCur + uIn * fitDist;
-                            Point3d arcCenter = pStart + uOut * r45;
-                            int segs = 12;
-                            for (int s = 0; s <= segs; s++)
+                            Point3d pEnd = pCur + (-uIn + uOut) * (fitDist * 0.70710678);
+                            arcPts.Add(new Mep3DPoint(pStart.X, pStart.Y, elevMm));
+                            arcPts.Add(new Mep3DPoint(pCur.X, pCur.Y, elevMm));
+                            arcPts.Add(new Mep3DPoint(pEnd.X, pEnd.Y, elevMm));
+
+                            // Đa giác 6 đỉnh khớp 1:1 với NTT Elbow 45 cable tray.dwg (W=300) / NTT Elbow 45 ladder.dwg (W=100)
+                            double sc = isLadder ? (widthMm / 100.0) : (widthMm / 300.0);
+                            double[][] localV = isLadder
+                                ? new double[][]
+                                {
+                                    new double[] { 40.710678 * sc, 50.0 * sc },
+                                    new double[] { 40.710678 * sc, -50.0 * sc },
+                                    new double[] { -20.710678 * sc, -50.0 * sc },
+                                    new double[] { -64.142136 * sc, -6.568542 * sc },
+                                    new double[] { 6.568542 * sc, 64.142136 * sc },
+                                    new double[] { 20.710678 * sc, 50.0 * sc }
+                                }
+                                : new double[][]
+                                {
+                                    new double[] { 212.132034 * sc, 150.0 * sc },
+                                    new double[] { 212.132034 * sc, -150.0 * sc },
+                                    new double[] { -62.132034 * sc, -150.0 * sc },
+                                    new double[] { -256.066017 * sc, 43.933983 * sc },
+                                    new double[] { -43.933983 * sc, 256.066017 * sc },
+                                    new double[] { 62.132034 * sc, 150.0 * sc }
+                                };
+                            for (int vi = 0; vi < localV.Length; vi++)
                             {
-                                double t = (Math.PI * 0.25) * s / segs;
-                                Point3d pt = arcCenter - uIn * (r45 * Math.Sin(t)) - uOut * (r45 * Math.Cos(t));
-                                arcPts.Add(new Mep3DPoint(pt.X, pt.Y, elevMm));
+                                Point3d vp = pCur + uIn * localV[vi][0] + uOut * localV[vi][1];
+                                elbowPoly.Add(new Mep3DPoint(vp.X, vp.Y, elevMm));
                             }
+                            elbowOpenPorts.Add(0); // Cạnh 0->1: miệng nối +uIn
+                            elbowOpenPorts.Add(3); // Cạnh 3->4: miệng nối 45° (-uIn + uOut)
                         }
 
                         seq++;
@@ -1156,6 +2059,157 @@ namespace TaiAiAddin.Services
                         };
                         ComputeItemBounds(elbow);
                         results.Add(elbow);
+                        return results;
+                    }
+                }
+
+                // 1B-2. Co Lên / Co Xuống + Thân TMC Trục Đứng (NTT_Elbow_Up_* / NTT_Elbow_Down_* / COLEN / COXUONG)
+                bool isElbowUp = bUpper.Contains("ELBOW_UP") || bUpper.Contains("ELBOW UP") || bUpper.Contains("COLEN") || bUpper.Contains("THANGCAP-UP");
+                bool isElbowDown = !isElbowUp && (bUpper.Contains("ELBOW_DOWN") || bUpper.Contains("ELBOW DOWN") || bUpper.Contains("COXUONG") || bUpper.Contains("THANGCAP-DOWN"));
+                if (isElbowUp || isElbowDown)
+                {
+                    bool riserUp = isElbowUp;
+                    double z1Mm = elevMm;
+                    double z2Mm = riserUp ? (z1Mm + 3000.0) : Math.Max(300.0, z1Mm - 2900.0);
+                    bool xdUp;
+                    double xdZ1, xdZ2;
+                    if (CableTrayService.TryReadTmcRiserXData(bref, out xdUp, out xdZ1, out xdZ2))
+                    {
+                        riserUp = xdUp;
+                        z1Mm = xdZ1;
+                        z2Mm = xdZ2;
+                        hasEl = true;
+                    }
+
+                    double sx = Math.Abs(bref.ScaleFactors.X);
+                    if (attrW <= 10.0 && (!hasTmcXData || tmcP == null || tmcP.WidthMm <= 10.0) && sx > 0.05)
+                    {
+                        widthMm = sx * (isLadder ? 300.0 : 200.0);
+                        if (widthMm < 50.0 || widthMm > 1500.0) widthMm = 300.0;
+                    }
+
+                    Matrix3d xform = bref.BlockTransform;
+                    Vector3d uIn = Vector3d.XAxis.TransformBy(xform);
+                    uIn = new Vector3d(uIn.X, uIn.Y, 0.0);
+                    if (uIn.Length > 1e-6)
+                    {
+                        uIn = uIn.GetNormal();
+                        Point3d pCur = bref.Position;
+                        bool isSizedStaticRiser = Math.Abs(sx - 1.0) < 0.02 && !bref.IsDynamicBlock;
+                        double sc = isSizedStaticRiser ? 1.0 : (isLadder ? (widthMm / 300.0) : (widthMm / 200.0));
+                        double portLocalX = isSizedStaticRiser ? (200.0 + heightMm) : (300.0 * sc);
+                        double shaftLocalX = isSizedStaticRiser ? (heightMm * 0.5) : ((isLadder ? 40.0 : 50.0) * sc);
+
+                        // Đo chính xác khoảng cách tới miệng nối ngang dọc theo +uIn từ GeometricExtents
+                        try
+                        {
+                            Extents3d ext = bref.GeometricExtents;
+                            Point3d[] corners = new Point3d[]
+                            {
+                                new Point3d(ext.MinPoint.X, ext.MinPoint.Y, 0.0),
+                                new Point3d(ext.MaxPoint.X, ext.MinPoint.Y, 0.0),
+                                new Point3d(ext.MaxPoint.X, ext.MaxPoint.Y, 0.0),
+                                new Point3d(ext.MinPoint.X, ext.MaxPoint.Y, 0.0)
+                            };
+                            Point3d pCur2d = new Point3d(pCur.X, pCur.Y, 0.0);
+                            double maxProj = 0.0;
+                            for (int ci = 0; ci < 4; ci++)
+                            {
+                                double pr = (corners[ci] - pCur2d).DotProduct(uIn);
+                                if (pr > maxProj) maxProj = pr;
+                            }
+                            bool axisAligned = Math.Abs(uIn.X) < 0.01 || Math.Abs(uIn.Y) < 0.01;
+                            if (axisAligned && maxProj > 50.0)
+                                portLocalX = maxProj;
+                        }
+                        catch { }
+
+                        Point3d pPort = pCur + uIn * portLocalX;
+                        Point3d pShaft = pCur + uIn * shaftLocalX;
+
+                        // Tách thành 2 đối tượng 3D độc lập: (1) Phụ kiện Co Lên/Xuống vát 45° riêng + (2) Đoạn TMC trục đứng riêng!
+                        double hClamp = Math.Max(40.0, heightMm);
+                        double elbowVertLen = riserUp ? (2.0 * hClamp) : (1.0 * hClamp);
+                        double totalVert = Math.Abs(z2Mm - z1Mm);
+                        double zElbowEnd = (totalVert > elbowVertLen + 20.0)
+                            ? (riserUp ? (z1Mm + elbowVertLen) : (z1Mm - elbowVertLen))
+                            : z2Mm;
+
+                        List<Mep3DPoint> riserPts = new List<Mep3DPoint>();
+                        riserPts.Add(new Mep3DPoint(pPort.X, pPort.Y, z1Mm));
+                        riserPts.Add(new Mep3DPoint(pShaft.X, pShaft.Y, z1Mm));
+                        riserPts.Add(new Mep3DPoint(pShaft.X, pShaft.Y, zElbowEnd));
+
+                        seq++;
+                        Mep3DItem riser = new Mep3DItem
+                        {
+                            Id = "M3D_" + seq,
+                            EntityHandle = bref.Handle.ToString(),
+                            System = Mep3DSystem.CableTray,
+                            Shape = Mep3DShapeType.RectChannel,
+                            LodKind = riserUp ? ElectricalLod300Kind.TrayRiserUp : ElectricalLod300Kind.TrayRiserDown,
+                            SubType = (riserUp ? "Co đứng Lên " : "Co đứng Xuống ") + subType,
+                            LayerName = bref.Layer,
+                            BlockName = bName,
+                            ColorHex = colorHex,
+                            WidthMm = widthMm,
+                            HeightMm = heightMm,
+                            ElevationMm = z1Mm,
+                            TargetElevationMm = zElbowEnd,
+                            ElevationText = FormatElevationText(z1Mm),
+                            HasExplicitElevation = hasEl,
+                            IsLadder = isLadder,
+                            IsTrayPerforated = isTray,
+                            IsSteel = true,
+                            Center = new Mep3DPoint(pShaft.X, pShaft.Y, z1Mm),
+                            RotationRad = bref.Rotation,
+                            PathPoints = riserPts,
+                            LengthMm = ComputePathLength(riserPts)
+                        };
+                        ComputeItemBounds(riser);
+                        results.Add(riser);
+
+                        // Đối tượng 2: Đoạn TMC trục đứng riêng nối khít 0.000mm từ zElbowEnd tới Z2
+                        if (Math.Abs(z2Mm - zElbowEnd) > 20.0)
+                        {
+                            // Vector fwd của Co = (pShaft - pPort) = -uIn; áp dụng góc xoay độc lập SHAFTROT (nếu có)
+                            double shaftRotRad = ReadShaftRotationDeg(bref) * Math.PI / 180.0;
+                            Vector3d baseRefDir = riserUp ? uIn : -uIn;
+                            Point3d pRef = pShaft + baseRefDir.RotateBy(shaftRotRad, Vector3d.ZAxis) * 200.0;
+                            List<Mep3DPoint> shaftPts = new List<Mep3DPoint>();
+                            shaftPts.Add(new Mep3DPoint(pShaft.X, pShaft.Y, zElbowEnd));
+                            shaftPts.Add(new Mep3DPoint(pShaft.X, pShaft.Y, z2Mm));
+                            shaftPts.Add(new Mep3DPoint(pRef.X, pRef.Y, zElbowEnd));
+
+                            seq++;
+                            Mep3DItem vShaft = new Mep3DItem
+                            {
+                                Id = "M3D_" + seq,
+                                EntityHandle = bref.Handle.ToString(),
+                                System = Mep3DSystem.CableTray,
+                                Shape = Mep3DShapeType.RectChannel,
+                                LodKind = ElectricalLod300Kind.TrayVerticalShaft,
+                                SubType = "Trục đứng " + subType,
+                                LayerName = bref.Layer,
+                                BlockName = bName + "_RISER_SHAFT",
+                                ColorHex = colorHex,
+                                WidthMm = widthMm,
+                                HeightMm = heightMm,
+                                ElevationMm = Math.Min(zElbowEnd, z2Mm),
+                                TargetElevationMm = Math.Max(zElbowEnd, z2Mm),
+                                ElevationText = FormatElevationText(zElbowEnd) + " -> " + FormatElevationText(z2Mm),
+                                HasExplicitElevation = hasEl,
+                                IsLadder = isLadder,
+                                IsTrayPerforated = isTray,
+                                IsSteel = true,
+                                Center = new Mep3DPoint(pShaft.X, pShaft.Y, (zElbowEnd + z2Mm) * 0.5),
+                                RotationRad = bref.Rotation,
+                                PathPoints = shaftPts,
+                                LengthMm = Math.Abs(z2Mm - zElbowEnd)
+                            };
+                            ComputeItemBounds(vShaft);
+                            results.Add(vShaft);
+                        }
                         return results;
                     }
                 }
@@ -1402,6 +2456,80 @@ namespace TaiAiAddin.Services
                     }
                 }
 
+                // Côn thu TMC (NTT_Reducer_{Type}_{W1}x{W2} hoặc NTT Reducer ...): Polygon 8 đỉnh vát mượt khớp 1:1 với 2D!
+                if (bUpper.Contains("REDUCER") || bUpper.Contains("CONTHU") || bUpper.Contains("CONLECH"))
+                {
+                    double w1 = Math.Max(50.0, widthMm);
+                    double w2 = Math.Max(50.0, widthMm * 0.6);
+                    Match mRed = Regex.Match(bUpper, @"_(\d{2,4})X(\d{2,4})");
+                    if (mRed.Success)
+                    {
+                        double pw1, pw2;
+                        if (double.TryParse(mRed.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pw1) &&
+                            double.TryParse(mRed.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pw2) &&
+                            pw1 >= 50.0 && pw2 >= 50.0)
+                        {
+                            w1 = pw1; w2 = pw2;
+                        }
+                    }
+                    double hw1 = w1 * 0.5, hw2 = w2 * 0.5;
+                    double redLen = 300.0;
+                    Matrix3d rxf = bref.BlockTransform;
+                    Point3d[] localRed = new Point3d[]
+                    {
+                        new Point3d(0.0, -hw1, 0.0),
+                        new Point3d(0.0, hw1, 0.0),
+                        new Point3d(100.0, hw1, 0.0),
+                        new Point3d(200.0, hw2, 0.0),
+                        new Point3d(redLen, hw2, 0.0),
+                        new Point3d(redLen, -hw2, 0.0),
+                        new Point3d(200.0, -hw2, 0.0),
+                        new Point3d(100.0, -hw1, 0.0)
+                    };
+                    List<Mep3DPoint> redPoly = new List<Mep3DPoint>(localRed.Length);
+                    for (int vi = 0; vi < localRed.Length; vi++)
+                    {
+                        Point3d vp = localRed[vi].TransformBy(rxf);
+                        redPoly.Add(new Mep3DPoint(vp.X, vp.Y, elevMm));
+                    }
+                    Point3d pR0 = Point3d.Origin.TransformBy(rxf);
+                    Point3d pR1 = new Point3d(redLen, 0.0, 0.0).TransformBy(rxf);
+                    Point3d pRMid = new Point3d(redLen * 0.5, 0.0, 0.0).TransformBy(rxf);
+
+                    seq++;
+                    Mep3DItem redItem = new Mep3DItem
+                    {
+                        Id = "M3D_" + seq,
+                        EntityHandle = bref.Handle.ToString(),
+                        System = Mep3DSystem.CableTray,
+                        Shape = Mep3DShapeType.RectChannel,
+                        LodKind = ElectricalLod300Kind.TrayReducer,
+                        SubType = string.Format("Côn thu {0} ({1:0}→{2:0})", subType, w1, w2),
+                        LayerName = bref.Layer,
+                        BlockName = bName,
+                        ColorHex = colorHex,
+                        WidthMm = Math.Max(w1, w2),
+                        BranchWidthMm = Math.Min(w1, w2),
+                        HeightMm = heightMm,
+                        ElevationMm = elevMm,
+                        ElevationText = FormatElevationText(elevMm),
+                        HasExplicitElevation = hasEl,
+                        IsLadder = isLadder,
+                        IsTrayPerforated = isTray,
+                        IsSteel = true,
+                        Center = new Mep3DPoint(pRMid.X, pRMid.Y, elevMm),
+                        RotationRad = bref.Rotation,
+                        LengthMm = redLen,
+                        FootprintPoly = redPoly,
+                        OpenPortEdges = new List<int> { 0, 4 }
+                    };
+                    redItem.PathPoints.Add(new Mep3DPoint(pR0.X, pR0.Y, elevMm));
+                    redItem.PathPoints.Add(new Mep3DPoint(pR1.X, pR1.Y, elevMm));
+                    ComputeItemBounds(redItem);
+                    results.Add(redItem);
+                    return results;
+                }
+
                 Extents3d fExt;
                 if (TryGetExtents(bref, out fExt))
                 {
@@ -1447,9 +2575,11 @@ namespace TaiAiAddin.Services
             bool hasConduitXData = TryReadConduitXData(bref, out cKind, out cDiam, out cElevText, out cMatTag);
             bool isConduitBlock = hasConduitXData ||
                                   bUpper.StartsWith("NTT_ONGCUNGLIEN") || bUpper.StartsWith("NTT_RUOTGALIEN") || bUpper.StartsWith("NTT_RUOTGA") ||
+                                  bUpper.StartsWith("NTT_DAZ_") || bUpper.StartsWith("NTT_ONGLENXUONG_") ||
                                   bUpper.StartsWith("NTT_THEP_") || bUpper.StartsWith("NTT_EMT_") ||
                                   bUpper.StartsWith("NTT_IMC_") || bUpper.StartsWith("NTT_FMC_") ||
                                   bUpper.StartsWith("NTT_BOXCHIANGA") || bUpper.StartsWith("NTT_BOXKEODAY") ||
+                                  bUpper.StartsWith("NTT_BOXVUONG") || bUpper.StartsWith("NTT_NAPBOX") ||
                                   bUpper.StartsWith("NTT_DEAM") || bUpper.StartsWith("NTT_CO90") ||
                                   bUpper.StartsWith("NTT_TE_") || bUpper.StartsWith("NTT_MANGSONG") ||
                                   bUpper.StartsWith("NTT_KEP") || bUpper.StartsWith("NTT_DAURANG") ||
@@ -1478,6 +2608,145 @@ namespace TaiAiAddin.Services
                 string subType = isImc ? (isFlex ? "Ruột gà thép FMC" : "Ống thép IMC") :
                                  isEmt ? (isFlex ? "Ruột gà thép FMC" : "Ống thép EMT") :
                                  (isFlex ? "Ống ruột gà uPVC" : "Ống cứng uPVC");
+
+                // 2a-1. Ống Đá Z 45° chuyển cao độ (NTT_DaZ_D*_*) -> đường tim 3D 4 điểm khớp 1:1 với 2 vạch gãy 2D
+                if (bUpper.StartsWith("NTT_DAZ_"))
+                {
+                    double planLen = MeasureLocalPlanLengthOfBlock(tr, bref, Math.Max(120.0, 5.0 * diam));
+                    Matrix3d xf = bref.BlockTransform;
+                    Point3d pStartW = Point3d.Origin.TransformBy(xf);
+                    Point3d pBend1W = new Point3d(planLen * 0.27, 0.0, 0.0).TransformBy(xf);
+                    Point3d pBend2W = new Point3d(planLen * 0.73, 0.0, 0.0).TransformBy(xf);
+                    Point3d pEndW = new Point3d(planLen, 0.0, 0.0).TransformBy(xf);
+                    Point3d pMidW = new Point3d(planLen * 0.5, 0.0, 0.0).TransformBy(xf);
+
+                    double trueLenMm, z1Mm, z2Mm;
+                    bool hasZPair;
+                    TryReadConduitTransitionXData(bref, out trueLenMm, out z1Mm, out z2Mm, out hasZPair);
+                    if (!hasZPair)
+                    {
+                        TextHint zHint = FindNearestZTransitionHint(textHints, pMidW.X, pMidW.Y, Math.Max(1800.0, planLen * 2.5));
+                        if (zHint != null)
+                        {
+                            z1Mm = zHint.Z1Mm;
+                            z2Mm = zHint.Z2Mm;
+                            hasZPair = true;
+                        }
+                        else
+                        {
+                            double dz = (trueLenMm > planLen + 5.0)
+                                ? Math.Sqrt(Math.Max(0.0, trueLenMm * trueLenMm - planLen * planLen))
+                                : 500.0;
+                            z2Mm = elevMm;
+                            z1Mm = elevMm + dz;
+                            hasZPair = true;
+                        }
+                    }
+                    if (ov != null && ov.HasElevation)
+                    {
+                        double shift = ov.ElevationMm - z2Mm;
+                        z1Mm += shift;
+                        z2Mm += shift;
+                    }
+
+                    List<Mep3DPoint> zRaw = new List<Mep3DPoint>
+                    {
+                        new Mep3DPoint(pStartW.X, pStartW.Y, z1Mm),
+                        new Mep3DPoint(pBend1W.X, pBend1W.Y, z1Mm),
+                        new Mep3DPoint(pBend2W.X, pBend2W.Y, z2Mm),
+                        new Mep3DPoint(pEndW.X, pEndW.Y, z2Mm)
+                    };
+                    List<Mep3DPoint> zPath = Fillet3DPolyline(zRaw, Math.Max(60.0, diam * 6.0), 8);
+                    seq++;
+                    Mep3DItem dazPipe = new Mep3DItem
+                    {
+                        Id = "M3D_" + seq,
+                        EntityHandle = bref.Handle.ToString(),
+                        System = Mep3DSystem.ElectricalConduit,
+                        Shape = Mep3DShapeType.RoundPipe,
+                        SubType = subType + (z2Mm >= z1Mm ? " (Đá Z lên)" : " (Đá Z xuống)"),
+                        LayerName = bref.Layer,
+                        BlockName = bName,
+                        ColorHex = colorHex,
+                        DiameterMm = Math.Max(16.0, diam),
+                        WidthMm = Math.Max(16.0, diam),
+                        HeightMm = Math.Max(16.0, diam),
+                        ElevationMm = z2Mm,
+                        ElevationText = FormatElevationText(z1Mm) + "→" + FormatElevationText(z2Mm),
+                        HasExplicitElevation = true,
+                        IsFlexible = isFlex,
+                        IsSteel = isSteel,
+                        PathPoints = zPath,
+                        LengthMm = ComputePathLength(zPath)
+                    };
+                    ComputeItemBounds(dazPipe);
+                    results.Add(dazPipe);
+                    return results;
+                }
+
+                // 2a-2. Ống Lên / Xuống đứng 90° (NTT_OngLenXuong_D*_{UP|DN}_*) -> ống đứng 3D Z1 → Z2
+                if (bUpper.StartsWith("NTT_ONGLENXUONG_"))
+                {
+                    Point3d pos = bref.Position;
+                    double trueLenMm, z1Mm, z2Mm;
+                    bool hasZPair;
+                    TryReadConduitTransitionXData(bref, out trueLenMm, out z1Mm, out z2Mm, out hasZPair);
+                    if (!hasZPair)
+                    {
+                        TextHint zHint = FindNearestZTransitionHint(textHints, pos.X, pos.Y, 1800.0);
+                        if (zHint != null)
+                        {
+                            z1Mm = zHint.Z1Mm;
+                            z2Mm = zHint.Z2Mm;
+                            hasZPair = true;
+                        }
+                        else
+                        {
+                            double dz = (trueLenMm > 10.0) ? trueLenMm : 1000.0;
+                            bool isUp = bUpper.Contains("_UP_");
+                            z2Mm = elevMm;
+                            z1Mm = isUp ? (elevMm - dz) : (elevMm + dz);
+                            hasZPair = true;
+                        }
+                    }
+                    if (ov != null && ov.HasElevation)
+                    {
+                        double shift = ov.ElevationMm - z2Mm;
+                        z1Mm += shift;
+                        z2Mm += shift;
+                    }
+
+                    List<Mep3DPoint> vPath = new List<Mep3DPoint>
+                    {
+                        new Mep3DPoint(pos.X, pos.Y, z1Mm),
+                        new Mep3DPoint(pos.X, pos.Y, z2Mm)
+                    };
+                    seq++;
+                    Mep3DItem vPipe = new Mep3DItem
+                    {
+                        Id = "M3D_" + seq,
+                        EntityHandle = bref.Handle.ToString(),
+                        System = Mep3DSystem.ElectricalConduit,
+                        Shape = Mep3DShapeType.RoundPipe,
+                        SubType = subType + (z2Mm >= z1Mm ? " (Lên đứng)" : " (Xuống đứng)"),
+                        LayerName = bref.Layer,
+                        BlockName = bName,
+                        ColorHex = colorHex,
+                        DiameterMm = Math.Max(16.0, diam),
+                        WidthMm = Math.Max(16.0, diam),
+                        HeightMm = Math.Max(16.0, diam),
+                        ElevationMm = z2Mm,
+                        ElevationText = FormatElevationText(z1Mm) + "→" + FormatElevationText(z2Mm),
+                        HasExplicitElevation = true,
+                        IsFlexible = isFlex,
+                        IsSteel = isSteel,
+                        PathPoints = vPath,
+                        LengthMm = Math.Abs(z2Mm - z1Mm)
+                    };
+                    ComputeItemBounds(vPipe);
+                    results.Add(vPipe);
+                    return results;
+                }
 
                 // 2a. Ống liên tục (NTT_OngCungLien_D* / NTT_RuotGa_D*) -> Trích xuất Polyline tim mượt bên trong BlockTableRecord!
                 if (bUpper.StartsWith("NTT_ONGCUNGLIEN") || bUpper.StartsWith("NTT_RUOTGA"))
@@ -1514,10 +2783,11 @@ namespace TaiAiAddin.Services
                 }
 
                 // 2b. Phụ kiện Ống điện / Ống thép LOD300 đa vật liệu (Hộp chia ngả 1-4, Conduit Body, Đầu nối Locknut+Bushing, Kẹp, Măng sông, Co/Tê đúc, Hộp kéo dây)
-                ElectricalLod300Kind accKind = ClassifyConduitAccessoryLod300(bUpper);
+                string cleanBUpper = bUpper.EndsWith("_WALL") ? bUpper.Substring(0, bUpper.Length - 5) : bUpper;
+                ElectricalLod300Kind accKind = ClassifyConduitAccessoryLod300(cleanBUpper);
                 if (accKind != ElectricalLod300Kind.None)
                 {
-                    bool isThreadedE258 = bUpper.Contains("DAUNOIREN") || bUpper.Contains("E258");
+                    bool isThreadedE258 = cleanBUpper.Contains("DAUNOIREN") || cleanBUpper.Contains("E258");
                     double bw = Math.Max(45.0, diam * 2.5);
                     double bd = bw;
                     double bh = Math.Max(40.0, diam * 1.65);
@@ -1526,15 +2796,42 @@ namespace TaiAiAddin.Services
 
                     if (accKind == ElectricalLod300Kind.PullBox)
                     {
+                        bool parsedSize = false;
+                        Match mBox = Regex.Match(cleanBUpper, @"(\d{2,3})\s*[X×]\s*(\d{2,3})");
+                        if (mBox.Success)
+                        {
+                            double pw, pd;
+                            if (double.TryParse(mBox.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pw) &&
+                                double.TryParse(mBox.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pd) &&
+                                pw >= 50.0 && pd >= 50.0)
+                            {
+                                bw = pw;
+                                bd = pd;
+                                bh = Math.Max(55.0, Math.Min(130.0, Math.Min(bw, bd) * 0.55));
+                                parsedSize = true;
+                            }
+                        }
                         Extents3d bext;
                         if (TryGetExtents(bref, out bext))
                         {
-                            bw = Math.Max(80.0, bext.MaxPoint.X - bext.MinPoint.X);
-                            bd = Math.Max(80.0, bext.MaxPoint.Y - bext.MinPoint.Y);
-                            bh = Math.Max(55.0, Math.Min(140.0, Math.Min(bw, bd) * 0.55));
+                            if (!parsedSize)
+                            {
+                                bw = Math.Max(70.0, bext.MaxPoint.X - bext.MinPoint.X);
+                                bd = Math.Max(70.0, bext.MaxPoint.Y - bext.MinPoint.Y);
+                                bh = Math.Max(55.0, Math.Min(130.0, Math.Min(bw, bd) * 0.55));
+                            }
                             cx = 0.5 * (bext.MinPoint.X + bext.MaxPoint.X);
                             cy = 0.5 * (bext.MinPoint.Y + bext.MaxPoint.Y);
                         }
+                    }
+
+                    bool isWallMount = (ov != null && ov.IsWallMounted) || bUpper.EndsWith("_WALL");
+                    if (isWallMount && accKind == ElectricalLod300Kind.PullBox)
+                    {
+                        // Dựng đứng 90° áp tường: giữ Width=W, Depth=Sâu (bh cũ), Height=D_gốc (bd cũ)
+                        double origDepth = bd;
+                        bd = bh;
+                        bh = origDepth;
                     }
 
                     seq++;
@@ -1545,7 +2842,7 @@ namespace TaiAiAddin.Services
                         System = Mep3DSystem.ElectricalAccessory,
                         Shape = Mep3DShapeType.Lod300Assembly,
                         LodKind = accKind,
-                        SubType = GetConduitAccessoryDisplayName(accKind, isSteel || isThreadedE258),
+                        SubType = GetConduitAccessoryDisplayName(accKind, isSteel || isThreadedE258) + (isWallMount ? " (Gắn tường)" : ""),
                         LayerName = bref.Layer,
                         BlockName = bName,
                         ColorHex = isSteel ? "#CBD5E1" : (isThreadedE258 ? "#94A3B8" : (isFlex ? "#FACC15" : "#FF9100")),
@@ -1557,6 +2854,7 @@ namespace TaiAiAddin.Services
                         ElevationText = FormatElevationText(elevMm),
                         HasExplicitElevation = hasEl,
                         IsSteel = isSteel || isThreadedE258,
+                        IsWallMounted = isWallMount,
                         ExcludeFromClash = true,
                         Center = new Mep3DPoint(cx, cy, elevMm),
                         RotationRad = bref.Rotation
@@ -2011,7 +3309,7 @@ namespace TaiAiAddin.Services
                 return ElectricalLod300Kind.ConduitBodyC;
             }
             if (bUpper.Contains("BOXCHIANGA") || bUpper.Contains("BOXTRON") || bUpper.Contains("V240") ||
-                bUpper.StartsWith("NTT-BOX-") || bUpper.StartsWith("NTT-HOPCHIADIEN"))
+                bUpper.Contains("NAPBOX") || bUpper.StartsWith("NTT-BOX-") || bUpper.StartsWith("NTT-HOPCHIADIEN"))
             {
                 if (bUpper.Contains("_1_") || bUpper.Contains("1NGA")) return ElectricalLod300Kind.RoundBox1;
                 if (bUpper.Contains("_2L_") || bUpper.Contains("2NGAVUONG")) return ElectricalLod300Kind.RoundBox2L;
@@ -2023,7 +3321,7 @@ namespace TaiAiAddin.Services
                 bUpper.Contains("DAUNOIHOP") || bUpper.Contains("DAURANG") || bUpper.Contains("CONNECTOR"))
                 return ElectricalLod300Kind.BoxConnector;
             if (bUpper.Contains("MANGSONG") || bUpper.Contains("KHOPNOI") ||
-                bUpper.Contains("NOICUNGRUOTGA") || bUpper.Contains("NOIFMC"))
+                bUpper.Contains("NOICUNGRUOTGA") || bUpper.Contains("NOIFMC") || bUpper.Contains("NOIGIAM"))
                 return ElectricalLod300Kind.Coupling;
             if (bUpper.Contains("KEPSKI") || bUpper.Contains("SKI"))
                 return ElectricalLod300Kind.ClampSki;
@@ -2037,7 +3335,8 @@ namespace TaiAiAddin.Services
                 return ElectricalLod300Kind.Elbow90;
             if (bUpper.Contains("TEDUC") || bUpper.Contains("_TE_"))
                 return ElectricalLod300Kind.TeeFitting;
-            if (bUpper.Contains("BOXKEODAY") || bUpper.Contains("PULLBOX") || bUpper.Contains("DEAM"))
+            if (bUpper.Contains("BOXVUONG") || bUpper.Contains("HOPVUONG") || bUpper.Contains("HOPNOI") ||
+                bUpper.Contains("BOXKEODAY") || bUpper.Contains("PULLBOX") || bUpper.Contains("DEAM"))
                 return ElectricalLod300Kind.PullBox;
             return ElectricalLod300Kind.None;
         }
@@ -2106,6 +3405,23 @@ namespace TaiAiAddin.Services
                 bool isFloor = ph >= 1400.0;
                 double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : (isFloor ? 0.0 : 1400.0);
 
+                string pSubType = isFloor ? ("Tủ điện đứng sàn " + bName) : ("Tủ điện treo tường " + bName);
+                string pColHex = "#CBD5E1";
+                if (bUpper.Contains("-MBA-")) { pSubType = "Máy biến áp (MBA)"; pColHex = "#64748B"; }
+                else if (bUpper.Contains("-RMU-")) { pSubType = "Tủ trung thế RMU 24kV"; pColHex = "#94A3B8"; }
+                else if (bUpper.Contains("-PCCC-")) { pSubType = "Tủ điều khiển bơm chữa cháy (PCCC)"; pColHex = "#DC2626"; }
+                else if (bUpper.Contains("-FACP-")) { pSubType = "Tủ trung tâm báo cháy (FACP)"; pColHex = "#DC2626"; }
+                else if (bUpper.Contains("-EMDB-")) { pSubType = "Tủ điện ưu tiên / khẩn cấp (EMDB)"; pColHex = "#EA580C"; }
+                else if (bUpper.Contains("-UPS-")) { pSubType = "Tủ UPS Online"; pColHex = "#334155"; }
+                else if (bUpper.Contains("-BATT-")) { pSubType = "Tủ ắc quy lưu điện (BATT)"; pColHex = "#334155"; }
+                else if (bUpper.Contains("-PV-")) { pSubType = "Tủ hòa lưới Solar PV"; pColHex = "#EAB308"; }
+                else if (bUpper.Contains("-RACK42U-")) { pSubType = "Tủ Rack mạng / Server 42U"; pColHex = "#1E293B"; }
+                else if (bUpper.Contains("-RACK12U-")) { pSubType = "Tủ Rack treo tường 12U"; pColHex = "#1E293B"; }
+                else if (bUpper.Contains("-DDC-")) { pSubType = "Tủ điều khiển BMS / DDC / HVAC"; pColHex = "#22C55E"; }
+                else if (bUpper.Contains("-MD-")) { pSubType = "Tủ công tơ điện lực (MD)"; pColHex = "#CBD5E1"; }
+                else if (bUpper.Contains("-EV-")) { pSubType = "Trụ sạc xe điện EV Charger"; pColHex = "#0EA5E9"; }
+                else if (bUpper.Contains("-IP65-")) { pSubType = "Tủ điện ngoài trời IP65 (mái che)"; pColHex = "#CBD5E1"; }
+
                 seq++;
                 Mep3DItem panel = new Mep3DItem
                 {
@@ -2114,10 +3430,10 @@ namespace TaiAiAddin.Services
                     System = Mep3DSystem.ElectricalEquipment,
                     Shape = Mep3DShapeType.Lod300Assembly,
                     LodKind = isFloor ? ElectricalLod300Kind.PanelFloor : ElectricalLod300Kind.PanelWall,
-                    SubType = isFloor ? ("Tủ điện đứng sàn " + bName) : ("Tủ điện treo tường " + bName),
+                    SubType = pSubType,
                     LayerName = bref.Layer,
                     BlockName = bName,
-                    ColorHex = "#CBD5E1",
+                    ColorHex = pColHex,
                     WidthMm = pw,
                     DepthMm = pd,
                     HeightMm = ph,
@@ -2200,10 +3516,17 @@ namespace TaiAiAddin.Services
                 return lgt;
             }
 
-            // 4. CÔNG TẮC ÂM TƯỜNG (EL +1.20m chuẩn TCVN)
+            // 4. CÔNG TẮC ÂM TƯỜNG (EL +1.20m chuẩn TCVN — Panasonic Wide 70x120mm)
             if (bUpper.Contains("CONGTAC") || bUpper.Contains("SWITCH"))
             {
                 double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 1200.0;
+                string swSub = "Công tắc âm tường";
+                if (bUpper.Contains("1HAT")) swSub = "Công tắc 1 hạt Panasonic Wide";
+                else if (bUpper.Contains("2HAT")) swSub = "Công tắc 2 hạt Panasonic Wide";
+                else if (bUpper.Contains("3HAT")) swSub = "Công tắc 3 hạt Panasonic Wide";
+                else if (bUpper.Contains("2CHIEU")) swSub = "Công tắc đảo chiều (cầu thang)";
+                else if (bUpper.Contains("20A")) swSub = "Công tắc 2 cực 20A (có đèn báo)";
+                else if (bUpper.Contains("DIMMER")) swSub = "Công tắc Dimmer / Chiết áp";
                 seq++;
                 Mep3DItem sw = new Mep3DItem
                 {
@@ -2212,11 +3535,11 @@ namespace TaiAiAddin.Services
                     System = Mep3DSystem.ElectricalEquipment,
                     Shape = Mep3DShapeType.Lod300Assembly,
                     LodKind = ElectricalLod300Kind.SwitchWall,
-                    SubType = "Công tắc âm tường (EL +1.20m)",
+                    SubType = swSub,
                     LayerName = bref.Layer,
                     BlockName = bName,
                     ColorHex = "#F8FAFC",
-                    WidthMm = 86.0,
+                    WidthMm = 70.0,
                     DepthMm = 50.0,
                     HeightMm = 120.0,
                     ElevationMm = elevMm,
@@ -2229,10 +3552,24 @@ namespace TaiAiAddin.Services
                 return sw;
             }
 
-            // 5. Ổ CẮM ÂM TƯỜNG (EL +0.30m chuẩn TCVN)
-            if (bUpper.Contains("OCAM") || bUpper.Contains("SOCKET"))
+            // 5. Ổ CẮM ĐIỆN & Ổ MẠNG RJ45 / TV / RJ11 (EL +0.30m / +1.20m IP55 / +0.00m Âm sàn)
+            if (bUpper.Contains("OCAM") || bUpper.Contains("SOCKET") || bUpper.Contains("OMANG") || bUpper.Contains("ODIEN") || bUpper.Contains("RJ45") || bUpper.Contains("RJ11"))
             {
-                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 300.0;
+                bool isFloorSock = bUpper.Contains("AMSAN");
+                bool isIp55 = bUpper.Contains("IP55") || bUpper.Contains("CHONGNUOC");
+                double defElev = isFloorSock ? 0.0 : (isIp55 ? 1200.0 : 300.0);
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : defElev;
+                string skSub = "Ổ cắm điện âm tường";
+                if (isFloorSock) skSub = "Ổ cắm âm sàn đôi + RJ45";
+                else if (isIp55) skSub = "Ổ cắm chống nước IP55";
+                else if (bUpper.Contains("RJ45-DOI")) skSub = "Ổ mạng đôi 2×RJ45 Cat6";
+                else if (bUpper.Contains("RJ45") || bUpper.Contains("OMANG")) skSub = "Ổ mạng đơn RJ45 Cat6";
+                else if (bUpper.Contains("-TV")) skSub = "Ổ cắm Tivi đồng trục (TV)";
+                else if (bUpper.Contains("RJ11")) skSub = "Ổ điện thoại RJ11";
+                else if (bUpper.Contains("USB")) skSub = "Ổ cắm đôi 3 cực + USB-A/C";
+                else if (bUpper.Contains("DON3CUC")) skSub = "Ổ cắm đơn 3 cực có tiếp địa";
+                else if (bUpper.Contains("DOI3CUC")) skSub = "Ổ cắm đôi 3 cực có tiếp địa";
+
                 seq++;
                 Mep3DItem sk = new Mep3DItem
                 {
@@ -2241,13 +3578,13 @@ namespace TaiAiAddin.Services
                     System = Mep3DSystem.ElectricalEquipment,
                     Shape = Mep3DShapeType.Lod300Assembly,
                     LodKind = ElectricalLod300Kind.SocketWall,
-                    SubType = "Ổ cắm điện âm tường (EL +0.30m)",
+                    SubType = skSub,
                     LayerName = bref.Layer,
                     BlockName = bName,
-                    ColorHex = "#F8FAFC",
-                    WidthMm = 120.0,
-                    DepthMm = 50.0,
-                    HeightMm = 86.0,
+                    ColorHex = isFloorSock ? "#CBD5E1" : (isIp55 ? "#94A3B8" : "#F8FAFC"),
+                    WidthMm = isFloorSock ? 120.0 : (isIp55 ? 86.0 : 70.0),
+                    DepthMm = isFloorSock ? 120.0 : 50.0,
+                    HeightMm = isFloorSock ? 60.0 : (isIp55 ? 86.0 : 120.0),
                     ElevationMm = elevMm,
                     ElevationText = FormatElevationText(elevMm),
                     HasExplicitElevation = (ov != null && ov.HasElevation),
@@ -2472,6 +3809,20 @@ namespace TaiAiAddin.Services
                 {
                     hint.ElevationMm = elMm;
                     hint.HasElevation = true;
+                    any = true;
+                }
+            }
+
+            // Chuyển cao độ Z1→Z2 (VD: ĐÁ Z XUỐNG (+3.20m→+2.20m, L=1.17m) hoặc LÊN Ø20 (+2.20m→+3.20m))
+            Match mZ = Regex.Match(s, @"([+-]?\d+(?:[.,]\d+)?\s*m?)\s*(?:→|->|=>)\s*([+-]?\d+(?:[.,]\d+)?\s*m?)", RegexOptions.IgnoreCase);
+            if (mZ.Success)
+            {
+                double z1, z2;
+                if (TryParseElevationMm(mZ.Groups[1].Value, out z1) && TryParseElevationMm(mZ.Groups[2].Value, out z2))
+                {
+                    hint.Z1Mm = z1;
+                    hint.Z2Mm = z2;
+                    hint.HasZTransition = true;
                     any = true;
                 }
             }

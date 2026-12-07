@@ -442,6 +442,192 @@ namespace TaiAiAddin.Services
             return img;
         }
 
+        /// <summary>
+        /// Dự phòng dựng ảnh 2D trực tiếp từ hình học ModelSpace của file DWG bằng Side Database (gọi trên Main Thread STA)
+        /// khi file DWG không có ảnh bitmap nhúng (xóa sổ hoàn toàn thông báo "File DWG không có ảnh nhúng").
+        /// </summary>
+        public static BitmapImage RenderDwg2DGeometryThumbnailOnMainThread(string dwgFilePath)
+        {
+            if (string.IsNullOrEmpty(dwgFilePath) || !File.Exists(dwgFilePath)) return null;
+            BitmapImage cached;
+            if (_thumbCache.TryGetValue(dwgFilePath, out cached) && cached != null)
+                return cached;
+
+            try
+            {
+                List<double[]> segs = new List<double[]>(); // x1, y1, x2, y2, aci
+                List<double[]> circles = new List<double[]>(); // cx, cy, r, aci
+                List<double[]> tris = new List<double[]>(); // x1,y1,x2,y2,x3,y3,aci
+                double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+
+                using (Database sideDb = new Database(false, true))
+                {
+                    sideDb.ReadDwgFile(dwgFilePath, FileOpenMode.OpenForReadAndAllShare, true, "");
+                    using (Transaction tr = sideDb.TransactionManager.StartTransaction())
+                    {
+                        BlockTable bt = (BlockTable)tr.GetObject(sideDb.BlockTableId, OpenMode.ForRead);
+                        BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                        int count = 0;
+                        foreach (ObjectId id in ms)
+                        {
+                            if (++count > 800) break;
+                            Entity ent = tr.GetObject(id, OpenMode.ForRead, false) as Entity;
+                            if (ent == null || ent.IsErased) continue;
+                            short aci = (short)ent.ColorIndex;
+
+                            Line ln = ent as Line;
+                            if (ln != null)
+                            {
+                                segs.Add(new double[] { ln.StartPoint.X, ln.StartPoint.Y, ln.EndPoint.X, ln.EndPoint.Y, aci });
+                                UpdateMinMax(ln.StartPoint.X, ln.StartPoint.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                UpdateMinMax(ln.EndPoint.X, ln.EndPoint.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                continue;
+                            }
+
+                            Polyline pl = ent as Polyline;
+                            if (pl != null && pl.NumberOfVertices >= 2)
+                            {
+                                int nv = pl.NumberOfVertices;
+                                int segCount = pl.Closed ? nv : (nv - 1);
+                                for (int i = 0; i < segCount; i++)
+                                {
+                                    Autodesk.AutoCAD.Geometry.Point2d p1 = pl.GetPoint2dAt(i);
+                                    Autodesk.AutoCAD.Geometry.Point2d p2 = pl.GetPoint2dAt((i + 1) % nv);
+                                    segs.Add(new double[] { p1.X, p1.Y, p2.X, p2.Y, aci });
+                                    UpdateMinMax(p1.X, p1.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                    UpdateMinMax(p2.X, p2.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                }
+                                continue;
+                            }
+
+                            Circle cir = ent as Circle;
+                            if (cir != null && cir.Radius > 1e-3)
+                            {
+                                circles.Add(new double[] { cir.Center.X, cir.Center.Y, cir.Radius, aci });
+                                UpdateMinMax(cir.Center.X - cir.Radius, cir.Center.Y - cir.Radius, ref minX, ref minY, ref maxX, ref maxY);
+                                UpdateMinMax(cir.Center.X + cir.Radius, cir.Center.Y + cir.Radius, ref minX, ref minY, ref maxX, ref maxY);
+                                continue;
+                            }
+
+                            Solid sol = ent as Solid;
+                            if (sol != null)
+                            {
+                                Autodesk.AutoCAD.Geometry.Point3d p0 = sol.GetPointAt(0);
+                                Autodesk.AutoCAD.Geometry.Point3d p1 = sol.GetPointAt(1);
+                                Autodesk.AutoCAD.Geometry.Point3d p2 = sol.GetPointAt(2);
+                                tris.Add(new double[] { p0.X, p0.Y, p1.X, p1.Y, p2.X, p2.Y, aci });
+                                UpdateMinMax(p0.X, p0.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                UpdateMinMax(p1.X, p1.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                UpdateMinMax(p2.X, p2.Y, ref minX, ref minY, ref maxX, ref maxY);
+                                continue;
+                            }
+                        }
+                        tr.Commit();
+                    }
+                }
+
+                if (minX >= maxX || minY >= maxY) return null;
+
+                int imgW = 320, imgH = 220;
+                double pad = 22.0;
+                double spanX = Math.Max(1.0, maxX - minX);
+                double spanY = Math.Max(1.0, maxY - minY);
+                double sc = Math.Min((imgW - 2.0 * pad) / spanX, (imgH - 2.0 * pad) / spanY);
+                double offX = (imgW - spanX * sc) * 0.5 - minX * sc;
+                double offY = (imgH - spanY * sc) * 0.5 + maxY * sc;
+
+                System.Windows.Media.DrawingVisual dv = new System.Windows.Media.DrawingVisual();
+                using (System.Windows.Media.DrawingContext dc = dv.RenderOpen())
+                {
+                    dc.DrawRectangle(
+                        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(13, 17, 26)),
+                        null, new System.Windows.Rect(0, 0, imgW, imgH));
+
+                    for (int i = 0; i < tris.Count; i++)
+                    {
+                        double[] t = tris[i];
+                        System.Windows.Media.Color c = AciToWpfColor((short)t[6]);
+                        c.A = 95;
+                        System.Windows.Media.StreamGeometry sg = new System.Windows.Media.StreamGeometry();
+                        using (System.Windows.Media.StreamGeometryContext sgc = sg.Open())
+                        {
+                            sgc.BeginFigure(new System.Windows.Point(t[0] * sc + offX, offY - t[1] * sc), true, true);
+                            sgc.LineTo(new System.Windows.Point(t[2] * sc + offX, offY - t[3] * sc), true, false);
+                            sgc.LineTo(new System.Windows.Point(t[4] * sc + offX, offY - t[5] * sc), true, false);
+                        }
+                        sg.Freeze();
+                        dc.DrawGeometry(new System.Windows.Media.SolidColorBrush(c), null, sg);
+                    }
+
+                    for (int i = 0; i < segs.Count; i++)
+                    {
+                        double[] s = segs[i];
+                        System.Windows.Media.Pen pen = new System.Windows.Media.Pen(
+                            new System.Windows.Media.SolidColorBrush(AciToWpfColor((short)s[4])), 1.4);
+                        dc.DrawLine(pen,
+                            new System.Windows.Point(s[0] * sc + offX, offY - s[1] * sc),
+                            new System.Windows.Point(s[2] * sc + offX, offY - s[3] * sc));
+                    }
+
+                    for (int i = 0; i < circles.Count; i++)
+                    {
+                        double[] c = circles[i];
+                        System.Windows.Media.Pen pen = new System.Windows.Media.Pen(
+                            new System.Windows.Media.SolidColorBrush(AciToWpfColor((short)c[3])), 1.4);
+                        dc.DrawEllipse(null, pen,
+                            new System.Windows.Point(c[0] * sc + offX, offY - c[1] * sc),
+                            c[2] * sc, c[2] * sc);
+                    }
+                }
+
+                RenderTargetBitmap rtb = new RenderTargetBitmap(imgW, imgH, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                PngBitmapEncoder enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    enc.Save(ms);
+                    ms.Position = 0;
+                    BitmapImage bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    _thumbCache[dwgFilePath] = bmp;
+                    return bmp;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void UpdateMinMax(double x, double y, ref double minX, ref double minY, ref double maxX, ref double maxY)
+        {
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+        }
+
+        private static System.Windows.Media.Color AciToWpfColor(short aci)
+        {
+            switch (aci)
+            {
+                case 1: return System.Windows.Media.Color.FromRgb(239, 68, 68);
+                case 2: return System.Windows.Media.Color.FromRgb(250, 204, 21);
+                case 3: return System.Windows.Media.Color.FromRgb(34, 197, 94);
+                case 4: return System.Windows.Media.Color.FromRgb(0, 229, 255);
+                case 5: return System.Windows.Media.Color.FromRgb(59, 130, 246);
+                case 6: return System.Windows.Media.Color.FromRgb(217, 70, 239);
+                case 8: return System.Windows.Media.Color.FromRgb(148, 163, 184);
+                case 30: return System.Windows.Media.Color.FromRgb(255, 145, 0);
+                default: return System.Windows.Media.Color.FromRgb(226, 232, 240);
+            }
+        }
+
         private static byte[] ExtractDwgThumbnailBytes(string dwgPath)
         {
             try
@@ -640,6 +826,219 @@ namespace TaiAiAddin.Services
             try { AppDomain.CurrentDomain.SetData(PendingBlockSlot, packed); } catch { }
         }
 
+        private const string PendingInsertOptsSlot = "NTT_QUICK_BLK_OPTS";
+
+        public static void SetPendingInsertOptions(double rotDeg, string elevText, bool wallMounted = false)
+        {
+            try
+            {
+                string packed = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.##}|{1}|{2}",
+                    rotDeg, (elevText ?? "Mặc định").Replace("|", "").Trim(), wallMounted ? "WALL" : "FLAT");
+                AppDomain.CurrentDomain.SetData(PendingInsertOptsSlot, packed);
+            }
+            catch { }
+        }
+
+        private static void ReadPendingInsertOptions(out double rotDeg, out string elevText, out bool wallMounted)
+        {
+            rotDeg = 0.0;
+            elevText = "Mặc định";
+            wallMounted = false;
+            try
+            {
+                string packed = AppDomain.CurrentDomain.GetData(PendingInsertOptsSlot) as string;
+                if (string.IsNullOrEmpty(packed)) return;
+                string[] p = packed.Split('|');
+                double r;
+                if (p.Length >= 1 && double.TryParse(p[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out r))
+                    rotDeg = r;
+                if (p.Length >= 2 && !string.IsNullOrWhiteSpace(p[1]))
+                    elevText = p[1].Trim();
+                if (p.Length >= 3 && string.Equals(p[2], "WALL", StringComparison.OrdinalIgnoreCase))
+                    wallMounted = true;
+            }
+            catch { }
+        }
+
+        private static bool TryParseQuickElevationMm(string text, out double elevMm)
+        {
+            elevMm = 0.0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string s = text.Trim();
+            if (s.IndexOf("mặc định", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                s.IndexOf("mac dinh", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                s.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            bool isMm = s.EndsWith("mm", StringComparison.OrdinalIgnoreCase);
+            bool isM = !isMm && s.EndsWith("m", StringComparison.OrdinalIgnoreCase);
+            s = Regex.Replace(s, @"(?i)mm|m", "").Replace(",", ".").Trim();
+            double val;
+            if (!double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val))
+                return false;
+            if (isMm) { elevMm = val; return true; }
+            if (isM || Math.Abs(val) <= 50.0) { elevMm = val * 1000.0; return true; }
+            elevMm = val;
+            return true;
+        }
+
+        /// <summary>
+        /// Kiểm tra xem tên block có phải là hộp box điện (hộp vuông, hộp tròn chia ngả, hộp kéo dây, đế âm, hộp thép...).
+        /// </summary>
+        public static bool IsAnyElectricalBoxBlock(string blockName)
+        {
+            if (string.IsNullOrEmpty(blockName)) return false;
+            string up = blockName.Trim().ToUpperInvariant();
+            if (up.EndsWith("_WALL")) up = up.Substring(0, up.Length - 5);
+            return up.Contains("BOXVUONG") || up.Contains("BOXKEODAY") || up.Contains("BOXCHIANGA") ||
+                   up.Contains("BOXTRON") || up.Contains("NAPBOX") || up.Contains("DEAM") ||
+                   up.Contains("PULLBOX") || up.StartsWith("NTT-BOX-") || up.StartsWith("NTT-HOPCHIADIEN");
+        }
+
+        /// <summary>
+        /// Tạo/lấy Block 2D mặt đỉnh nhìn từ trên xuống (*_WALL) cho mọi dạng hộp box khi gắn tường:
+        /// 2 viền chữ nhật đồng tâm (W × Sâu) + vòng tròn đột lỗ tâm + 3 điểm DBPoint (OSNAP NODE) tại tâm & 2 cạnh bên.
+        /// </summary>
+        public static ObjectId EnsureWallMountedBoxBlock(Database db, Transaction tr, string baseBlockName, ObjectId baseBtrId)
+        {
+            if (db == null || tr == null || string.IsNullOrEmpty(baseBlockName)) return baseBtrId;
+            string cleanBase = baseBlockName.EndsWith("_WALL", StringComparison.OrdinalIgnoreCase)
+                ? baseBlockName.Substring(0, baseBlockName.Length - 5)
+                : baseBlockName;
+            string wallName = cleanBase + "_WALL";
+
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (bt.Has(wallName)) return bt[wallName];
+
+            // Xác định kích thước W × Sâu (mm) từ tên block hoặc extents gốc
+            double w = 100.0, dOrig = 100.0;
+            bool parsed = false;
+            Match m2 = Regex.Match(cleanBase.ToUpperInvariant(), @"(\d{2,3})\s*[X×]\s*(\d{2,3})");
+            if (m2.Success)
+            {
+                double pw, pd;
+                if (double.TryParse(m2.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pw) &&
+                    double.TryParse(m2.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pd) &&
+                    pw >= 40.0 && pd >= 40.0)
+                {
+                    w = pw; dOrig = pd; parsed = true;
+                }
+            }
+            if (!parsed && !baseBtrId.IsNull)
+            {
+                try
+                {
+                    BlockTableRecord baseBtr = tr.GetObject(baseBtrId, OpenMode.ForRead) as BlockTableRecord;
+                    if (baseBtr != null)
+                    {
+                        double mnX = double.MaxValue, mxX = double.MinValue, mnY = double.MaxValue, mxY = double.MinValue;
+                        bool ok = false;
+                        foreach (ObjectId eid in baseBtr)
+                        {
+                            Entity e = tr.GetObject(eid, OpenMode.ForRead) as Entity;
+                            if (e == null || !e.Visible || e is DBText || e is MText || e is DBPoint || e is AttributeDefinition) continue;
+                            try
+                            {
+                                Extents3d ex = e.GeometricExtents;
+                                if (ex.MinPoint.X < mnX) mnX = ex.MinPoint.X;
+                                if (ex.MaxPoint.X > mxX) mxX = ex.MaxPoint.X;
+                                if (ex.MinPoint.Y < mnY) mnY = ex.MinPoint.Y;
+                                if (ex.MaxPoint.Y > mxY) mxY = ex.MaxPoint.Y;
+                                ok = true;
+                            }
+                            catch { }
+                        }
+                        if (ok && mxX > mnX + 15.0 && mxY > mnY + 15.0)
+                        {
+                            w = Math.Max(55.0, Math.Min(400.0, mxX - mnX));
+                            dOrig = Math.Max(55.0, Math.Min(400.0, mxY - mnY));
+                        }
+                    }
+                }
+                catch { }
+            }
+            double depth = Math.Max(48.0, Math.Min(130.0, Math.Min(w, dOrig) * 0.55));
+            double hw = w * 0.5, hd = depth * 0.5;
+            double wallThk = Math.Max(2.5, Math.Min(5.0, depth * 0.07));
+            double rHole = Math.Max(8.0, Math.Min(12.5, depth * 0.27));
+
+            bt.UpgradeOpen();
+            BlockTableRecord btr = new BlockTableRecord();
+            btr.Name = wallName;
+            btr.Origin = Point3d.Origin;
+            ObjectId wallBtrId = bt.Add(btr);
+            tr.AddNewlyCreatedDBObject(btr, true);
+
+            // 1. Viền ngoài đỉnh hộp (W × Sâu)
+            Polyline outer = new Polyline(4);
+            outer.AddVertexAt(0, new Point2d(-hw, -hd), 0, 0, 0);
+            outer.AddVertexAt(1, new Point2d(hw, -hd), 0, 0, 0);
+            outer.AddVertexAt(2, new Point2d(hw, hd), 0, 0, 0);
+            outer.AddVertexAt(3, new Point2d(-hw, hd), 0, 0, 0);
+            outer.Closed = true;
+            outer.Layer = "0";
+            outer.Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByLayer, 256);
+            btr.AppendEntity(outer);
+            tr.AddNewlyCreatedDBObject(outer, true);
+
+            // 2. Viền trong thể hiện chiều dày thành hộp
+            double iw = Math.Max(5.0, hw - wallThk);
+            double id = Math.Max(5.0, hd - wallThk);
+            Polyline inner = new Polyline(4);
+            inner.AddVertexAt(0, new Point2d(-iw, -id), 0, 0, 0);
+            inner.AddVertexAt(1, new Point2d(iw, -id), 0, 0, 0);
+            inner.AddVertexAt(2, new Point2d(iw, id), 0, 0, 0);
+            inner.AddVertexAt(3, new Point2d(-iw, id), 0, 0, 0);
+            inner.Closed = true;
+            inner.Layer = "0";
+            inner.Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByLayer, 256);
+            btr.AppendEntity(inner);
+            tr.AddNewlyCreatedDBObject(inner, true);
+
+            // 3. Vòng tròn lỗ đột ống ở chính giữa mặt đỉnh
+            Circle hole = new Circle(Point3d.Origin, Vector3d.ZAxis, rHole);
+            hole.Layer = "0";
+            hole.Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByLayer, 256);
+            btr.AppendEntity(hole);
+            tr.AddNewlyCreatedDBObject(hole, true);
+
+            // 4. Duy nhất 1 điểm DBPoint (OSNAP NODE) ngay tâm lỗ đột trên đỉnh hộp để ống từ trên cắm thẳng xuống
+            DBPoint pt = new DBPoint(Point3d.Origin);
+            pt.Layer = "0";
+            pt.Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByLayer, 256);
+            btr.AppendEntity(pt);
+            tr.AddNewlyCreatedDBObject(pt, true);
+
+            return wallBtrId;
+        }
+
+        private static void StampBlock3DElevationXData(Database db, Transaction tr, Entity ent, bool hasElev, double elevMm, bool wallMounted)
+        {
+            if (db == null || tr == null || ent == null) return;
+            if (!hasElev && !wallMounted) return;
+            try
+            {
+                RegAppTable rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
+                if (!rat.Has(Mep3DExtractorService.RegAppMep3D))
+                {
+                    rat.UpgradeOpen();
+                    RegAppTableRecord rec = new RegAppTableRecord();
+                    rec.Name = Mep3DExtractorService.RegAppMep3D;
+                    rat.Add(rec);
+                    tr.AddNewlyCreatedDBObject(rec, true);
+                }
+                string elTok = hasElev ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.##}", elevMm) : "AUTO";
+                string payload = wallMounted ? ("M3D|" + elTok + "|WALL") : ("M3D|" + elTok);
+                using (ResultBuffer rb = new ResultBuffer(
+                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, Mep3DExtractorService.RegAppMep3D),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, payload)))
+                {
+                    ent.XData = rb;
+                }
+            }
+            catch { }
+        }
+
         public static QuickBlockItem PeekPendingBlock()
         {
             try
@@ -813,7 +1212,12 @@ namespace TaiAiAddin.Services
             List<ConduitService.CachedSquareBox> sqBoxes = isSmartConduitConn ? ConduitService.ScanAllSquareBoxes(db, true) : null;
 
             double scale = 1.0;
-            double rotDeg = 0.0;
+            double rotDeg;
+            string elevText;
+            bool wallMounted;
+            ReadPendingInsertOptions(out rotDeg, out elevText, out wallMounted);
+            double customElevMm;
+            bool hasCustomElev = TryParseQuickElevationMm(elevText, out customElevMm);
             bool mirrorX = false;
             bool useCurrentLayer = string.IsNullOrEmpty(item.DefaultLayer);
 
@@ -852,11 +1256,17 @@ namespace TaiAiAddin.Services
                 while (true)
                 {
                     string layDesc = useCurrentLayer ? "Hiện hành" : item.DefaultLayer;
+                    string elDesc = hasCustomElev
+                        ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:+0.00;-0.00;+0.00}m", customElevMm / 1000.0)
+                        : "Mặc định";
                     PromptPointOptions ppo = new PromptPointOptions(string.Format(
-                        "\n[CHÈN BLOCK: {0} | Scale={1:0.##} | Góc={2:0.#}° | Mirror={3} | Layer={4}] Click điểm đặt (ESC thoát) [Scale/Xoay/Mirror/Layer]: ",
-                        item.DisplayName, scale, rotDeg, mirrorX ? "BẬT" : "TẮT", layDesc));
-                    ppo.Keywords.Add("Scale");
+                        "\n[CHÈN BLOCK: {0} | Góc={1:0.#}° | {2} | EL={3} | Scale={4:0.##} | Layer={5}] Click điểm đặt (ESC thoát) [Xoay90/Dung/Xoay/CaoDo/Scale/Mirror/Layer]: ",
+                        item.DisplayName, rotDeg, wallMounted ? "ĐỨNG-TƯỜNG" : "NGANG-TRẦN", elDesc, scale, layDesc));
+                    ppo.Keywords.Add("Xoay90");
+                    ppo.Keywords.Add("Dung");
                     ppo.Keywords.Add("Xoay");
+                    ppo.Keywords.Add("CaoDo");
+                    ppo.Keywords.Add("Scale");
                     ppo.Keywords.Add("Mirror");
                     ppo.Keywords.Add("Layer");
 
@@ -864,7 +1274,46 @@ namespace TaiAiAddin.Services
                     if (ppr.Status == PromptStatus.Keyword)
                     {
                         string kw = ppr.StringResult.ToUpperInvariant();
-                        if (kw == "SCALE")
+                        if (kw == "XOAY90")
+                        {
+                            rotDeg = (rotDeg + 90.0) % 360.0;
+                            ed.WriteMessage(string.Format("\n[CHÈN BLOCK] Đã xoay nhanh +90° → Góc hiện tại = {0:0.#}°.", rotDeg));
+                        }
+                        else if (kw == "DUNG")
+                        {
+                            wallMounted = !wallMounted;
+                            ed.WriteMessage(wallMounted
+                                ? "\n[CHÈN BLOCK] Đã chuyển sang chế độ DỰNG ĐỨNG (Gắn tường — 2D mặt đỉnh hộp + 3D dựng đứng 90°)."
+                                : "\n[CHÈN BLOCK] Đã chuyển về chế độ NẰM NGANG (Gắn trần mặc định).");
+                        }
+                        else if (kw == "CAODO")
+                        {
+                            PromptStringOptions pso = new PromptStringOptions("\nNhập cao độ EL mới (VD: +3.20m, +1.50m, hoặc gõ MD về mặc định): ");
+                            pso.AllowSpaces = true;
+                            PromptResult prs = ed.GetString(pso);
+                            if (prs.Status == PromptStatus.OK)
+                            {
+                                string inp = (prs.StringResult ?? "").Trim();
+                                if (string.IsNullOrEmpty(inp) || inp.Equals("MD", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    hasCustomElev = false;
+                                    elevText = "Mặc định";
+                                    ed.WriteMessage("\n[CHÈN BLOCK] Đã đặt cao độ về Mặc định (theo chuẩn TCVN).");
+                                }
+                                else if (TryParseQuickElevationMm(inp, out customElevMm))
+                                {
+                                    hasCustomElev = true;
+                                    elevText = inp;
+                                    ed.WriteMessage(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                        "\n[CHÈN BLOCK] Đã chọn cao độ EL = {0:+0.00;-0.00;+0.00}m.", customElevMm / 1000.0));
+                                }
+                                else
+                                {
+                                    ed.WriteMessage("\n[CHÈN BLOCK] Cao độ không hợp lệ — giữ nguyên giá trị cũ.");
+                                }
+                            }
+                        }
+                        else if (kw == "SCALE")
                         {
                             PromptDoubleOptions pdo = new PromptDoubleOptions("\nNhập tỷ lệ Scale mới (> 0): ");
                             pdo.DefaultValue = scale;
@@ -945,9 +1394,17 @@ namespace TaiAiAddin.Services
                         BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
                         BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
-                        BlockReference br = new BlockReference(posWcs, btrId);
+                        ObjectId targetBtrId = btrId;
+                        bool useWallTopBlock = wallMounted && IsAnyElectricalBoxBlock(item.BlockName);
+                        if (useWallTopBlock)
+                        {
+                            targetBtrId = EnsureWallMountedBoxBlock(db, tr, item.BlockName, btrId);
+                        }
+
+                        BlockReference br = new BlockReference(posWcs, targetBtrId);
                         br.Rotation = finalRot;
-                        br.ScaleFactors = new Scale3d(mirrorX ? -scale : scale, scale, scale);
+                        double scaleY = (wallMounted && !useWallTopBlock) ? (scale * 0.55) : scale;
+                        br.ScaleFactors = new Scale3d(mirrorX ? -scale : scale, scaleY, scale);
                         if (!useCurrentLayer && !string.IsNullOrEmpty(item.DefaultLayer))
                         {
                             EnsureLayerSimple(db, tr, item.DefaultLayer);
@@ -955,6 +1412,11 @@ namespace TaiAiAddin.Services
                         }
                         ms.AppendEntity(br);
                         tr.AddNewlyCreatedDBObject(br, true);
+
+                        if (hasCustomElev || wallMounted)
+                        {
+                            StampBlock3DElevationXData(db, tr, br, hasCustomElev, customElevMm, wallMounted);
+                        }
 
                         // Sao chép AttributeDefinition nếu Block có thuộc tính
                         BlockTableRecord btrDef = tr.GetObject(btrId, OpenMode.ForRead) as BlockTableRecord;

@@ -8,6 +8,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Text.RegularExpressions;
 using Autodesk.AutoCAD.ApplicationServices;
 using TaiAiAddin.Models;
 using TaiAiAddin.Services;
@@ -22,6 +24,15 @@ namespace TaiAiAddin.Views
         private List<QuickBlockItem> _allLibItems = new List<QuickBlockItem>();
         private List<QuickBlockItem> _drawingItems = new List<QuickBlockItem>();
         private int _thumbRequestSeq = 0;
+        private bool _is3DPreviewMode = false;
+        private bool _isOrbiting3D = false;
+        private Point _lastMouse3D;
+        private double _orbitYaw = -0.65;
+        private double _orbitPitch = 0.42;
+        private double _orbitDist = 2.4;
+        private Point3D _orbitTarget = new Point3D(0, 0, 0.5);
+        private double _selectedRotDeg = 0.0;
+        private bool _isWallMounted = false;
 
         public QuickBlockSearchDialog(string initialCategory, string initialSubCategory)
         {
@@ -286,10 +297,29 @@ namespace TaiAiAddin.Views
             if (item.IsFromDrawing || string.IsNullOrEmpty(item.FilePath))
             {
                 imgPreview.Source = null;
-                pnlPreviewEmpty.Visibility = Visibility.Visible;
-                txtPreviewPlaceholder.Text = "Block nội bộ trong bản vẽ";
+                if (_is3DPreviewMode)
+                {
+                    RenderSelected3DPreview(item);
+                }
+                else
+                {
+                    vp3dPreview.Visibility = Visibility.Collapsed;
+                    txt3dHint.Visibility = Visibility.Collapsed;
+                    pnlPreviewEmpty.Visibility = Visibility.Visible;
+                    txtPreviewPlaceholder.Text = "Block nội bộ trong bản vẽ";
+                }
                 return;
             }
+
+            if (_is3DPreviewMode)
+            {
+                RenderSelected3DPreview(item);
+                return;
+            }
+
+            vp3dPreview.Visibility = Visibility.Collapsed;
+            txt3dHint.Visibility = Visibility.Collapsed;
+            imgPreview.Visibility = Visibility.Visible;
 
             string pathCopy = item.FilePath;
             imgPreview.Source = null;
@@ -301,7 +331,12 @@ namespace TaiAiAddin.Views
                 BitmapImage bmp = QuickBlockLibraryService.GetDwgThumbnail(pathCopy);
                 this.Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (seq != _thumbRequestSeq) return;
+                    if (seq != _thumbRequestSeq || _is3DPreviewMode) return;
+                    if (bmp == null)
+                    {
+                        // Dự phòng dựng ảnh 2D trực tiếp từ hình học ModelSpace trên Main Thread STA
+                        bmp = QuickBlockLibraryService.RenderDwg2DGeometryThumbnailOnMainThread(pathCopy);
+                    }
                     if (bmp != null)
                     {
                         imgPreview.Source = bmp;
@@ -311,16 +346,311 @@ namespace TaiAiAddin.Views
                     {
                         imgPreview.Source = null;
                         pnlPreviewEmpty.Visibility = Visibility.Visible;
-                        txtPreviewPlaceholder.Text = "File DWG không có ảnh nhúng";
+                        txtPreviewPlaceholder.Text = "Không đọc được hình học DWG";
                     }
                 }));
             });
+        }
+
+        private void BtnMode2D_Click(object sender, RoutedEventArgs e)
+        {
+            _is3DPreviewMode = false;
+            UpdatePreviewModeButtons();
+            QuickBlockItem cur = lstBlocks.SelectedItem as QuickBlockItem;
+            if (cur != null) UpdatePreview(cur);
+        }
+
+        private void BtnMode3D_Click(object sender, RoutedEventArgs e)
+        {
+            _is3DPreviewMode = true;
+            UpdatePreviewModeButtons();
+            QuickBlockItem cur = lstBlocks.SelectedItem as QuickBlockItem;
+            if (cur != null) RenderSelected3DPreview(cur);
+        }
+
+        private void UpdatePreviewModeButtons()
+        {
+            if (btnMode2D == null || btnMode3D == null) return;
+            btnMode2D.Background = _is3DPreviewMode ? Brushes.Transparent : new SolidColorBrush(Color.FromRgb(0, 229, 255));
+            btnMode2D.Foreground = _is3DPreviewMode ? new SolidColorBrush(Color.FromRgb(148, 163, 184)) : new SolidColorBrush(Color.FromRgb(11, 17, 32));
+            btnMode3D.Background = _is3DPreviewMode ? new SolidColorBrush(Color.FromRgb(0, 229, 255)) : Brushes.Transparent;
+            btnMode3D.Foreground = _is3DPreviewMode ? new SolidColorBrush(Color.FromRgb(11, 17, 32)) : new SolidColorBrush(Color.FromRgb(148, 163, 184));
+        }
+
+        private void RenderSelected3DPreview(QuickBlockItem item)
+        {
+            imgPreview.Visibility = Visibility.Collapsed;
+            if (item == null)
+            {
+                vp3dPreview.Visibility = Visibility.Collapsed;
+                txt3dHint.Visibility = Visibility.Collapsed;
+                pnlPreviewEmpty.Visibility = Visibility.Visible;
+                txtPreviewPlaceholder.Text = "Chọn 1 Block để xem 3D";
+                return;
+            }
+
+            Mep3DItem m3d = BuildPreviewMep3DItem(item, _isWallMounted);
+            if (m3d == null)
+            {
+                vp3dPreview.Visibility = Visibility.Collapsed;
+                txt3dHint.Visibility = Visibility.Collapsed;
+                pnlPreviewEmpty.Visibility = Visibility.Visible;
+                txtPreviewPlaceholder.Text = "Block 2D thuần (chuyển sang 📐 2D để xem)";
+                return;
+            }
+
+            List<Lod300Part> parts = ElectricalLod300MeshBuilder.BuildParts(m3d, 3600.0);
+            if (parts == null || parts.Count == 0)
+            {
+                vp3dPreview.Visibility = Visibility.Collapsed;
+                txt3dHint.Visibility = Visibility.Collapsed;
+                pnlPreviewEmpty.Visibility = Visibility.Visible;
+                txtPreviewPlaceholder.Text = "Block chưa có mô hình 3D LOD300";
+                return;
+            }
+
+            Model3DGroup grp = new Model3DGroup();
+            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+            double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                Lod300Part p = parts[i];
+                MeshGeometry3D mesh = (p.Type == Lod300PrimType.Cylinder)
+                    ? CreateCylinderMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.EndX, p.EndY, p.EndZ, p.Radius, Math.Max(8, p.Sides))
+                    : CreateBoxMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.SizeX, p.SizeY, p.SizeZ);
+                if (mesh == null) continue;
+
+                Rect3D b = mesh.Bounds;
+                if (!b.IsEmpty)
+                {
+                    if (b.X < minX) minX = b.X;
+                    if (b.Y < minY) minY = b.Y;
+                    if (b.Z < minZ) minZ = b.Z;
+                    if (b.X + b.SizeX > maxX) maxX = b.X + b.SizeX;
+                    if (b.Y + b.SizeY > maxY) maxY = b.Y + b.SizeY;
+                    if (b.Z + b.SizeZ > maxZ) maxZ = b.Z + b.SizeZ;
+                }
+
+                Color col = Colors.LightSteelBlue;
+                try { col = (Color)ColorConverter.ConvertFromString(p.ColorHex ?? "#CBD5E1"); } catch { }
+                Material mat = p.IsEmissive
+                    ? (Material)new EmissiveMaterial(new SolidColorBrush(col))
+                    : (Material)new DiffuseMaterial(new SolidColorBrush(col));
+                GeometryModel3D gm = new GeometryModel3D(mesh, mat);
+                gm.BackMaterial = mat;
+                grp.Children.Add(gm);
+            }
+
+            mv3dContent.Content = grp;
+            if (minX < maxX)
+            {
+                _orbitTarget = new Point3D(0.5 * (minX + maxX), 0.5 * (minY + maxY), 0.5 * (minZ + maxZ));
+                double diag = Math.Sqrt(Math.Pow(maxX - minX, 2) + Math.Pow(maxY - minY, 2) + Math.Pow(maxZ - minZ, 2));
+                _orbitDist = Math.Max(0.20, diag * 1.85);
+            }
+            _orbitYaw = -0.68;
+            _orbitPitch = 0.36;
+            UpdatePreview3DCamera();
+
+            pnlPreviewEmpty.Visibility = Visibility.Collapsed;
+            vp3dPreview.Visibility = Visibility.Visible;
+            txt3dHint.Visibility = Visibility.Visible;
+        }
+
+        private static Mep3DItem BuildPreviewMep3DItem(QuickBlockItem item, bool isWallMounted)
+        {
+            string bn = (item.BlockName ?? "").Trim();
+            string up = bn.ToUpperInvariant();
+            if (string.IsNullOrEmpty(up)) return null;
+
+            Mep3DItem m = new Mep3DItem
+            {
+                BlockName = bn,
+                WidthMm = 600,
+                DepthMm = 250,
+                HeightMm = 800,
+                DiameterMm = 20,
+                IsSteel = up.Contains("THEP") || up.Contains("EMT") || up.Contains("IMC") || up.Contains("DAUNOIREN")
+            };
+
+            Match mD = Regex.Match(up, @"_D(\d{2})");
+            if (mD.Success)
+            {
+                double dVal;
+                if (double.TryParse(mD.Groups[1].Value, out dVal)) m.DiameterMm = dVal;
+            }
+
+            if (up.Contains("TUDIEN") || up.Contains("PANEL"))
+            {
+                Match m3 = Regex.Match(up, @"(\d{3,4})X(\d{2,4})X(\d{3,4})");
+                if (m3.Success)
+                {
+                    double w, d, h;
+                    if (double.TryParse(m3.Groups[1].Value, out w)) m.WidthMm = w;
+                    if (double.TryParse(m3.Groups[2].Value, out d)) m.DepthMm = d;
+                    if (double.TryParse(m3.Groups[3].Value, out h)) m.HeightMm = h;
+                }
+                m.LodKind = (m.HeightMm >= 1400.0) ? ElectricalLod300Kind.PanelFloor : ElectricalLod300Kind.PanelWall;
+                return m;
+            }
+            if (up.Contains("BOXVUONG") || up.Contains("BOXKEODAY") || up.Contains("PULLBOX") || up.Contains("DEAM"))
+            {
+                Match m2 = Regex.Match(up, @"(\d{2,3})X(\d{2,3})");
+                if (m2.Success)
+                {
+                    double w, d;
+                    if (double.TryParse(m2.Groups[1].Value, out w)) m.WidthMm = w;
+                    if (double.TryParse(m2.Groups[2].Value, out d)) m.DepthMm = d;
+                    m.HeightMm = Math.Max(55.0, Math.Min(130.0, Math.Min(m.WidthMm, m.DepthMm) * 0.55));
+                }
+                else { m.WidthMm = 150; m.DepthMm = 150; m.HeightMm = 85; }
+                if (isWallMounted)
+                {
+                    double origD = m.DepthMm;
+                    m.DepthMm = m.HeightMm;
+                    m.HeightMm = origD;
+                    m.IsWallMounted = true;
+                }
+                m.LodKind = ElectricalLod300Kind.PullBox;
+                return m;
+            }
+            if (up.Contains("BOXCHIANGA") || up.Contains("BOXTRON") || up.Contains("NAPBOX") || up.StartsWith("NTT-BOX-") || up.StartsWith("NTT-HOPCHIADIEN"))
+            {
+                if (up.Contains("_1_") || up.Contains("1NGA")) m.LodKind = ElectricalLod300Kind.RoundBox1;
+                else if (up.Contains("_2L_") || up.Contains("2NGAVUONG")) m.LodKind = ElectricalLod300Kind.RoundBox2L;
+                else if (up.Contains("_2_") || up.Contains("2NGATHANG")) m.LodKind = ElectricalLod300Kind.RoundBox2;
+                else if (up.Contains("_3_") || up.Contains("3NGA")) m.LodKind = ElectricalLod300Kind.RoundBox3;
+                else m.LodKind = ElectricalLod300Kind.RoundBox4;
+                m.IsWallMounted = isWallMounted;
+                return m;
+            }
+            if (up.Contains("DAUNOIREN") || up.Contains("DAUNOIRUOTGA") || up.Contains("DAUNOIHOP") || up.Contains("DAURANG"))
+            {
+                m.LodKind = ElectricalLod300Kind.BoxConnector;
+                return m;
+            }
+            if (up.Contains("MANGSONG") || up.Contains("KHOPNOI") || up.Contains("NOICUNGRUOTGA") || up.Contains("NOIFMC") || up.Contains("NOIGIAM"))
+            {
+                m.LodKind = ElectricalLod300Kind.Coupling;
+                return m;
+            }
+            if (up.Contains("KEPSKI") || up.Contains("SKI")) { m.LodKind = ElectricalLod300Kind.ClampSki; return m; }
+            if (up.Contains("KEPOMEGA") || up.Contains("OMEGA")) { m.LodKind = ElectricalLod300Kind.ClampOmega; return m; }
+            if (up.Contains("KEP")) { m.LodKind = ElectricalLod300Kind.ClampC; return m; }
+            if (up.Contains("DENSUCO")) { m.LodKind = ElectricalLod300Kind.EmergencyLight; m.WidthMm = 360; m.DepthMm = 60; m.HeightMm = 180; return m; }
+            if (up.Contains("NTT-DEN")) { m.LodKind = ElectricalLod300Kind.LightFixture; m.WidthMm = 600; m.DepthMm = 600; m.HeightMm = 60; return m; }
+            if (up.Contains("NTT-OCAM") || up.Contains("OMANG") || up.Contains("ODIEN") || up.Contains("RJ45") || up.Contains("RJ11")) { m.LodKind = ElectricalLod300Kind.SocketWall; return m; }
+            if (up.Contains("CONGTAC")) { m.LodKind = ElectricalLod300Kind.SwitchWall; return m; }
+            if (up.Contains("CAMBIEN")) { m.LodKind = ElectricalLod300Kind.MotionSensor; return m; }
+            return null;
+        }
+
+        private void UpdatePreview3DCamera()
+        {
+            if (cam3dPreview == null) return;
+            double cp = Math.Cos(_orbitPitch);
+            double sp = Math.Sin(_orbitPitch);
+            double x = _orbitTarget.X + _orbitDist * cp * Math.Sin(_orbitYaw);
+            double y = _orbitTarget.Y - _orbitDist * cp * Math.Cos(_orbitYaw);
+            double z = _orbitTarget.Z + _orbitDist * sp;
+            cam3dPreview.Position = new Point3D(x, y, z);
+            cam3dPreview.LookDirection = new Vector3D(_orbitTarget.X - x, _orbitTarget.Y - y, _orbitTarget.Z - z);
+        }
+
+        private void Preview3D_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_is3DPreviewMode) return;
+            _isOrbiting3D = true;
+            _lastMouse3D = e.GetPosition(this);
+            ((UIElement)sender).CaptureMouse();
+        }
+
+        private void Preview3D_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_isOrbiting3D || !_is3DPreviewMode) return;
+            Point cur = e.GetPosition(this);
+            double dx = cur.X - _lastMouse3D.X;
+            double dy = cur.Y - _lastMouse3D.Y;
+            _lastMouse3D = cur;
+            _orbitYaw -= dx * 0.012;
+            _orbitPitch = Math.Max(-1.35, Math.Min(1.35, _orbitPitch + dy * 0.012));
+            UpdatePreview3DCamera();
+        }
+
+        private void Preview3D_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isOrbiting3D) return;
+            _isOrbiting3D = false;
+            ((UIElement)sender).ReleaseMouseCapture();
+        }
+
+        private void Preview3D_MouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!_is3DPreviewMode) return;
+            double factor = (e.Delta > 0) ? 0.85 : 1.18;
+            _orbitDist = Math.Max(0.10, Math.Min(25.0, _orbitDist * factor));
+            UpdatePreview3DCamera();
+            e.Handled = true;
+        }
+
+        private static MeshGeometry3D CreateBoxMesh3D(double cx, double cy, double cz, double sx, double sy, double sz)
+        {
+            double hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+            MeshGeometry3D m = new MeshGeometry3D();
+            m.Positions.Add(new Point3D(cx - hx, cy - hy, cz - hz));
+            m.Positions.Add(new Point3D(cx + hx, cy - hy, cz - hz));
+            m.Positions.Add(new Point3D(cx + hx, cy + hy, cz - hz));
+            m.Positions.Add(new Point3D(cx - hx, cy + hy, cz - hz));
+            m.Positions.Add(new Point3D(cx - hx, cy - hy, cz + hz));
+            m.Positions.Add(new Point3D(cx + hx, cy - hy, cz + hz));
+            m.Positions.Add(new Point3D(cx + hx, cy + hy, cz + hz));
+            m.Positions.Add(new Point3D(cx - hx, cy + hy, cz + hz));
+            int[] idx = new int[]
+            {
+                0,2,1, 0,3,2, 4,5,6, 4,6,7,
+                0,1,5, 0,5,4, 2,3,7, 2,7,6,
+                1,2,6, 1,6,5, 3,0,4, 3,4,7
+            };
+            for (int i = 0; i < idx.Length; i++) m.TriangleIndices.Add(idx[i]);
+            return m;
+        }
+
+        private static MeshGeometry3D CreateCylinderMesh3D(double x1, double y1, double z1, double x2, double y2, double z2, double r, int segs)
+        {
+            Vector3D axis = new Vector3D(x2 - x1, y2 - y1, z2 - z1);
+            if (axis.Length < 1e-6 || r <= 1e-6) return null;
+            axis.Normalize();
+            Vector3D refV = Math.Abs(axis.Z) < 0.9 ? new Vector3D(0, 0, 1) : new Vector3D(1, 0, 0);
+            Vector3D u = Vector3D.CrossProduct(axis, refV); u.Normalize();
+            Vector3D v = Vector3D.CrossProduct(axis, u); v.Normalize();
+
+            MeshGeometry3D m = new MeshGeometry3D();
+            for (int i = 0; i < segs; i++)
+            {
+                double a = (2.0 * Math.PI * i) / segs;
+                double ca = Math.Cos(a) * r, sa = Math.Sin(a) * r;
+                m.Positions.Add(new Point3D(x1 + u.X * ca + v.X * sa, y1 + u.Y * ca + v.Y * sa, z1 + u.Z * ca + v.Z * sa));
+                m.Positions.Add(new Point3D(x2 + u.X * ca + v.X * sa, y2 + u.Y * ca + v.Y * sa, z2 + u.Z * ca + v.Z * sa));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int i0 = i * 2, i1 = i0 + 1;
+                int j0 = ((i + 1) % segs) * 2, j1 = j0 + 1;
+                m.TriangleIndices.Add(i0); m.TriangleIndices.Add(j0); m.TriangleIndices.Add(j1);
+                m.TriangleIndices.Add(i0); m.TriangleIndices.Add(j1); m.TriangleIndices.Add(i1);
+            }
+            return m;
         }
 
         private void TriggerInsertBlock(QuickBlockItem item)
         {
             if (item == null) return;
             QuickBlockLibraryService.PublishPendingBlock(item);
+            string elevTxt = (cboInsertElev != null && !string.IsNullOrWhiteSpace(cboInsertElev.Text))
+                ? cboInsertElev.Text.Trim()
+                : "Mặc định";
+            QuickBlockLibraryService.SetPendingInsertOptions(_selectedRotDeg, elevTxt, _isWallMounted);
             QuickBlockLibraryService.RecordRecentBlock(item);
             RebuildRecentChips();
 
@@ -413,6 +743,71 @@ namespace TaiAiAddin.Views
         {
             QuickBlockItem sel = lstBlocks.SelectedItem as QuickBlockItem;
             if (sel != null) TriggerInsertBlock(sel);
+        }
+
+        private void BtnMountPreset_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            _isWallMounted = string.Equals(btn.Tag.ToString(), "WALL", StringComparison.OrdinalIgnoreCase);
+            SolidColorBrush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
+            SolidColorBrush activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B1120"));
+            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
+            SolidColorBrush idleFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
+            if (btnMountFlat != null)
+            {
+                btnMountFlat.Background = !_isWallMounted ? activeBg : idleBg;
+                btnMountFlat.Foreground = !_isWallMounted ? activeFg : idleFg;
+                btnMountFlat.FontWeight = !_isWallMounted ? FontWeights.Bold : FontWeights.SemiBold;
+            }
+            if (btnMountWall != null)
+            {
+                btnMountWall.Background = _isWallMounted ? activeBg : idleBg;
+                btnMountWall.Foreground = _isWallMounted ? activeFg : idleFg;
+                btnMountWall.FontWeight = _isWallMounted ? FontWeights.Bold : FontWeights.SemiBold;
+            }
+            if (_is3DPreviewMode)
+            {
+                QuickBlockItem sel = lstBlocks.SelectedItem as QuickBlockItem;
+                if (sel != null) UpdatePreview(sel);
+            }
+        }
+
+        private void BtnRotPreset_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            double deg;
+            if (!double.TryParse(btn.Tag.ToString(), out deg)) return;
+            _selectedRotDeg = deg;
+            UpdateRotationPresetHighlight();
+            if (mv3dContent != null)
+            {
+                mv3dContent.Transform = new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), _selectedRotDeg));
+            }
+            if (imgPreview != null)
+            {
+                imgPreview.RenderTransformOrigin = new Point(0.5, 0.5);
+                imgPreview.RenderTransform = new RotateTransform(-_selectedRotDeg);
+            }
+        }
+
+        private void UpdateRotationPresetHighlight()
+        {
+            Button[] btns = new Button[] { btnRot0, btnRot90, btnRot180, btnRot270 };
+            double[] degs = new double[] { 0.0, 90.0, 180.0, 270.0 };
+            SolidColorBrush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
+            SolidColorBrush activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B1120"));
+            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
+            SolidColorBrush idleFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
+            for (int i = 0; i < btns.Length; i++)
+            {
+                if (btns[i] == null) continue;
+                bool active = Math.Abs(_selectedRotDeg - degs[i]) < 0.5;
+                btns[i].Background = active ? activeBg : idleBg;
+                btns[i].Foreground = active ? activeFg : idleFg;
+                btns[i].FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
+            }
         }
 
         private void BtnInsertSelected_Click(object sender, RoutedEventArgs e)

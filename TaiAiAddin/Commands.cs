@@ -114,6 +114,8 @@ namespace TaiAiAddin
                     case "TMCROUTE": cmd.RouteTmcAlongPolylineCommand(); return true;
                     case "TMCBOM": cmd.DrawTmcBOMCommand(); return true;
                     case "TMCUPDATE": cmd.UpdateTmcCommand(); return true;
+                    case "TMCRISER": cmd.DrawTmcRiserCommand(); return true;
+                    case "TMCTEDAY": cmd.DrawTmcVerticalTeeCommand(); return true;
                     case "CONDUIT_RIGID": cmd.DrawConduitRigidCommand(); return true;
                     case "CONDUIT_FLEX": cmd.DrawConduitFlexCommand(); return true;
                     case "CONDUIT_CONN": cmd.InsertConduitConnCommand(); return true;
@@ -1637,6 +1639,45 @@ namespace TaiAiAddin
         {
             if (TryForwardToLatest("TMCLADDER")) return;
             RunDrawTmcManualInternal(CableTrayType.Ladder);
+        }
+
+        [CommandMethod("NTTTMCRISER")]
+        [CommandMethod("NTT_TMC_RISER")]
+        public void DrawTmcRiserCommand()
+        {
+            if (TryForwardToLatest("TMCRISER")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                CableTrayParams p = CableTrayService.ConsumeActiveParams() ?? _lastTmcParams ?? new CableTrayParams();
+                _lastTmcParams = p;
+                CableTrayService.DrawTmcRiserInteractive(doc, p);
+            }
+            catch (System.Exception ex)
+            {
+                doc.Editor.WriteMessage(string.Format("\n[TMC TRỤC ĐỨNG LỖI] {0}\n", ex.Message));
+            }
+        }
+
+        [CommandMethod("NTTTMCTEDAY")]
+        [CommandMethod("TMCTD")]
+        [CommandMethod("NTT_TMC_TEDAY")]
+        public void DrawTmcVerticalTeeCommand()
+        {
+            if (TryForwardToLatest("TMCTEDAY")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                CableTrayParams p = CableTrayService.ConsumeActiveParams() ?? _lastTmcParams ?? new CableTrayParams();
+                _lastTmcParams = p;
+                CableTrayService.DrawTmcVerticalTeeInteractive(doc, p);
+            }
+            catch (System.Exception ex)
+            {
+                doc.Editor.WriteMessage(string.Format("\n[TMC TÊ MỔ ĐÁY LỖI] {0}\n", ex.Message));
+            }
         }
 
         private static ConduitParams _lastConduitParams = new ConduitParams();
