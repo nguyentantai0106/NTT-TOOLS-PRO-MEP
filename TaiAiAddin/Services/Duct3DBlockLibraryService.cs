@@ -697,7 +697,7 @@ namespace TaiAiAddin.Services
                 AddBox3D(tr, ms, w + 50, h + 50, 25, new Point3d(0, 0, 12.5));
                 AddBox3D(tr, ms, w + 50, h + 50, 25, new Point3d(0, 0, l - 12.5));
             }
-            else if (k == "ELBOW90_RECT" || k == "ELBOW45_RECT" || k == "ELBOW90_VANE")
+            else if (k == "ELBOW90_RECT" || k == "ELBOW45_RECT")
             {
                 double angRad = (s.Param > 0 ? s.Param : 90.0) * Math.PI / 180.0;
                 double rCtr = w;
@@ -707,6 +707,43 @@ namespace TaiAiAddin.Services
                 Add2DLine(tr, ms, 0, -w * 0.5, 0, w * 0.5);
                 // 3D Segmented Smooth Elbow (8 đốt khối 3D khít nhau, 100% ổn định mọi phiên bản AutoCAD)
                 BuildSegmentedHorizontalElbow3D(tr, ms, w, h, rCtr, angRad, false);
+            }
+            else if (k == "ELBOW90_VANE")
+            {
+                // CO VUÔNG 90° CÓ LÁ HƯỚNG DÒNG (SMACNA RE3): L = L' = 100mm, góc trong/ngoài vuông sắc + 3..9 lá cong 45°
+                double th = 100.0;
+                double hw = w * 0.5;
+                double sb = th + hw;
+                // 2D Shopdrawing (Layer 0)
+                Add2DLine(tr, ms, 0, hw, th, hw);
+                Add2DLine(tr, ms, th, hw, th, sb);
+                Add2DLine(tr, ms, 0, -hw, th + w, -hw);
+                Add2DLine(tr, ms, th + w, -hw, th + w, sb);
+                Add2DLine(tr, ms, 0, -hw - 20, 0, hw + 20);
+                Add2DLine(tr, ms, th - 20, sb, th + w + 20, sb);
+                Add2DLine(tr, ms, th, hw, th + w, -hw);
+                int vaneCount = Math.Max(3, Math.Min(9, (int)Math.Round(w / 90.0)));
+                double rVane = Math.Max(32.0, Math.Min(72.0, (w / (vaneCount + 1.0)) * 0.92));
+                double invS2 = 0.70710678;
+                for (int vi = 1; vi <= vaneCount; vi++)
+                {
+                    double tk = (double)vi / (vaneCount + 1.0);
+                    double mx = th + tk * w;
+                    double my = hw - tk * w;
+                    Add2DArc(tr, ms, new Point3d(mx - rVane * invS2, my + rVane * invS2, 0), rVane, -Math.PI * 0.5, 0.0);
+                }
+                // 3D Solid3d khối chữ L ép đùn chính xác + 2 bích TDC
+                AddExtrudedPoly3D(tr, ms, new Point2d[]
+                {
+                    new Point2d(0, -hw),
+                    new Point2d(th + w, -hw),
+                    new Point2d(th + w, sb),
+                    new Point2d(th, sb),
+                    new Point2d(th, hw),
+                    new Point2d(0, hw)
+                }, h);
+                AddBox3D(tr, ms, 20, w + 48, h + 48, new Point3d(10, 0, h * 0.5));
+                AddBox3D(tr, ms, w + 48, 20, h + 48, new Point3d(sb, sb - 10, h * 0.5));
             }
             else if (k == "ELBOW90_ROUND" || k == "ELBOW45_ROUND")
             {

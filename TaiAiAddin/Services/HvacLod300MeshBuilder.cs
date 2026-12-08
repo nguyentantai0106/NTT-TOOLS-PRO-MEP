@@ -75,7 +75,7 @@ namespace TaiAiAddin.Services
                 AddBox(parts, 0, 0, 0.02, w + 0.06, h + 0.06, 0.04, ColFlange);
                 AddBox(parts, 0, 0, hShow - 0.02, w + 0.06, h + 0.06, 0.04, ColFlange);
             }
-            else if (k == "ELBOW90_RECT" || k == "ELBOW45_RECT" || k == "ELBOW90_VANE" || k == "ELBOW90_ROUND" || k == "ELBOW45_ROUND")
+            else if (k == "ELBOW90_RECT" || k == "ELBOW45_RECT" || k == "ELBOW90_ROUND" || k == "ELBOW45_ROUND")
             {
                 double angRad = (s.Param > 0 ? s.Param : 90.0) * Math.PI / 180.0;
                 double rCtr = w;
@@ -93,6 +93,26 @@ namespace TaiAiAddin.Services
                         AddBox(parts, 0.5 * (x0 + x1), 0.5 * (y0 + y1), h * 0.5, w * 0.42, w * 0.42, h, ColGalv);
                 }
                 AddBox(parts, 0, 0, h * 0.5, 0.03, w + 0.05, h + 0.05, ColFlange);
+            }
+            else if (k == "ELBOW90_VANE")
+            {
+                // Co vuông 90° có lá hướng dòng (L = L' = 0.10m)
+                double th = 0.10;
+                double sb = th + w * 0.5;
+                AddBox(parts, (th + w) * 0.5, 0, h * 0.5, th + w, w, h, ColGalv);
+                AddBox(parts, sb, (w * 0.5 + sb) * 0.5, h * 0.5, w, th, h, ColGalv);
+                // 2 bích TDC đầu vào & đầu ra
+                AddBox(parts, 0.01, 0, h * 0.5, 0.02, w + 0.05, h + 0.05, ColFlange);
+                AddBox(parts, sb, sb - 0.01, h * 0.5, w + 0.05, 0.02, h + 0.05, ColFlange);
+                // Hàng lá hướng dòng dọc đường chéo 45°
+                int vc = Math.Max(3, Math.Min(9, (int)Math.Round(w / 0.09)));
+                for (int vi = 1; vi <= vc; vi++)
+                {
+                    double tk = (double)vi / (vc + 1.0);
+                    double vx = th + tk * w;
+                    double vy = w * 0.5 - tk * w;
+                    AddBox(parts, vx, vy, h * 0.5, 0.016, 0.045, h * 0.94, "#334155");
+                }
             }
             else if (k == "ELBOW_UP" || k == "ELBOW_DOWN")
             {

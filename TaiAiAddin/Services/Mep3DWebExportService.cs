@@ -34,6 +34,8 @@ namespace TaiAiAddin.Services
                     obj["layer"] = it.LayerName ?? "";
                     obj["block"] = it.BlockName ?? "";
                     obj["color"] = string.IsNullOrEmpty(it.ColorHex) ? Mep3DItem.GetDefaultSystemColor(it.System) : it.ColorHex;
+                    if (!string.IsNullOrEmpty(it.HvacSystemCode)) obj["hsys"] = it.HvacSystemCode;
+                    if (!string.IsNullOrEmpty(it.TeeSpecRaw)) obj["teeSpec"] = it.TeeSpecRaw;
                     obj["w"] = Math.Round(it.WidthMm * inv, 4);
                     obj["dep"] = Math.Round((it.DepthMm > 0.1 ? it.DepthMm : it.WidthMm) * inv, 4);
                     obj["h"] = Math.Round(it.HeightMm * inv, 4);
@@ -98,6 +100,7 @@ namespace TaiAiAddin.Services
                             Math.Round(it.Center.Z * inv, 4)
                         };
                         obj["rot"] = Math.Round(it.RotationRad, 4);
+                        if (it.ScaleY < 0.0) obj["sy"] = -1;
                     }
                     List<Lod300Part> lodParts = null;
                     if (it.Shape == Mep3DShapeType.Lod300Assembly && it.LodKind != ElectricalLod300Kind.None)
@@ -108,6 +111,11 @@ namespace TaiAiAddin.Services
                     else if (it.System == Mep3DSystem.HvacDuct && it.Center != null && !string.IsNullOrEmpty(it.BlockName))
                     {
                         lodParts = HvacLod300MeshBuilder.BuildPartsByBlockName(it.BlockName);
+                    }
+                    else if ((it.System == Mep3DSystem.PlumbingSupply || it.System == Mep3DSystem.PlumbingDrain) &&
+                             it.Center != null && !string.IsNullOrEmpty(it.BlockName))
+                    {
+                        lodParts = PlumbingService.BuildLod400PreviewPartsByBlockName(it.BlockName);
                     }
                     if (lodParts != null && lodParts.Count > 0)
                     {
@@ -127,6 +135,13 @@ namespace TaiAiAddin.Services
                                 pd["sx"] = Math.Round(lp.SizeX, 4);
                                 pd["sy"] = Math.Round(lp.SizeY, 4);
                                 pd["sz"] = Math.Round(lp.SizeZ, 4);
+                            }
+                            else if (lp.Type == Lod300PrimType.TorusXY)
+                            {
+                                pd["R"] = Math.Round(lp.SizeX, 4);
+                                pd["a0"] = Math.Round(lp.SizeY, 4);
+                                pd["arc"] = Math.Round(lp.SizeZ, 4);
+                                pd["r"] = Math.Round(lp.Radius, 4);
                             }
                             else
                             {
@@ -493,8 +508,9 @@ namespace TaiAiAddin.Services
             // State
             sb.AppendLine("let DATA = null; let isDark = false; let visualStyle = 'realistic'; let showEdges = true; let showLid = true; let showGrid = true; let pipeScale = 1.0; let autoSyncTimer = null;");
             sb.AppendLine("let rootWorld = new THREE.Group(); scene.add(rootWorld); let gridObj = null;");
-            sb.AppendLine("const groups = {}; const pickables = []; const edgeLines = []; const lidMeshes = []; const pipeNodes = []; const styleTargets = [];");
+            sb.AppendLine("const groups = {}; const hvacGroups = {}; const pickables = []; const edgeLines = []; const lidMeshes = []; const pipeNodes = []; const styleTargets = [];");
             sb.AppendLine("let selectedItem = null; let selectedMesh = null; let savedEmissive = null; let currentRibbon = 'home';");
+            sb.AppendLine("const hvacSubDefs = [['SA','SAD Cấp','#00E5FF'],['RA','RAD Hồi','#FF9100'],['FA','FAD Tươi','#00E676'],['EA','EAD Thải','#FF5252'],['SEA','SEAD Khói','#E879F9']];");
             sb.AppendLine("const sysDefs = [[0,'Thang Máng Cáp (TMC)','#94a3b8'],[1,'Ống Điện & Ống Thép','#f97316'],[8,'Tủ Điện & Thiết Bị (LOD400)','#cbd5e1'],[9,'Phụ Kiện Ống (LOD400)','#64748b'],[2,'Ống Gió ĐHKK','#38bdf8'],[3,'Ống Đồng & Nước Ngưng','#d97706'],[4,'Phòng Cháy Chữa Cháy','#dc2626'],[5,'Cấp Nước (CTN)','#2563eb'],[6,'Thoát Nước (CTN)','#10b981'],[7,'Nền Kiến Trúc 2D (Z=0)','#64748b'],[10,'Mặt Trần Tham Chiếu','#38bdf8'],[11,'Điểm Va Chạm (Clash)','#ef4444']];");
 
             // Dynamic Ribbon Renderer (7 Tabs — mọi nút chạy thật!)
@@ -558,7 +574,8 @@ namespace TaiAiAddin.Services
             sb.AppendLine("      <button class='rbtn ${pipeScale>=1.8?'active':''}' onclick='applyPipeScale(2.0);renderRibbon()'><span class='ico'>2×</span><span class='lbl'>Nổi rõ</span></button>");
             sb.AppendLine("    </div><div class='rp-title'>Phóng nổi ống nhỏ</div></div>`;");
             sb.AppendLine("  } else if(currentRibbon === 'hvac'){");
-            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([2,3,7])'><span class='ico'>❄️</span><span class='lbl'>Cô lập ĐHKK</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(2)?'active':''}' onclick='toggleSys(2)'><span class='ico'>🌀</span><span class='lbl'>Ống Gió</span></button><button class='rbtn ${isSysOn(3)?'active':''}' onclick='toggleSys(3)'><span class='ico'>🟠</span><span class='lbl'>Ống Đồng</span></button></div><div class='rp-title'>Điều Hòa &amp; Thông Gió</div></div>`;");
+            sb.AppendLine("    const subBtns = hvacSubDefs.map(h => `<button class='rbtn ${isHvacSubOn(h[0])?'active':''}' onclick=\"toggleHvacSys('${h[0]}')\" title='Bật/Tắt hệ ${h[1]}'><span class='ico' style='display:inline-block;width:16px;height:16px;border-radius:4px;background:${h[2]};border:1px solid rgba(15,23,42,0.35);margin-bottom:2px;'></span><span class='lbl'>${h[1]}</span></button>`).join('');");
+            sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([2,3,7])'><span class='ico'>❄️</span><span class='lbl'>Cô lập ĐHKK</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(2)?'active':''}' onclick='toggleSys(2)'><span class='ico'>🌀</span><span class='lbl'>Ống Gió</span></button><button class='rbtn ${isSysOn(3)?'active':''}' onclick='toggleSys(3)'><span class='ico'>🟠</span><span class='lbl'>Ống Đồng</span></button></div><div class='rp-title'>Điều Hòa &amp; Thông Gió</div></div><div class='rpanel'><div class='rp-btns'>${subBtns}</div><div class='rp-title'>Phân Hệ Ống Gió (Màu Hệ)</div></div>`;");
             sb.AppendLine("  } else if(currentRibbon === 'plumb'){");
             sb.AppendLine("    r.innerHTML = `<div class='rpanel'><div class='rp-btns'><button class='rbtn' onclick='isolateSystems([5,6,7])'><span class='ico'>💧</span><span class='lbl'>Cô lập CTN</span></button><button class='rbtn' onclick='showAllSystems()'><span class='ico'>👁️</span><span class='lbl'>Hiện tất cả</span></button><button class='rbtn ${isSysOn(5)?'active':''}' onclick='toggleSys(5)'><span class='ico'>🔵</span><span class='lbl'>Cấp Nước</span></button><button class='rbtn ${isSysOn(6)?'active':''}' onclick='toggleSys(6)'><span class='ico'>🟢</span><span class='lbl'>Thoát Nước</span></button></div><div class='rp-title'>Cấp Thoát Nước</div></div>`;");
             sb.AppendLine("  } else if(currentRibbon === 'pccc'){");
@@ -574,10 +591,12 @@ namespace TaiAiAddin.Services
             sb.AppendLine("window.toggleDock = () => { document.getElementById('dock-right').classList.toggle('collapsed'); setTimeout(resizeViewport, 180); };");
 
             sb.AppendLine("function isSysOn(id){ return groups[id] ? groups[id].visible : true; }");
+            sb.AppendLine("function isHvacSubOn(code){ return isSysOn(2) && (hvacGroups[code] ? hvacGroups[code].visible : true); }");
+            sb.AppendLine("window.toggleHvacSys = code => { if(!hvacGroups[code]) return; if(!isSysOn(2)){ groups[2].visible = true; const cb = document.querySelector(\"input[data-s='2']\"); if(cb) cb.checked = true; hvacGroups[code].visible = true; } else { hvacGroups[code].visible = !hvacGroups[code].visible; } renderRibbon(); const def = hvacSubDefs.find(x=>x[0]===code); logCmd((hvacGroups[code].visible?'Hiện ':'Ẩn ') + (def ? def[1] : code)); };");
             sb.AppendLine("window.toggleSys = id => { if(!groups[id]) return; groups[id].visible = !groups[id].visible; const cb = document.querySelector(`input[data-s='${id}']`); if(cb) cb.checked = groups[id].visible; renderRibbon(); };");
             sb.AppendLine("window.togglePlumb = () => { const on = !(isSysOn(5)||isSysOn(6)); [5,6].forEach(id => { if(groups[id]) groups[id].visible = on; const cb=document.querySelector(`input[data-s='${id}']`); if(cb) cb.checked=on; }); renderRibbon(); };");
             sb.AppendLine("window.isolateSystems = ids => { sysDefs.forEach(s => { const on = ids.includes(s[0]); if(groups[s[0]]) groups[s[0]].visible = on; const cb=document.querySelector(`input[data-s='${s[0]}']`); if(cb) cb.checked=on; }); renderRibbon(); logCmd('Đã cô lập nhóm hệ đã chọn.'); };");
-            sb.AppendLine("window.showAllSystems = () => { sysDefs.forEach(s => { if(groups[s[0]]) groups[s[0]].visible = true; const cb=document.querySelector(`input[data-s='${s[0]}']`); if(cb) cb.checked=true; }); renderRibbon(); logCmd('Đã hiển thị lại toàn bộ hệ MEP.'); };");
+            sb.AppendLine("window.showAllSystems = () => { sysDefs.forEach(s => { if(groups[s[0]]) groups[s[0]].visible = true; const cb=document.querySelector(`input[data-s='${s[0]}']`); if(cb) cb.checked=true; }); hvacSubDefs.forEach(h => { if(hvacGroups[h[0]]) hvacGroups[h[0]].visible = true; }); renderRibbon(); logCmd('Đã hiển thị lại toàn bộ hệ MEP.'); };");
 
             // Perspective <-> Orthographic toggle
             sb.AppendLine("window.toggleProjection = () => {");
@@ -600,6 +619,7 @@ namespace TaiAiAddin.Services
             sb.AppendLine("}");
 
             // Realistic vs BIM material factory (LOD350-400)
+            sb.AppendLine("function getHvacMetallicSpec(it){ return {color: (it && it.color) ? it.color : '#00E5FF', metalness:0.42, roughness:0.30}; }");
             sb.AppendLine("function getRealisticSpec(it){");
             sb.AppendLine("  if(it.sys === 0){");
             sb.AppendLine("    if(it.matTag === 'STD') return {color: it.matCol || '#cbd5e1', metalness:0.14, roughness:0.42};");
@@ -607,7 +627,7 @@ namespace TaiAiAddin.Services
             sb.AppendLine("    return {color: it.ladder ? '#bcc7d4' : (it.tray ? '#c4ceda' : '#cfd8e3'), metalness:0.82, roughness:0.25};");
             sb.AppendLine("  }");
             sb.AppendLine("  if(it.sys === 1){ if(it.steel) return {color: it.flex ? '#475569' : '#cbd5e1', metalness: it.flex ? 0.4 : 0.84, roughness: it.flex ? 0.55 : 0.24}; return {color: it.flex ? '#e2e8f0' : '#f1f5f9', metalness:0.06, roughness:0.22}; }");
-            sb.AppendLine("  if(it.sys === 2) return {color:'#cbd5e1', metalness:0.72, roughness:0.32};");
+            sb.AppendLine("  if(it.sys === 2) return getHvacMetallicSpec(it);");
             sb.AppendLine("  if(it.sys === 3) return {color: (it.sub||'').includes('ngưng') ? '#e2e8f0' : '#d97706', metalness:(it.sub||'').includes('ngưng')?0.08:0.86, roughness:0.24};");
             sb.AppendLine("  if(it.sys === 4) return {color:'#dc2626', metalness:0.25, roughness:0.26};");
             sb.AppendLine("  if(it.sys === 5) return {color:'#2563eb', metalness:0.12, roughness:0.28};");
@@ -978,8 +998,8 @@ namespace TaiAiAddin.Services
             sb.AppendLine("  const w1=Math.max(0.08,it.w||0.4), h1=Math.max(0.06,it.h||0.25);");
             sb.AppendLine("  const w2=(it.w2 && it.w2>0.05)?it.w2:w1, h2=(it.h2 && it.h2>0.05)?it.h2:h1;");
             sb.AppendLine("  const isTaper=(Math.abs(w2-w1)>0.005 || Math.abs(h2-h1)>0.005) && pts.length===2;");
-            sb.AppendLine("  const mat=makeTrackedMat({color:'#cbd5e1',metalness:0.78,roughness:0.26}, it.color, false);");
-            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.86,roughness:0.22}, '#0284c7', false);");
+            sb.AppendLine("  const mat=makeTrackedMat(getHvacMetallicSpec(it), it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#64748b',metalness:0.86,roughness:0.22}, '#334155', false);");
             sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
             sb.AppendLine("  function addTdcFlange(pos, yaw, fw, fh, dirSign){");
             sb.AppendLine("    const fg=new THREE.Group(); const lip=0.030, thk=0.018;");
@@ -1012,8 +1032,8 @@ namespace TaiAiAddin.Services
             sb.AppendLine("  }");
             sb.AppendLine("  let geo=buildSweptProfileGeo(pts,[[-w1*0.5,0],[w1*0.5,0],[w1*0.5,h1],[-w1*0.5,h1]],true);");
             sb.AppendLine("  if(geo){ geo=geo.toNonIndexed(); geo.computeVertexNormals(); const m=new THREE.Mesh(geo,mat); m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); g.add(m); pickables.push(m); }");
-            sb.AppendLine("  const d0=new THREE.Vector3().subVectors(pts[1],pts[0]); if(d0.length()>0.005) addTdcFlange(pts[0], Math.atan2(-d0.z,d0.x), w1, h1, 1);");
-            sb.AppendLine("  const dn=new THREE.Vector3().subVectors(pts[pts.length-1],pts[pts.length-2]); if(dn.length()>0.005) addTdcFlange(pts[pts.length-1], Math.atan2(-dn.z,dn.x), w1, h1, -1);");
+            sb.AppendLine("  const d0=new THREE.Vector3().subVectors(pts[1],pts[0]); if(d0.length()>0.0002) addTdcFlange(pts[0], Math.atan2(-d0.z,d0.x), w1, h1, 1);");
+            sb.AppendLine("  const dn=new THREE.Vector3().subVectors(pts[pts.length-1],pts[pts.length-2]); if(dn.length()>0.0002) addTdcFlange(pts[pts.length-1], Math.atan2(-dn.z,dn.x), w1, h1, -1);");
             sb.AppendLine("  // Gân tăng cứng Cross-Break mảnh trên mặt trên mỗi đốt thẳng chuẩn LOD400");
             sb.AppendLine("  if(pts.length===2){ const dv=new THREE.Vector3().subVectors(pts[1],pts[0]), len=dv.length(); if(len>0.35 && w1>=0.25){");
             sb.AppendLine("    const yaw=Math.atan2(-dv.z,dv.x), mid=new THREE.Vector3().addVectors(pts[0],pts[1]).multiplyScalar(0.5);");
@@ -1022,14 +1042,116 @@ namespace TaiAiAddin.Services
             sb.AppendLine("  }}");
             sb.AppendLine("}");
 
+            sb.AppendLine("function buildParametricTee3D(it, g, toV){");
+            sb.AppendLine("  const tk=(it.teeSpec||'').split('|'); if(tk.length<14 || tk[0]!=='V1') return;");
+            sb.AppendLine("  const st=parseInt(tk[1],10)||1, w1=(+tk[2]||500)*0.001, h1=(+tk[3]||250)*0.001, w2=(+tk[4]||300)*0.001, h2=(+tk[5]||250)*0.001, w3=(+tk[6]||250)*0.001, h3=(+tk[7]||200)*0.001;");
+            sb.AppendLine("  const R=(+tk[8]||150)*0.001, col=(+tk[9]||60)*0.001, mainL=(+tk[10]||500)*0.001, brL=(+tk[11]||250)*0.001, align=parseInt(tk[12],10)||0, flip=(tk[13]==='1');");
+            sb.AppendLine("  const c=toV(it.center), mat=makeTrackedMat(getHvacMetallicSpec(it), it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#64748b',metalness:0.86,roughness:0.22}, '#334155', false);");
+            sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
+            sb.AppendLine("  const holder=new THREE.Group(); holder.position.copy(c); holder.rotation.y=(it.rot||0);");
+            sb.AppendLine("  const zOff = bh => (align===1 ? 0 : (align===2 ? Math.max(0,h1-bh) : Math.max(0,(h1-bh)*0.5)));");
+            sb.AppendLine("  function sampleArc(cx,cy,rad,a0,a1,n){ const a=[]; for(let i=0;i<=n;i++){ const t=a0+(a1-a0)*i/n; a.push([cx+rad*Math.cos(t), cy+rad*Math.sin(t)]); } return a; }");
+            sb.AppendLine("  function sampleCubic(p0,p1,p2,p3,n){ const a=[]; for(let i=0;i<=n;i++){ const t=i/n, m=1-t; a.push([m*m*m*p0[0]+3*m*m*t*p1[0]+3*m*t*t*p2[0]+t*t*t*p3[0], m*m*m*p0[1]+3*m*m*t*p1[1]+3*m*t*t*p2[1]+t*t*t*p3[1]]); } return a; }");
+            sb.AppendLine("  function addExtruded(pts, bh, zb){");
+            sb.AppendLine("    if(pts.length<3) return; const sh=new THREE.Shape(); sh.moveTo(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++) sh.lineTo(pts[i][0],pts[i][1]); sh.closePath();");
+            sb.AppendLine("    const geo=new THREE.ExtrudeGeometry(sh,{depth:bh,bevelEnabled:false}); geo.rotateX(-Math.PI/2);");
+            sb.AppendLine("    const m=new THREE.Mesh(geo.toNonIndexed(),mat); m.geometry.computeVertexNormals(); m.position.y=zb; m.castShadow=true; m.receiveShadow=true; m.userData=it; addCadEdges(m); holder.add(m); pickables.push(m);");
+            sb.AppendLine("  }");
+            sb.AppendLine("  function addFlangeX(xPos, yCtr, zb, fw, fh){");
+            sb.AppendLine("    const lip=0.028, thk=0.018, zC=-yCtr, yC=zb+fh*0.5;");
+            sb.AppendLine("    const tB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,fw+lip*2),flgMat); tB.position.set(xPos,zb+fh+lip*0.5,zC); holder.add(tB);");
+            sb.AppendLine("    const bB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,fw+lip*2),flgMat); bB.position.set(xPos,zb-lip*0.5,zC); holder.add(bB);");
+            sb.AppendLine("    const lB=new THREE.Mesh(new THREE.BoxGeometry(thk,fh,lip),flgMat); lB.position.set(xPos,yC,zC+fw*0.5+lip*0.5); holder.add(lB);");
+            sb.AppendLine("    const rB=new THREE.Mesh(new THREE.BoxGeometry(thk,fh,lip),flgMat); rB.position.set(xPos,yC,zC-fw*0.5-lip*0.5); holder.add(rB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cc=>{ const k=new THREE.Mesh(new THREE.BoxGeometry(thk+0.006,0.032,0.032),boltMat); k.position.set(xPos,yC+cc[0]*(fh*0.5+lip*0.48),zC+cc[1]*(fw*0.5+lip*0.48)); holder.add(k); });");
+            sb.AppendLine("  }");
+            sb.AppendLine("  function addFlangeY(xCtr, yPos, zb, fw, fh){");
+            sb.AppendLine("    const lip=0.028, thk=0.018, zO=-yPos, yC=zb+fh*0.5;");
+            sb.AppendLine("    const tB=new THREE.Mesh(new THREE.BoxGeometry(fw+lip*2,lip,thk),flgMat); tB.position.set(xCtr,zb+fh+lip*0.5,zO); holder.add(tB);");
+            sb.AppendLine("    const bB=new THREE.Mesh(new THREE.BoxGeometry(fw+lip*2,lip,thk),flgMat); bB.position.set(xCtr,zb-lip*0.5,zO); holder.add(bB);");
+            sb.AppendLine("    const lB=new THREE.Mesh(new THREE.BoxGeometry(lip,fh,thk),flgMat); lB.position.set(xCtr-fw*0.5-lip*0.5,yC,zO); holder.add(lB);");
+            sb.AppendLine("    const rB=new THREE.Mesh(new THREE.BoxGeometry(lip,fh,thk),flgMat); rB.position.set(xCtr+fw*0.5+lip*0.5,yC,zO); holder.add(rB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cc=>{ const k=new THREE.Mesh(new THREE.BoxGeometry(0.032,0.032,thk+0.006),boltMat); k.position.set(xCtr+cc[1]*(fw*0.5+lip*0.48),yC+cc[0]*(fh*0.5+lip*0.48),zO); holder.add(k); });");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if(st===1){");
+            sb.AppendLine("    const hw1=w1*0.5, ySplit=-hw1+w1*(w2/Math.max(0.01,w2+w3)), yOutR=-(hw1+R+col), yOutL=+(hw1+R+col);");
+            sb.AppendLine("    addExtruded([[0,-hw1],[col,-hw1],[col,hw1],[0,hw1]], h1, 0);");
+            sb.AppendLine("    const rIn=sampleArc(col,-hw1-R,R,Math.PI*0.5,0,14), rOut=sampleCubic([col,ySplit],[col+(R+w2)*0.62,ySplit],[col+R+w2,-hw1-R+(ySplit+hw1+R)*0.45],[col+R+w2,-hw1-R],14);");
+            sb.AppendLine("    addExtruded([[col,-hw1],...rIn,[col+R,yOutR],[col+R+w2,yOutR],...rOut.slice().reverse()], h2, zOff(h2));");
+            sb.AppendLine("    const lIn=sampleArc(col,hw1+R,R,-Math.PI*0.5,0,14), lOut=sampleCubic([col,ySplit],[col+(R+w3)*0.62,ySplit],[col+R+w3,hw1+R-(hw1+R-ySplit)*0.45],[col+R+w3,hw1+R],14);");
+            sb.AppendLine("    addExtruded([[col,ySplit],...lOut,[col+R+w3,yOutL],[col+R,yOutL],...lIn.slice().reverse()], h3, zOff(h3));");
+            sb.AppendLine("    addFlangeX(0.009, 0, 0, w1, h1); addFlangeY(col+R+w2*0.5, yOutR+0.009, zOff(h2), w2, h2); addFlangeY(col+R+w3*0.5, yOutL-0.009, zOff(h3), w3, h3);");
+            sb.AppendLine("  } else if(st===2){");
+            sb.AppendLine("    const hw1=w1*0.5, sgn=flip?-1:1, rOut=R+w3, cx=col, yBack=-sgn*hw1, yBr1=sgn*hw1, yBr2=yBack+sgn*w2, cy=yBr1+sgn*R, yOut3=cy+sgn*col;");
+            sb.AppendLine("    const dy=Math.abs(cy-yBr2), ratio=Math.max(0,Math.min(0.97,dy/Math.max(0.01,rOut))), dxHit=Math.sqrt(Math.max(0.0001,rOut*rOut-(ratio*rOut)*(ratio*rOut)));");
+            sb.AppendLine("    const mL=Math.max(mainL, Math.max(cx+rOut+col, cx+dxHit+0.18)), aHit=-sgn*Math.asin(ratio);");
+            sb.AppendLine("    const arcIn=sampleArc(cx,cy,R,sgn>0?-Math.PI*0.5:Math.PI*0.5,0,20), arcOut=sampleArc(cx,cy,rOut,0,aHit,20);");
+            sb.AppendLine("    addExtruded([[0,yBack],[mL,yBack],[mL,yBr2],...arcOut.slice().reverse(),[cx+rOut,yOut3],[cx+R,yOut3],...arcIn.slice().reverse(),[0,yBr1]], h1, 0);");
+            sb.AppendLine("    addFlangeX(0.009, 0, 0, w1, h1); addFlangeX(mL-0.009, 0.5*(yBack+yBr2), zOff(h2), w2, h2); addFlangeY(cx+R+w3*0.5, yOut3-sgn*0.009, zOff(h3), w3, h3);");
+            sb.AppendLine("  } else {");
+            sb.AppendLine("    const r1=w1*0.5, r2=w2*0.5, r3=w3*0.5, sgn=flip?-1:1, x0=col+r1*0.65+r3*0.65, c45=0.70710678, s45=sgn*0.70710678;");
+            sb.AppendLine("    const mCyl=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,mainL,28),mat); mCyl.rotation.z=-Math.PI/2; mCyl.position.set(mainL*0.5,r1,0); mCyl.castShadow=true; mCyl.userData=it; holder.add(mCyl); pickables.push(mCyl);");
+            sb.AppendLine("    const bCyl=new THREE.Mesh(new THREE.CylinderGeometry(r3,r3,brL,24),mat); bCyl.rotation.z=-Math.PI/2; bCyl.rotation.y=sgn*Math.PI*0.25; bCyl.position.set(x0+c45*brL*0.5,r1,-s45*brL*0.5); bCyl.castShadow=true; bCyl.userData=it; holder.add(bCyl); pickables.push(bCyl);");
+            sb.AppendLine("    const bd1=new THREE.Mesh(new THREE.TorusGeometry(r1+0.004,0.005,8,28),flgMat); bd1.rotation.y=Math.PI/2; bd1.position.set(col*0.5,r1,0); holder.add(bd1);");
+            sb.AppendLine("    const bd2=new THREE.Mesh(new THREE.TorusGeometry(r2+0.004,0.005,8,28),flgMat); bd2.rotation.y=Math.PI/2; bd2.position.set(mainL-col*0.5,r1,0); holder.add(bd2);");
+            sb.AppendLine("    const bd3=new THREE.Mesh(new THREE.TorusGeometry(r3+0.004,0.005,8,24),flgMat); bd3.rotation.y=Math.PI/2+sgn*Math.PI*0.25; bd3.position.set(x0+c45*(brL-col*0.5),r1,-s45*(brL-col*0.5)); holder.add(bd3);");
+            sb.AppendLine("  }");
+            sb.AppendLine("  g.add(holder);");
+            sb.AppendLine("}");
+            sb.AppendLine("function buildSquareElbow90(it, g, toV){");
+            sb.AppendLine("  const c=toV(it.center), w=Math.max(0.10,it.w||0.4), h=Math.max(0.08,it.h||0.25), th=Math.max(0.05,it.dep||0.10);");
+            sb.AppendLine("  const hw=w*0.5, sb=th+hw;");
+            sb.AppendLine("  const mat=makeTrackedMat(getHvacMetallicSpec(it), it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#64748b',metalness:0.86,roughness:0.22}, '#334155', false);");
+            sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
+            sb.AppendLine("  const holder=new THREE.Group(); holder.position.copy(c); holder.rotation.y=(it.rot||0);");
+            sb.AppendLine("  // 1. Thân Co vuông 90° góc sắc chữ L (L = L' = 100mm)");
+            sb.AppendLine("  const shape=new THREE.Shape();");
+            sb.AppendLine("  shape.moveTo(0, -hw); shape.lineTo(th+w, -hw); shape.lineTo(th+w, sb); shape.lineTo(th, sb); shape.lineTo(th, hw); shape.lineTo(0, hw); shape.closePath();");
+            sb.AppendLine("  const extGeo=new THREE.ExtrudeGeometry(shape, {depth:h, bevelEnabled:false}); extGeo.rotateX(-Math.PI/2);");
+            sb.AppendLine("  const body=new THREE.Mesh(extGeo.toNonIndexed(), mat); body.geometry.computeVertexNormals(); body.castShadow=true; body.receiveShadow=true; body.userData=it; addCadEdges(body); holder.add(body); pickables.push(body);");
+            sb.AppendLine("  // 2. Hai mặt bích TDC + 4 ke góc bu-lông áp khít 100% đầu vào & đầu ra");
+            sb.AppendLine("  const lip=0.030, thk=0.018;");
+            sb.AppendLine("  function addInletFlange(){");
+            sb.AppendLine("    const xO=thk*0.5;");
+            sb.AppendLine("    const tB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,w+lip*2),flgMat); tB.position.set(xO,h+lip*0.5,0); holder.add(tB);");
+            sb.AppendLine("    const bB=new THREE.Mesh(new THREE.BoxGeometry(thk,lip,w+lip*2),flgMat); bB.position.set(xO,-lip*0.5,0); holder.add(bB);");
+            sb.AppendLine("    const lB=new THREE.Mesh(new THREE.BoxGeometry(thk,h,lip),flgMat); lB.position.set(xO,h*0.5,hw+lip*0.5); holder.add(lB);");
+            sb.AppendLine("    const rB=new THREE.Mesh(new THREE.BoxGeometry(thk,h,lip),flgMat); rB.position.set(xO,h*0.5,-hw-lip*0.5); holder.add(rB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cc=>{ const k=new THREE.Mesh(new THREE.BoxGeometry(thk+0.006,0.034,0.034),boltMat); k.position.set(xO,h*0.5+cc[0]*(h*0.5+lip*0.48),cc[1]*(hw+lip*0.48)); holder.add(k); });");
+            sb.AppendLine("  }");
+            sb.AppendLine("  function addOutletFlange(){");
+            sb.AppendLine("    const zO=-(sb-thk*0.5);");
+            sb.AppendLine("    const tB=new THREE.Mesh(new THREE.BoxGeometry(w+lip*2,lip,thk),flgMat); tB.position.set(sb,h+lip*0.5,zO); holder.add(tB);");
+            sb.AppendLine("    const bB=new THREE.Mesh(new THREE.BoxGeometry(w+lip*2,lip,thk),flgMat); bB.position.set(sb,-lip*0.5,zO); holder.add(bB);");
+            sb.AppendLine("    const lB=new THREE.Mesh(new THREE.BoxGeometry(lip,h,thk),flgMat); lB.position.set(th-lip*0.5,h*0.5,zO); holder.add(lB);");
+            sb.AppendLine("    const rB=new THREE.Mesh(new THREE.BoxGeometry(lip,h,thk),flgMat); rB.position.set(th+w+lip*0.5,h*0.5,zO); holder.add(rB);");
+            sb.AppendLine("    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cc=>{ const k=new THREE.Mesh(new THREE.BoxGeometry(0.034,0.034,thk+0.006),boltMat); k.position.set(sb+cc[1]*(hw+lip*0.48),h*0.5+cc[0]*(h*0.5+lip*0.48),zO); holder.add(k); });");
+            sb.AppendLine("  }");
+            sb.AppendLine("  addInletFlange(); addOutletFlange();");
+            sb.AppendLine("  // 3. Hàng lá hướng dòng cong 3D (3..9 lá) dọc đường chéo 45° bên trong co");
+            sb.AppendLine("  const vc=Math.max(3, Math.min(9, Math.round(w/0.09)));");
+            sb.AppendLine("  const rV=Math.max(0.032, Math.min(0.072, (w/(vc+1))*0.92)), vThk=0.005, invS2=0.70710678;");
+            sb.AppendLine("  for(let vi=1; vi<=vc; vi++){");
+            sb.AppendLine("    const tk=vi/(vc+1), mx=th+tk*w, my=hw-tk*w, cx=mx-rV*invS2, cy=my+rV*invS2;");
+            sb.AppendLine("    const vs=new THREE.Shape(); const segs=8;");
+            sb.AppendLine("    for(let s=0; s<=segs; s++){ const a=-Math.PI*0.5+(Math.PI*0.5)*s/segs; const px=cx+rV*Math.cos(a), py=cy+rV*Math.sin(a); if(s===0) vs.moveTo(px,py); else vs.lineTo(px,py); }");
+            sb.AppendLine("    for(let s=segs; s>=0; s--){ const a=-Math.PI*0.5+(Math.PI*0.5)*s/segs; vs.lineTo(cx+(rV-vThk)*Math.cos(a), cy+(rV-vThk)*Math.sin(a)); }");
+            sb.AppendLine("    vs.closePath();");
+            sb.AppendLine("    const vg=new THREE.ExtrudeGeometry(vs, {depth:h*0.96, bevelEnabled:false}); vg.rotateX(-Math.PI/2);");
+            sb.AppendLine("    const vm=new THREE.Mesh(vg, flgMat); vm.position.y=h*0.02; vm.userData=it; holder.add(vm);");
+            sb.AppendLine("  }");
+            sb.AppendLine("  g.add(holder);");
+            sb.AppendLine("}");
             sb.AppendLine("function buildShoeTap45(it, g, toV){");
             sb.AppendLine("  const c=toV(it.center), w=Math.max(0.1,it.w||0.2), h=Math.max(0.1,it.h||0.25), neck=Math.max(0.18,it.dep||Math.max(0.22,w*0.85));");
             sb.AppendLine("  const sgn=it.wall?-1:1;");
             sb.AppendLine("  const bUp=(it.block||'').toUpperCase();");
             sb.AppendLine("  const isRectOut=(bUp.indexOf('SHOETAP-RECT')>=0);");
             sb.AppendLine("  const hasVcd=(bUp.indexOf('VCD')>=0);");
-            sb.AppendLine("  const mat=makeTrackedMat({color:'#cbd5e1',metalness:0.80,roughness:0.24}, it.color, false);");
-            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#94a3b8',metalness:0.86,roughness:0.20}, '#0284c7', false);");
+            sb.AppendLine("  const mat=makeTrackedMat(getHvacMetallicSpec(it), it.color, false);");
+            sb.AppendLine("  const flgMat=makeTrackedMat({color:'#64748b',metalness:0.86,roughness:0.20}, '#334155', false);");
             sb.AppendLine("  const boltMat=makeTrackedMat({color:'#334155',metalness:0.92,roughness:0.18}, '#1e293b', false);");
             sb.AppendLine("  const redMat=makeTrackedMat({color:'#ef4444',metalness:0.35,roughness:0.35}, '#ef4444', false);");
             sb.AppendLine("  const holder=new THREE.Group(); holder.position.copy(c); holder.rotation.y=(it.rot||0);");
@@ -1086,9 +1208,11 @@ namespace TaiAiAddin.Services
             sb.AppendLine("const toV = p => new THREE.Vector3(p[0], p[2], -p[1]);");
             sb.AppendLine("function buildScene(data, doFit){");
             sb.AppendLine("  const prevVis = {}; sysDefs.forEach(s => { if(groups[s[0]]) prevVis[s[0]] = groups[s[0]].visible; });");
+            sb.AppendLine("  const prevHvacVis = {}; hvacSubDefs.forEach(h => { if(hvacGroups[h[0]]) prevHvacVis[h[0]] = hvacGroups[h[0]].visible; });");
             sb.AppendLine("  DATA = data; scene.remove(rootWorld); rootWorld = new THREE.Group(); scene.add(rootWorld);");
             sb.AppendLine("  pickables.length=0; edgeLines.length=0; lidMeshes.length=0; pipeNodes.length=0; styleTargets.length=0;");
             sb.AppendLine("  sysDefs.forEach(s => { const g=new THREE.Group(); if(prevVis[s[0]]===false) g.visible=false; rootWorld.add(g); groups[s[0]]=g; });");
+            sb.AppendLine("  hvacSubDefs.forEach(h => { const hg=new THREE.Group(); if(prevHvacVis[h[0]]===false) hg.visible=false; groups[2].add(hg); hvacGroups[h[0]]=hg; });");
 
             sb.AppendLine("  const span = Math.max(data.spanX||10, data.spanY||10, 10);");
             sb.AppendLine("  keyLight.shadow.camera.left=-span*0.8; keyLight.shadow.camera.right=span*0.8; keyLight.shadow.camera.top=span*0.8; keyLight.shadow.camera.bottom=-span*0.8; keyLight.shadow.camera.far=span*6; keyLight.shadow.camera.updateProjectionMatrix();");
@@ -1101,16 +1225,22 @@ namespace TaiAiAddin.Services
 
             sb.AppendLine("  const sysCounts = {};");
             sb.AppendLine("  (data.items||[]).forEach(it => {");
-            sb.AppendLine("    sysCounts[it.sys] = (sysCounts[it.sys]||0)+1; const g = groups[it.sys]; if(!g) return;");
+            sb.AppendLine("    sysCounts[it.sys] = (sysCounts[it.sys]||0)+1; const g = (it.sys === 2 && hvacGroups[it.hsys || 'SA']) ? hvacGroups[it.hsys || 'SA'] : groups[it.sys]; if(!g) return;");
+            sb.AppendLine("    if(it.teeSpec && it.center){ buildParametricTee3D(it,g,toV); return; }");
+            sb.AppendLine("    if(it.block && (it.block.toUpperCase().indexOf('ELBOW90-SQ')>=0 || it.block.toUpperCase().indexOf('ELBOW90V-')>=0 || it.block.toUpperCase().indexOf('ELBOW90-VANE')>=0) && it.center){ buildSquareElbow90(it,g,toV); return; }");
             sb.AppendLine("    if(it.block && (it.block.toUpperCase().indexOf('SHOETAP')>=0 || it.block.toUpperCase().indexOf('SADDLE45')>=0) && it.center){ buildShoeTap45(it,g,toV); return; }");
             sb.AppendLine("    if(it.parts && it.parts.length && it.center){");
-            sb.AppendLine("      const holder = new THREE.Group(); holder.position.copy(toV(it.center)); holder.rotation.y = (it.rot||0);");
+            sb.AppendLine("      const holder = new THREE.Group(); holder.position.copy(toV(it.center)); holder.rotation.y = (it.rot||0); if(it.sy && it.sy < 0) holder.scale.z = -1;");
             sb.AppendLine("      it.parts.forEach(p => {");
-            sb.AppendLine("        const isMetal = (p.c==='#CBD5E1'||p.c==='#94A3B8'||p.c==='#E2E8F0'||p.c==='#64748B'||p.c==='#F59E0B');");
-            sb.AppendLine("        const pm = makeTrackedMat({color:p.c, metalness: isMetal?0.72:0.18, roughness: isMetal?0.28:0.35}, it.color||p.c, p.em);");
+            sb.AppendLine("        const pUp = (p.c||'').toUpperCase();");
+            sb.AppendLine("        const isSheetMetal = (pUp==='#CBD5E1'||pUp==='#94A3B8'||pUp==='#E2E8F0');");
+            sb.AppendLine("        const isMetal = (isSheetMetal||pUp==='#64748B'||pUp==='#F59E0B');");
+            sb.AppendLine("        const realSpec = (it.sys===2 && isSheetMetal && !p.em) ? getHvacMetallicSpec(it) : {color:p.c, metalness: isMetal?0.72:0.18, roughness: isMetal?0.28:0.35};");
+            sb.AppendLine("        const pm = makeTrackedMat(realSpec, (it.sys===2 && isSheetMetal) ? (it.color||p.c) : p.c, p.em);");
             sb.AppendLine("        let m;");
             sb.AppendLine("        if(p.t===0){ m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.003,p.sx), Math.max(0.003,p.sz), Math.max(0.003,p.sy)), pm); m.position.set(p.x, p.z, -p.y); }");
-            sb.AppendLine("        else { const a=new THREE.Vector3(p.x,p.z,-p.y), b=new THREE.Vector3(p.ex,p.ez,-p.ey), dv=new THREE.Vector3().subVectors(b,a), l=dv.length(); if(l<0.002) return; m = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.002,p.r), Math.max(0.002,p.r), l, 18), pm); m.position.addVectors(a,b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dv.normalize()); }");
+            sb.AppendLine("        else if(p.t===2){ m = new THREE.Mesh(new THREE.TorusGeometry(Math.max(0.004,p.R||0.02), Math.max(0.002,p.r||0.01), 20, 32, Math.abs(p.arc||Math.PI*0.5)), pm); m.position.set(p.x, p.z, -p.y); m.rotation.order='YXZ'; m.rotation.x=-Math.PI*0.5; m.rotation.y=(p.a0||0); }");
+            sb.AppendLine("        else { const a=new THREE.Vector3(p.x,p.z,-p.y), b=new THREE.Vector3(p.ex,p.ez,-p.ey), dv=new THREE.Vector3().subVectors(b,a), l=dv.length(); if(l<0.002) return; m = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.002,p.r), Math.max(0.002,p.r), l, 20), pm); m.position.addVectors(a,b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dv.normalize()); }");
             sb.AppendLine("        m.castShadow=true; m.receiveShadow=true; m.userData=it; if(p.t===0 && (p.sx>0.06||p.sz>0.06)) addCadEdges(m); holder.add(m); pickables.push(m);");
             sb.AppendLine("      }); g.add(holder); return;");
             sb.AppendLine("    }");

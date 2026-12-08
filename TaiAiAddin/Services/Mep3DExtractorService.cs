@@ -152,6 +152,7 @@ namespace TaiAiAddin.Services
 
             // Bước 2.5: Kế thừa loại TMC (Tray đột lỗ / Ladder / Trunking) & cao độ từ đoạn thẳng lân cận cho các Co/Tê cũ chưa gắn XData
             PropagateTmcFittingTypes(scene.Items);
+            AlignPlumbingFittingsToPipes(scene.Items);
             ConnectRiserExitsToHorizontalTrays(scene.Items);
             AlignConduitsConnectedToTrays(scene.Items);
             SmoothVerticalConduitElbows(scene.Items);
@@ -735,6 +736,81 @@ namespace TaiAiAddin.Services
                     {
                         fit.HeightMm = bestSeg.HeightMm;
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Khóa cao độ Z cho toàn bộ Phụ kiện/Van CTN (Cút 90°, Chếch 45°, Tê, Măng sông, Van...) ăn khớp tuyệt đối theo đầu ống nước chạm vào.
+        /// Diệt triệt để tình trạng phụ kiện bay lơ lửng lệch cao độ khỏi ống (kể cả ống dốc hoặc bản vẽ cũ thiếu XData).
+        /// </summary>
+        private static void AlignPlumbingFittingsToPipes(List<Mep3DItem> items)
+        {
+            if (items == null || items.Count < 2) return;
+            List<Mep3DItem> pipes = new List<Mep3DItem>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem it = items[i];
+                if (it == null) continue;
+                if ((it.System == Mep3DSystem.PlumbingSupply || it.System == Mep3DSystem.PlumbingDrain) &&
+                    it.Shape == Mep3DShapeType.RoundPipe &&
+                    it.PathPoints != null && it.PathPoints.Count >= 2)
+                {
+                    pipes.Add(it);
+                }
+            }
+            if (pipes.Count == 0) return;
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                Mep3DItem fit = items[i];
+                if (fit == null || fit.Center == null) continue;
+                if (fit.System != Mep3DSystem.PlumbingSupply && fit.System != Mep3DSystem.PlumbingDrain) continue;
+                if (fit.Shape != Mep3DShapeType.Lod300Assembly) continue;
+
+                double fx = fit.Center.X;
+                double fy = fit.Center.Y;
+                double bestDist = 260.0;
+                double bestZ = fit.ElevationMm;
+                bool found = false;
+
+                for (int p = 0; p < pipes.Count; p++)
+                {
+                    Mep3DItem pipe = pipes[p];
+                    List<Mep3DPoint> pts = pipe.PathPoints;
+                    for (int k = 0; k < pts.Count - 1; k++)
+                    {
+                        Mep3DPoint a = pts[k];
+                        Mep3DPoint b = pts[k + 1];
+                        double dx = b.X - a.X;
+                        double dy = b.Y - a.Y;
+                        double lenSq = dx * dx + dy * dy;
+                        double t = 0.0;
+                        if (lenSq > 1.0)
+                        {
+                            t = ((fx - a.X) * dx + (fy - a.Y) * dy) / lenSq;
+                            if (t < 0.0) t = 0.0;
+                            else if (t > 1.0) t = 1.0;
+                        }
+                        double px = a.X + dx * t;
+                        double py = a.Y + dy * t;
+                        double d = Math.Sqrt((fx - px) * (fx - px) + (fy - py) * (fy - py));
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bestZ = a.Z + (b.Z - a.Z) * t;
+                            found = true;
+                        }
+                    }
+                }
+
+                if (found && Math.Abs(bestZ - fit.ElevationMm) > 1.0)
+                {
+                    fit.ElevationMm = bestZ;
+                    fit.ElevationText = FormatElevationText(bestZ);
+                    fit.Center.Z = bestZ;
+                    fit.HasExplicitElevation = true;
+                    ComputeItemBounds(fit);
                 }
             }
         }
@@ -1755,13 +1831,39 @@ namespace TaiAiAddin.Services
             catch { return bref.Name ?? ""; }
         }
 
+        private static string DetectHvacSystemCode(string metaSysCode, string layerName, string blockName)
+        {
+            string m = (metaSysCode ?? "").Trim().ToUpperInvariant();
+            if (m == "SA" || m == "SAD") return "SA";
+            if (m == "RA" || m == "RAD") return "RA";
+            if (m == "FA" || m == "FAD") return "FA";
+            if (m == "EA" || m == "EAD") return "EA";
+            if (m == "SEA" || m == "SEAD") return "SEA";
+
+            string all = ((layerName ?? "") + " " + (blockName ?? "")).ToUpperInvariant();
+            if (all.Contains("SEAD") || all.Contains("-SEA") || all.Contains("_SEA") || all.Contains("KHOI") || all.Contains("SMOKE")) return "SEA";
+            if (all.Contains("RAD") || all.Contains("-RA") || all.Contains("_RA") || all.Contains("ONG_HOI") || all.Contains("HOI")) return "RA";
+            if (all.Contains("FAD") || all.Contains("-FA") || all.Contains("_FA") || all.Contains("ONG_TUOI") || all.Contains("TUOI")) return "FA";
+            if (all.Contains("EAD") || all.Contains("-EA") || all.Contains("_EA") || all.Contains("ONG_THAI") || all.Contains("THAI")) return "EA";
+            return "SA";
+        }
+
+        private static string GetHvacSystemColorHex(string sysCode)
+        {
+            if (sysCode == "RA") return "#FF9100";  // RAD Hồi — Cam
+            if (sysCode == "FA") return "#00E676";  // FAD Tươi — Xanh lá
+            if (sysCode == "EA") return "#FF5252";  // EAD Thải — Đỏ
+            if (sysCode == "SEA") return "#E879F9"; // SEAD Khói — Tím
+            return "#00E5FF";                       // SAD Cấp — Cyan
+        }
+
         private static Mep3DItem BuildHvacSmacnaMep3DItem(
             BlockReference bref, string bName, DuctMetadata meta,
             Mep3DSceneSettings settings, Mep3DOverride ov, ref int seq)
         {
             string bUpper = (bName ?? "").ToUpperInvariant();
             string part = meta != null && !string.IsNullOrEmpty(meta.PartType) ? meta.PartType.ToUpperInvariant() : "DEVICE";
-            string sysCode = meta != null && !string.IsNullOrEmpty(meta.SystemCode) ? meta.SystemCode.ToUpperInvariant() : "SA";
+            string sysCode = DetectHvacSystemCode(meta != null ? meta.SystemCode : null, bref.Layer, bName);
             bool isRound = (meta != null && string.Equals(meta.Shape, "ROUND", StringComparison.OrdinalIgnoreCase))
                            || bUpper.Contains("-ROUND") || bUpper.Contains("-RDUCT") || bUpper.Contains("-RELBOW")
                            || bUpper.Contains("-FLEX") || bUpper.Contains("-SFLEX");
@@ -1777,11 +1879,7 @@ namespace TaiAiAddin.Services
             double len = (meta != null && meta.LengthMm > 10.0) ? meta.LengthMm : Math.Max(200.0, Math.Abs(bref.ScaleFactors.X) * 1000.0);
             double w2 = (meta != null && meta.W2 > 10.0) ? meta.W2 : w1;
 
-            string colorHex = "#00E5FF"; // SAD Cyan
-            if (sysCode == "RA") colorHex = "#FF9100";      // RAD Cam
-            else if (sysCode == "FA") colorHex = "#00E676"; // FAD Xanh lá
-            else if (sysCode == "EA") colorHex = "#FF5252"; // EAD Đỏ
-            else if (sysCode == "SEA") colorHex = "#E879F9";// SEAD Tím
+            string colorHex = GetHvacSystemColorHex(sysCode);
 
             double rot = bref.Rotation;
             double cos = Math.Cos(rot);
@@ -1797,6 +1895,7 @@ namespace TaiAiAddin.Services
                 LayerName = bref.Layer,
                 BlockName = bName,
                 ColorHex = colorHex,
+                HvacSystemCode = sysCode,
                 WidthMm = w1,
                 DepthMm = len,
                 HeightMm = h1,
@@ -1810,7 +1909,21 @@ namespace TaiAiAddin.Services
                 SubType = string.Format("Ống gió {0} ({1})", sysCode, part)
             };
 
-            if (part == "STRAIGHT" || part == "RECT_TDC" || part == "RECT_C" || part == "ROUND_SPIRAL"
+            string teeRaw = DuctTeeParams.ReadRawFromEntity(bref);
+            if (!string.IsNullOrEmpty(teeRaw))
+            {
+                it.Shape = isRound ? Mep3DShapeType.Cylinder : Mep3DShapeType.RectBox;
+                it.Center = new Mep3DPoint(p0.X, p0.Y, bopMm);
+                it.WidthMm = w1;
+                it.HeightMm = h1;
+                it.DepthMm = len;
+                it.RotationRad = rot;
+                it.TeeSpecRaw = teeRaw;
+                it.SubType = part == "TEE_PANTS1" ? string.Format("Chạc ba kiểu 1 — {0} ({1:0}×{2:0})", sysCode, w1, h1)
+                           : (part == "TEE_RAD2" ? string.Format("Chạc ba kiểu 2 — {0} ({1:0}×{2:0})", sysCode, w1, h1)
+                                                 : string.Format("Chạc Y45 tròn — {0} (Ø{1:0})", sysCode, w1));
+            }
+            else if (part == "STRAIGHT" || part == "RECT_TDC" || part == "RECT_C" || part == "ROUND_SPIRAL"
                 || part == "REDUCER" || part == "RECT2ROUND" || part == "OFFSET_Z" || part == "ENDCAP")
             {
                 it.Shape = isRound ? Mep3DShapeType.RoundPipe : Mep3DShapeType.RectBox;
@@ -1827,23 +1940,49 @@ namespace TaiAiAddin.Services
                 it.PathPoints.Add(new Mep3DPoint(p0.X, p0.Y, zLine));
                 it.PathPoints.Add(new Mep3DPoint(p0.X + cos * len, p0.Y + sin * len, zLine));
             }
+            else if (part == "ELBOW90_VANE" || part == "ELBOW90_SQUARE"
+                     || bUpper.Contains("ELBOW90-SQ") || bUpper.Contains("ELBOW90V-") || bUpper.Contains("ELBOW90-VANE"))
+            {
+                it.Shape = Mep3DShapeType.RectBox;
+                it.Center = new Mep3DPoint(p0.X, p0.Y, bopMm);
+                it.WidthMm = w1;
+                it.HeightMm = h1;
+                it.DepthMm = 100.0; // Cổ thẳng chuẩn L = L' = 100mm
+                it.RotationRad = rot;
+                it.SubType = string.Format("Co vuông hướng dòng 90° {0} ({1:0}x{2:0})", sysCode, w1, h1);
+            }
             else if (part == "ELBOW90" || part == "ELBOW45" || part == "ELBOW90_RECT" || part == "ELBOW45_RECT" || part == "ELBOW90_ROUND" || part == "ELBOW45_ROUND")
             {
                 it.Shape = isRound ? Mep3DShapeType.RoundPipe : Mep3DShapeType.RectBox;
-                double angRad = (part.Contains("45") ? 45.0 : 90.0) * Math.PI / 180.0;
+                bool is45 = part.Contains("45");
+                double angRad = (is45 ? 45.0 : 90.0) * Math.PI / 180.0;
                 double rCtr = w1;
                 double zLine = isRound ? (bopMm + w1 * 0.5) : bopMm;
-                int segs = 6;
-                for (int i = 0; i <= segs; i++)
+                int segs = is45 ? 10 : 18;
+                double aStart = -Math.PI * 0.5;
+                double aEnd = aStart + angRad;
+                double epsAng = 0.005; // Điểm dẫn tiếp tuyến đầu/cuối để mặt cắt & bích TDC vuông góc tuyệt đối 90° với ống thẳng
+
+                List<double> angs = new List<double>();
+                angs.Add(aStart);
+                angs.Add(aStart + epsAng);
+                for (int i = 1; i < segs; i++)
                 {
-                    double a = -Math.PI * 0.5 + angRad * i / segs;
+                    angs.Add(aStart + angRad * i / segs);
+                }
+                angs.Add(aEnd - epsAng);
+                angs.Add(aEnd);
+
+                for (int i = 0; i < angs.Count; i++)
+                {
+                    double a = angs[i];
                     double lx = rCtr * Math.Cos(a);
                     double ly = rCtr + rCtr * Math.Sin(a);
                     double wx = p0.X + lx * cos - ly * sin;
                     double wy = p0.Y + lx * sin + ly * cos;
                     it.PathPoints.Add(new Mep3DPoint(wx, wy, zLine));
                 }
-                it.SubType = string.Format("Co gió {0}° {1} ({2:0}x{3:0})", part.Contains("45") ? 45 : 90, sysCode, w1, h1);
+                it.SubType = string.Format("Co gió {0}° {1} ({2:0}x{3:0})", is45 ? 45 : 90, sysCode, w1, h1);
             }
             else if (part == "FLEX" || part == "FLEX_3D")
             {
@@ -1971,7 +2110,69 @@ namespace TaiAiAddin.Services
                 return results;
             }
 
-            // --- 0. ỐNG GIÓ, PHỤ KIỆN & THIẾT BỊ HVAC SMACNA (NTT_HVAC_DUCT / NTT-DUCT-* / NTT-3D-*) ---
+            // --- 0A. ỐNG, PHỤ KIỆN & VAN CẤP THOÁT NƯỚC LOD 400 (NTT-3D-UPVC / PPR / VALVE / FLEX / STRAINER / METER) ---
+            PlumbingLod400BlockSpec ctnLodSpec = PlumbingService.FindLod400SpecByName(bName);
+            if (ctnLodSpec != null)
+            {
+                // Đoạn ống thẳng đã được dựng chuẩn từ đường tim XData NTT_CTN_PIPE (có độ dốc thực) -> bỏ qua Block ống thẳng để không tạo hộp trùng!
+                if (bUpper.StartsWith("NTT-3D-UPVC-PIPE-") || bUpper.StartsWith("NTT-3D-PPR-PIPE-") ||
+                    bUpper.StartsWith("NTT-3D-HDPE-PIPE-") || bUpper.StartsWith("NTT-3D-GI-PIPE-") ||
+                    bUpper.StartsWith("NTT-3D-INOX-PIPE-"))
+                {
+                    return results;
+                }
+
+                PlumbingPipeXDataInfo ctnBlkX;
+                bool hasCtnBlkX = PlumbingService.TryReadPipeXData(bref, out ctnBlkX);
+                bool isSupply = hasCtnBlkX
+                    ? PlumbingService.IsPprSystem(ctnBlkX.SystemType)
+                    : !string.Equals(ctnLodSpec.SubFolder, "01_uPVC_TienPhong", StringComparison.OrdinalIgnoreCase);
+
+                double ctnEl = isSupply ? settings.DefaultPlumbSupplyElevMm : settings.DefaultPlumbDrainElevMm;
+                bool hasCtnEl = false;
+                if (ov != null && ov.HasElevation) { ctnEl = ov.ElevationMm; hasCtnEl = true; }
+                else if (hasCtnBlkX && ctnBlkX != null) { ctnEl = ctnBlkX.ElStartMm; hasCtnEl = true; }
+                else if (Math.Abs(bref.Position.Z) > 50.0) { ctnEl = bref.Position.Z; hasCtnEl = true; }
+                else
+                {
+                    TextHint nearCtnHint = FindNearestTextHint(textHints, bref.Position.X, bref.Position.Y, 1800.0);
+                    if (nearCtnHint != null && nearCtnHint.HasElevation)
+                    {
+                        ctnEl = nearCtnHint.ElevationMm;
+                        hasCtnEl = true;
+                    }
+                }
+
+                seq++;
+                Mep3DItem ctnItem = new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = isSupply ? Mep3DSystem.PlumbingSupply : Mep3DSystem.PlumbingDrain,
+                    Shape = Mep3DShapeType.Lod300Assembly,
+                    SubType = ctnLodSpec.Description,
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = hasCtnBlkX && ctnBlkX != null
+                        ? PlumbingService.GetPipeSystemColorHex(ctnBlkX.SystemType)
+                        : (isSupply ? "#2563EB" : "#10B981"),
+                    WidthMm = ctnLodSpec.D1,
+                    HeightMm = ctnLodSpec.D1,
+                    DepthMm = ctnLodSpec.D1,
+                    DiameterMm = ctnLodSpec.D1,
+                    ElevationMm = ctnEl,
+                    ElevationText = FormatElevationText(ctnEl),
+                    HasExplicitElevation = hasCtnEl,
+                    Center = new Mep3DPoint(bref.Position.X, bref.Position.Y, ctnEl),
+                    RotationRad = bref.Rotation,
+                    ScaleY = bref.ScaleFactors.Y < 0.0 ? -1.0 : 1.0
+                };
+                ComputeItemBounds(ctnItem);
+                results.Add(ctnItem);
+                return results;
+            }
+
+            // --- 0B. ỐNG GIÓ, PHỤ KIỆN & THIẾT BỊ HVAC SMACNA (NTT_HVAC_DUCT / NTT-DUCT-* / NTT-3D-*) ---
             DuctMetadata ductMeta = DuctMetadata.ReadFromEntity(bref);
             bool isHvacSmacnaBlock = ductMeta != null || bUpper.StartsWith("NTT-DUCT-") || bUpper.StartsWith("NTT-3D-");
             if (isHvacSmacnaBlock)
@@ -3124,6 +3325,7 @@ namespace TaiAiAddin.Services
                     double bh = isDiff ? 80.0 : 280.0;
                     double z = isDiff ? Math.Max(2600.0, elevMm - 250.0) : elevMm;
 
+                    string eqHvacSys = DetectHvacSystemCode(null, bref.Layer, bName);
                     seq++;
                     Mep3DItem eq = new Mep3DItem
                     {
@@ -3134,7 +3336,8 @@ namespace TaiAiAddin.Services
                         SubType = isDiff ? "Miệng gió ĐHKK" : "Thiết bị ĐHKK (FCU/AC)",
                         LayerName = bref.Layer,
                         BlockName = bName,
-                        ColorHex = isDiff ? "#E2E8F0" : "#0284C7",
+                        ColorHex = GetHvacSystemColorHex(eqHvacSys),
+                        HvacSystemCode = eqHvacSys,
                         WidthMm = bw,
                         DiameterMm = bd,
                         HeightMm = bh,
@@ -3198,6 +3401,8 @@ namespace TaiAiAddin.Services
             int cKind, cDiam;
             string cElevText, cMatTag;
             bool hasCdt = TryReadConduitXData(cv, out cKind, out cDiam, out cElevText, out cMatTag);
+            PlumbingPipeXDataInfo ctnXData = null;
+            bool hasCtnXData = PlumbingService.TryReadPipeXData(cv, out ctnXData);
 
             Mep3DSystem sys;
             Mep3DShapeType shape = Mep3DShapeType.RoundPipe;
@@ -3240,6 +3445,9 @@ namespace TaiAiAddin.Services
             else if (layerUpper.Contains("MEP_HVAC_DUONG_TIM") || layerUpper.Contains("MEP_HVAC_ONG_GIO") ||
                      layerUpper.Contains("MEP_HVAC_ONG_CAP") || layerUpper.Contains("MEP_HVAC_ONG_HOI") ||
                      layerUpper.Contains("MEP_HVAC_ONG_TUOI") || layerUpper.Contains("MEP_HVAC_ONG_THAI") ||
+                     layerUpper.Contains("M-HVAC-SA") || layerUpper.Contains("M-HVAC-RA") ||
+                     layerUpper.Contains("M-HVAC-FA") || layerUpper.Contains("M-HVAC-EA") ||
+                     layerUpper.Contains("M-HVAC-SEA") ||
                      layerUpper.Contains("DUCT") || layerUpper.Contains("ONG_GIO"))
             {
                 sys = Mep3DSystem.HvacDuct;
@@ -3247,11 +3455,13 @@ namespace TaiAiAddin.Services
                 widthMm = 400.0;
                 heightMm = 250.0;
                 elevMm = settings.DefaultDuctElevMm;
-                if (layerUpper.Contains("CAP")) { subType = "Ống gió cấp (SA)"; colorHex = "#38BDF8"; }
-                else if (layerUpper.Contains("HOI")) { subType = "Ống gió hồi (RA)"; colorHex = "#A78BFA"; }
-                else if (layerUpper.Contains("TUOI")) { subType = "Ống gió tươi (FA)"; colorHex = "#34D399"; }
-                else if (layerUpper.Contains("THAI")) { subType = "Ống gió thải (EA)"; colorHex = "#FB7185"; }
-                else { subType = "Ống gió ĐHKK"; colorHex = "#0EA5E9"; }
+                string cSys = DetectHvacSystemCode(null, cv.Layer, null);
+                colorHex = GetHvacSystemColorHex(cSys);
+                if (cSys == "RA") subType = "Ống gió hồi (RAD)";
+                else if (cSys == "FA") subType = "Ống gió tươi (FAD)";
+                else if (cSys == "EA") subType = "Ống gió thải (EAD)";
+                else if (cSys == "SEA") subType = "Ống gió hút khói (SEAD)";
+                else subType = "Ống gió cấp (SAD)";
             }
             else if (layerUpper.Contains("MEP_HVAC_ONG_DONG") || layerUpper.Contains("MEP_HVAC_ONG_NUOC_NGUNG") ||
                      layerUpper.Contains("VRV") || layerUpper.Contains("GAS_PIPE") || layerUpper.Contains("CONDENSATE"))
@@ -3274,21 +3484,72 @@ namespace TaiAiAddin.Services
                 colorHex = "#FF3B30";
                 elevMm = settings.DefaultFireElevMm;
             }
-            else if (layerUpper.Contains("MEP_CTN_CAP_NUOC") || layerUpper.Contains("CAP_NUOC") || layerUpper.Contains("WATER_SUP"))
+            else if (hasCtnXData && ctnXData != null)
+            {
+                sys = PlumbingService.IsPprSystem(ctnXData.SystemType)
+                    ? Mep3DSystem.PlumbingSupply : Mep3DSystem.PlumbingDrain;
+                shape = Mep3DShapeType.RoundPipe;
+                PlumbingPipeMaterial ctnMat = PlumbingService.ParseMaterialFromString(ctnXData.Material, ctnXData.SystemType);
+                diamMm = PlumbingService.GetPipeOuterDiameterMm(ctnMat, ctnXData.DiameterMm);
+                subType = PlumbingService.GetPipeSystemNameVi(ctnXData.SystemType) + " " + ctnXData.Material;
+                colorHex = ctnMat == PlumbingPipeMaterial.HDPE ? "#1E293B"
+                    : (ctnMat == PlumbingPipeMaterial.GI ? "#94A3B8"
+                    : (ctnMat == PlumbingPipeMaterial.Inox304 ? "#E2E8F0"
+                    : PlumbingService.GetPipeSystemColorHex(ctnXData.SystemType)));
+                elevMm = ctnXData.ElStartMm;
+                hasEl = true;
+            }
+            else if (layerUpper.Contains("MEP_CTN_CW") || layerUpper.Contains("MEP_CTN_CAP_NUOC") || layerUpper.Contains("CAP_NUOC") || layerUpper.Contains("WATER_SUP"))
             {
                 sys = Mep3DSystem.PlumbingSupply;
                 shape = Mep3DShapeType.RoundPipe;
                 diamMm = 32.0;
-                subType = "Ống cấp nước (CW)";
+                subType = "Ống cấp nước lạnh (CW)";
                 colorHex = "#2563EB";
                 elevMm = settings.DefaultPlumbSupplyElevMm;
             }
-            else if (layerUpper.Contains("MEP_CTN_THOAT_NUOC") || layerUpper.Contains("THOAT_NUOC") || layerUpper.Contains("DRAIN"))
+            else if (layerUpper.Contains("MEP_CTN_HW"))
+            {
+                sys = Mep3DSystem.PlumbingSupply;
+                shape = Mep3DShapeType.RoundPipe;
+                diamMm = 32.0;
+                subType = "Ống cấp nước nóng (HW)";
+                colorHex = "#EF4444";
+                elevMm = settings.DefaultPlumbSupplyElevMm;
+            }
+            else if (layerUpper.Contains("MEP_CTN_SP"))
+            {
+                sys = Mep3DSystem.PlumbingDrain;
+                shape = Mep3DShapeType.RoundPipe;
+                diamMm = 110.0;
+                subType = "Ống thoát phân (SP)";
+                colorHex = "#FF9100";
+                elevMm = settings.DefaultPlumbDrainElevMm;
+            }
+            else if (layerUpper.Contains("MEP_CTN_RW"))
             {
                 sys = Mep3DSystem.PlumbingDrain;
                 shape = Mep3DShapeType.RoundPipe;
                 diamMm = 90.0;
-                subType = "Ống thoát nước (DP)";
+                subType = "Ống thoát mưa (RW)";
+                colorHex = "#D946EF";
+                elevMm = settings.DefaultPlumbDrainElevMm;
+            }
+            else if (layerUpper.Contains("MEP_CTN_VP"))
+            {
+                sys = Mep3DSystem.PlumbingDrain;
+                shape = Mep3DShapeType.RoundPipe;
+                diamMm = 60.0;
+                subType = "Ống thông hơi (VP)";
+                colorHex = "#00E5FF";
+                elevMm = settings.DefaultPlumbDrainElevMm;
+            }
+            else if (layerUpper.Contains("MEP_CTN_WP") || layerUpper.Contains("MEP_CTN_THOAT_NUOC") || layerUpper.Contains("THOAT_NUOC") || layerUpper.Contains("DRAIN"))
+            {
+                sys = Mep3DSystem.PlumbingDrain;
+                shape = Mep3DShapeType.RoundPipe;
+                diamMm = 90.0;
+                subType = "Ống thoát nước thải (WP)";
                 colorHex = "#10B981";
                 elevMm = settings.DefaultPlumbDrainElevMm;
             }
@@ -3313,8 +3574,35 @@ namespace TaiAiAddin.Services
                 }
             }
 
-            // Trích xuất tập điểm tim mượt (hỗ trợ Bulge cung tròn của Polyline & Arc)
-            List<Mep3DPoint> pts = SampleCurvePoints(cv, elevMm);
+            // Trích xuất tập điểm tim mượt (hỗ trợ Bulge cung tròn của Polyline & Arc + nội suy độ dốc/trục đứng 3D thật từ NTT_CTN_PIPE)
+            List<Mep3DPoint> pts;
+            if (hasCtnXData && ctnXData != null && ctnXData.IsRiser && cv is Circle)
+            {
+                Circle rc = (Circle)cv;
+                pts = new List<Mep3DPoint>
+                {
+                    new Mep3DPoint(rc.Center.X, rc.Center.Y, ctnXData.ElStartMm),
+                    new Mep3DPoint(rc.Center.X, rc.Center.Y, ctnXData.ElEndMm)
+                };
+            }
+            else
+            {
+                pts = SampleCurvePoints(cv, elevMm);
+                if (hasCtnXData && ctnXData != null && pts != null && pts.Count >= 2 && Math.Abs(ctnXData.ElEndMm - ctnXData.ElStartMm) > 0.5)
+                {
+                    double totL = ComputePathLength(pts);
+                    double cum = 0.0;
+                    pts[0].Z = ctnXData.ElStartMm;
+                    for (int k = 1; k < pts.Count; k++)
+                    {
+                        double dx = pts[k].X - pts[k - 1].X;
+                        double dy = pts[k].Y - pts[k - 1].Y;
+                        cum += Math.Sqrt(dx * dx + dy * dy);
+                        double frac = totL > 1.0 ? (cum / totL) : 1.0;
+                        pts[k].Z = ctnXData.ElStartMm + (ctnXData.ElEndMm - ctnXData.ElStartMm) * frac;
+                    }
+                }
+            }
             if (pts == null || pts.Count < 2) return null;
 
             double lenMm = ComputePathLength(pts);
@@ -3350,6 +3638,19 @@ namespace TaiAiAddin.Services
             if (sys == Mep3DSystem.HvacDuct && !layerUpper.Contains("TIM") && lenMm < 120.0)
                 return null;
 
+            // Bỏ qua mũi tên chỉ chiều chảy 2D (LWPOLYLINE 3 đỉnh hình chữ V ngắn) & nét trên lớp TEXT/ANNO/ARROW khỏi mô hình 3D ống CTN!
+            if (sys == Mep3DSystem.PlumbingSupply || sys == Mep3DSystem.PlumbingDrain)
+            {
+                if (layerUpper.Contains("TEXT") || layerUpper.Contains("ANNO") || layerUpper.Contains("ARROW") || layerUpper.Contains("GHI_CHU"))
+                    return null;
+                if (!hasCtnXData && cv is Polyline)
+                {
+                    Polyline plArrow = (Polyline)cv;
+                    if (plArrow.NumberOfVertices == 3 && lenMm < 260.0)
+                        return null;
+                }
+            }
+
             seq++;
             Mep3DItem item = new Mep3DItem
             {
@@ -3360,6 +3661,7 @@ namespace TaiAiAddin.Services
                 SubType = subType,
                 LayerName = cv.Layer,
                 ColorHex = colorHex,
+                HvacSystemCode = (sys == Mep3DSystem.HvacDuct) ? DetectHvacSystemCode(null, cv.Layer, null) : null,
                 WidthMm = shape == Mep3DShapeType.RoundPipe ? diamMm : widthMm,
                 HeightMm = shape == Mep3DShapeType.RoundPipe ? diamMm : heightMm,
                 DiameterMm = diamMm,

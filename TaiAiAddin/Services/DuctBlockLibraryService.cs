@@ -238,6 +238,90 @@ namespace TaiAiAddin.Services
         }
 
         /// <summary>
+        /// Tạo file Block DWG Co vuông 90° có lá hướng dòng (SMACNA RE3) đúng kích thước thực (L = L' = 100mm),
+        /// lưu cố định tại Thư Viện\DHKK\Ong gio\Fittings\NTT-DUCT-RECT-ELBOW90-SQ-{W}.dwg.
+        /// Hệ tọa độ cục bộ (1:1 mm):
+        ///   - Tâm đầu vào tại (0, 0), hướng vào +X.
+        ///   - Cổ thẳng đầu vào L = throatMm, cổ thẳng đầu ra L' = throatMm (setback S = L + W/2).
+        ///   - Tâm đầu ra tại (L + W/2, L + W/2), hướng ra +Y.
+        ///   - Đường chéo 45° từ góc trong (L, +W/2) đến góc ngoài (L + W, -W/2) bố trí 3..9 lá hướng dòng cong.
+        /// </summary>
+        public static string EnsureSquareElbow90Dwg(double wMm, double throatMm, out string blockName)
+        {
+            double w = Math.Max(100.0, Math.Round(wMm));
+            double th = Math.Max(50.0, Math.Round(throatMm));
+            blockName = string.Format(System.Globalization.CultureInfo.InvariantCulture, "NTT-DUCT-RECT-ELBOW90-SQ-{0:0}", w);
+
+            string folder = Path.Combine(GetDuctLibraryFolder(), "Fittings");
+            if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, blockName + ".dwg");
+
+            if (!File.Exists(path))
+            {
+                using (Database db = new Database(true, true))
+                {
+                    Database prevDb = HostApplicationServices.WorkingDatabase;
+                    HostApplicationServices.WorkingDatabase = db;
+                    try
+                    {
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            double hw = w * 0.5;
+                            double s = th + hw; // Setback = L + W/2
+
+                            // 1. Thành trong (góc vuông sắc 90°) & thành ngoài (góc vuông sắc 90°)
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(0.0, hw),
+                                new Point2d(th, hw),
+                                new Point2d(th, s)
+                            }, false);
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(0.0, -hw),
+                                new Point2d(th + w, -hw),
+                                new Point2d(th + w, s)
+                            }, false);
+
+                            // 2. Hai mặt bích TDC đầu vào & đầu ra (khớp khít ống thẳng)
+                            AddLine(tr, ms, new Point3d(0.0, -hw, 0.0), new Point3d(0.0, hw, 0.0));
+                            AddLine(tr, ms, new Point3d(th, s, 0.0), new Point3d(th + w, s, 0.0));
+                            double flg = 22.0;
+                            AddLine(tr, ms, new Point3d(0.0, -hw - flg, 0.0), new Point3d(0.0, hw + flg, 0.0));
+                            AddLine(tr, ms, new Point3d(th - flg, s, 0.0), new Point3d(th + w + flg, s, 0.0));
+
+                            // 3. Đường chéo 45° nét mảnh (Color 8) + Hàng cung tròn lá hướng dòng (3..9 lá, bước ~85-100mm)
+                            AddLine(tr, ms, new Point3d(th, hw, 0.0), new Point3d(th + w, -hw, 0.0), 8);
+                            int vaneCount = Math.Max(3, Math.Min(9, (int)Math.Round(w / 90.0)));
+                            double rVane = Math.Max(32.0, Math.Min(72.0, (w / (vaneCount + 1.0)) * 0.92));
+                            double invSqrt2 = 0.70710678;
+                            for (int k = 1; k <= vaneCount; k++)
+                            {
+                                double tk = (double)k / (vaneCount + 1.0);
+                                double mx = th + tk * w;
+                                double my = hw - tk * w;
+                                Point3d ctr = new Point3d(mx - rVane * invSqrt2, my + rVane * invSqrt2, 0.0);
+                                AddArc(tr, ms, ctr, rVane, -Math.PI * 0.5, 0.0, 8);
+                            }
+
+                            tr.Commit();
+                        }
+                        db.SaveAs(path, DwgVersion.Current);
+                    }
+                    finally
+                    {
+                        HostApplicationServices.WorkingDatabase = prevDb;
+                    }
+                }
+            }
+
+            return path;
+        }
+
+        /// <summary>
         /// Tạo file Block DWG Ống mềm uốn cong chữ S (Cubic Bezier S-Curve) với các vòng gân xoắn đều tăm tắp
         /// vuông góc theo đường cong, lưu cố định tại Thư Viện\DHKK\Ong gio\Fittings\.
         /// Hệ tọa độ cục bộ: bắt đầu tại (0,0) đi theo hướng +X một đoạn cổ thẳng, uốn cong chữ S đến (dx, dy) và đi tiếp theo +X.

@@ -2905,7 +2905,7 @@
                                 <!-- Nút chính VOG -->
                                 <Button x:Name="btnSmacnaVog" Content="🚀 Vẽ Ống Gió Live Jig (VOG)"
                                         Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnSmacnaVog_Click" Margin="0,0,0,3"/>
-                                <TextBlock Text="Lệnh tắt: VOG (vẽ) • VON (nhánh) • VOM (mềm) • VPK • BOQOG • OG3D"
+                                <TextBlock Text="Lệnh tắt: VOG (vẽ) • VON (nhánh) • VOM (mềm) • VTE (chạc ba) • VPK • BOQOG • OG3D"
                                            FontSize="8.6" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,5"/>
                                 <!-- Nút Tìm & Chèn Nhanh 464 Block Ống Gió & Thiết Bị 3D (có góc nhìn 3D xoay 360°) -->
                                 <Grid Margin="0,0,0,2">
@@ -3772,31 +3772,178 @@
 
 
 
-                        <!-- NHÓM 1: THƯ VIỆN BLOCK CẤP THOÁT NƯỚC TIÊU CHUẨN (TCVN) -->
-                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
+                        <!-- NHÓM 0: VẼ TUYẾN ỐNG NƯỚC CTN LIVE JIG 60 FPS (VCTN / VCTNPL / VCTNVAN / BOQCTN) -->
+                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
                             <Expander.Header>
                                 <DockPanel HorizontalAlignment="Stretch">
-                                    <TextBlock Text="📁 THƯ VIỆN BLOCK THIẾT BỊ VỆ SINH &amp; CTN" FontWeight="Bold" FontSize="11" Foreground="#29B6F6"/>
-                                    <Border Background="{DynamicResource BgHover}" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
-                                        <TextBlock Text="12 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Text="🔧 VẼ TUYẾN ỐNG NƯỚC CTN (6 HỆ TCVN)" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
+                                    <Border Background="#0E2A38" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                        <TextBlock Text="LIVE JIG 60 FPS" FontSize="8" FontWeight="Bold" Foreground="#00E5FF"/>
                                     </Border>
                                 </DockPanel>
                             </Expander.Header>
                             <StackPanel>
+                                <!-- Hàng 1: 6 Nút chọn nhanh Hệ 1-Click -->
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnCtnSysCW" Content="CW" Tag="CW" FontSize="9.5" FontWeight="Bold" Foreground="#60A5FA" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Cấp nước lạnh PPR PN10 (MEP_CTN_CW)"/>
+                                    <Button Grid.Column="2" x:Name="btnCtnSysHW" Content="HW" Tag="HW" FontSize="9.5" FontWeight="Bold" Foreground="#F87171" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Cấp nước nóng PPR PN20 (MEP_CTN_HW)"/>
+                                    <Button Grid.Column="4" x:Name="btnCtnSysWP" Content="WP" Tag="WP" FontSize="9.5" FontWeight="Bold" Foreground="#34D399" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Thoát nước thải SH uPVC i=2% (MEP_CTN_WP)"/>
+                                    <Button Grid.Column="6" x:Name="btnCtnSysSP" Content="SP" Tag="SP" FontSize="9.5" FontWeight="Bold" Foreground="#FB923C" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Thoát phân uPVC i=2% (MEP_CTN_SP)"/>
+                                    <Button Grid.Column="8" x:Name="btnCtnSysRW" Content="RW" Tag="RW" FontSize="9.5" FontWeight="Bold" Foreground="#E879F9" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Thoát nước mưa uPVC i=1% (MEP_CTN_RW)"/>
+                                    <Button Grid.Column="10" x:Name="btnCtnSysVP" Content="VP" Tag="VP" FontSize="9.5" FontWeight="Bold" Foreground="#22D3EE" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnSelectSystem_Click" ToolTip="Ống thông hơi uPVC (MEP_CTN_VP)"/>
+                                </Grid>
+
+                                <!-- Hàng 2: Vật liệu + Cỡ Ø/DN + EL + i% -->
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="1.05*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="0.9*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="0.65*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Vật liệu:" FontSize="8.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <ComboBox x:Name="cbCtnPipeMaterial" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbCtnPipeMaterial_SelectionChanged">
+                                            <ComboBoxItem Content="PPR" Tag="PPR" IsSelected="True"/>
+                                            <ComboBoxItem Content="uPVC" Tag="UPVC"/>
+                                            <ComboBoxItem Content="HDPE" Tag="HDPE"/>
+                                            <ComboBoxItem Content="Thép GI" Tag="GI"/>
+                                            <ComboBoxItem Content="Inox 304" Tag="INOX304"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Cỡ Ø/DN:" FontSize="8.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <ComboBox x:Name="cbCtnPipeDia" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbCtnPipeDia_SelectionChanged">
+                                            <ComboBoxItem Content="Ø20"/><ComboBoxItem Content="Ø25"/><ComboBoxItem Content="Ø32" IsSelected="True"/>
+                                            <ComboBoxItem Content="Ø40"/><ComboBoxItem Content="Ø50"/><ComboBoxItem Content="Ø63"/>
+                                            <ComboBoxItem Content="Ø75"/><ComboBoxItem Content="Ø90"/><ComboBoxItem Content="Ø110"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="EL (mm):" FontSize="8.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBox x:Name="txtCtnPipeEl" Style="{StaticResource DarkTextBoxStyle}" Text="2800"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="i (%):" FontSize="8.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBox x:Name="txtCtnPipeSlope" Style="{StaticResource DarkTextBoxStyle}" Text="0"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Hàng 2B: Tỷ lệ & Cỡ chữ ghi chú (giống Ống Điện CCOD) + Chế độ 2Nét/ĐơnNét -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.25*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="46"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" x:Name="cbCtnDrawScale" Style="{StaticResource DarkComboBoxStyle}" SelectionChanged="CbCtnDrawScale_SelectionChanged"
+                                              ToolTip="Tỷ lệ bản vẽ &amp; Cỡ chữ ghi chú ống nước CTN">
+                                        <ComboBoxItem Content="1/1 (2.5mm)" Tag="2.5"/>
+                                        <ComboBoxItem Content="1/10 (25mm)" Tag="25"/>
+                                        <ComboBoxItem Content="1/20 (50mm)" Tag="50"/>
+                                        <ComboBoxItem Content="1/50 (100mm)" Tag="100" IsSelected="True"/>
+                                        <ComboBoxItem Content="1/100 (200mm)" Tag="200"/>
+                                        <ComboBoxItem Content="1/150 (300mm)" Tag="300"/>
+                                        <ComboBoxItem Content="1/200 (400mm)" Tag="400"/>
+                                    </ComboBox>
+                                    <TextBox Grid.Column="2" x:Name="txtCtnTextHeight" Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="100" HorizontalContentAlignment="Center"
+                                             KeyDown="TxtCtnTextHeight_KeyDown" LostFocus="TxtCtnTextHeight_LostFocus"
+                                             ToolTip="Nhập cỡ chữ tùy ý (mm) rồi nhấn Enter để đổi ngay trên bản vẽ"/>
+                                    <Button Grid.Column="4" x:Name="btnApplyCtnTextScale" Content="🔄" Width="30" Height="26"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnApplyCtnTextScale_Click"
+                                            ToolTip="Quét chọn nhãn ống nước cần đổi cỡ chữ (hoặc Enter toàn bộ nhãn CTN — Lệnh tắt: CCCTN)"/>
+                                    <Button Grid.Column="6" x:Name="btnCtnDrawModeToggle" Content="🧊 2 Nét" FontSize="9.5" Height="26" Padding="7,0"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnToggleDrawMode_Click"
+                                            ToolTip="Chuyển 1-Click giữa Ống 2 Nét Block LOD 400 và Ống Đơn Nét mặt bằng 1:100"/>
+                                </Grid>
+
+                                <!-- Hàng 2C: Bật/Tắt ghi nhãn khi vẽ + Ẩn/Hiện lớp chữ MEP_CTN_TEXT -->
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" x:Name="btnCtnToggleTextLayer" Content="👁️ Ẩn chữ" FontSize="9" Height="22" Padding="6,0"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnToggleTextLayer_Click"
+                                            ToolTip="Bật/Tắt hiển thị toàn bộ chữ &amp; mũi tên ống nước trên bản vẽ (Layer MEP_CTN_TEXT)"/>
+                                    <CheckBox x:Name="chkCtnAutoLabel" Content="Tự động ghi nhãn &amp; mũi tên" IsChecked="True"
+                                              Foreground="{DynamicResource TextPrimary}" FontSize="10" VerticalAlignment="Center"
+                                              Click="ChkCtnAutoLabel_Click"
+                                              ToolTip="Bật/Tắt tự động ghi nhãn kích thước &amp; mũi tên chiều chảy khi vẽ VCTN / VCTNPL (Phím tắt trong lệnh: [L])"/>
+                                </DockPanel>
+
+                                <!-- Hàng 3: Nút chính VCTN + 3 lệnh nhanh VCTNPL / VCTNVAN / BOQCTN -->
+                                <Button x:Name="btnCtnDrawPipe" Content="💧 VẼ ỐNG NƯỚC LIVE JIG (VCTN)" Margin="0,0,0,5"
+                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnCtnDrawPipe_Click"
+                                        ToolTip="Vẽ ống nước liên tục 60 FPS: tự sinh Cút 90°/45°, Tê/Chữ Y, Côn thu, chia cây 4m, trục đứng [Z], đảo chiều dốc [F]"/>
                                 <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="📐 Từ PL" FontSize="9.5" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnPipeFromPl_Click" ToolTip="Chuyển Polyline/Line có sẵn thành tuyến ống CTN (Lệnh: VCTNPL)"/>
+                                    <Button Grid.Column="2" Content="⚙️ Chèn Van" FontSize="9.5" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnInsertValve_Click" ToolTip="Chèn Van bi, Van 1 chiều, Nối mềm, Y lọc cắt thẳng vào ống (Lệnh: VCTNVAN)"/>
+                                    <Button Grid.Column="4" Content="📊 BOQ CTN" FontSize="9.5" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnCtnBoq_Click" ToolTip="Bóc tách khối lượng Ống (mét + cây 4m + 5% hao hụt) &amp; Phụ kiện ra Bảng CAD + CSV Excel (Lệnh: BOQCTN)"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- NHÓM 1: THƯ VIỆN BLOCK CẤP THOÁT NƯỚC TIÊU CHUẨN (TCVN &amp; BIM LOD 400) -->
+                        <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
+                            <Expander.Header>
+                                <DockPanel HorizontalAlignment="Stretch">
+                                    <TextBlock Text="📁 THƯ VIỆN BLOCK CTN, uPVC, PPR &amp; VAN" FontWeight="Bold" FontSize="11" Foreground="#29B6F6"/>
+                                    <Border Background="#291A06" BorderBrush="#FF9100" BorderThickness="1" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                        <TextBlock Text="822 BLOCKS • LOD 400" FontSize="8.2" FontWeight="Bold" Foreground="#FF9100"/>
+                                    </Border>
+                                </DockPanel>
+                            </Expander.Header>
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" x:Name="btnSearchPlumbingBlocks" Content="🔍 Tìm &amp; Chèn Nhanh Block CTN &amp; TBVS"
+                                    <Button Grid.Column="0" x:Name="btnSearchPlumbingBlocks" Content="🔍 Tìm &amp; Chèn Nhanh 822 Block CTN (LOD 400)"
                                             Tag="CTN|ALL" Style="{StaticResource PrimaryCyanButtonStyle}"
                                             Click="BtnOpenQuickBlockByTag_Click"
-                                            ToolTip="Tìm kiếm tiếng Việt không dấu, xem trước Thumbnail DWG &amp; chèn nhanh Block Cấp Thoát Nước / Thiết bị vệ sinh"/>
+                                            ToolTip="Tra cứu tiếng Việt không dấu toàn bộ 822 Block: uPVC, PPR, HDPE, Thép GI, Inox 304, Van &amp; TBVS"/>
                                     <Button Grid.Column="2" x:Name="btnOpenPlumbingFolder" Content="📂" Width="34"
                                             Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenPlumbingFolder_Click"
                                             ToolTip="Mở thư mục Thư Viện CTN trong File Explorer"/>
                                 </Grid>
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="🟦 uPVC (212)" FontSize="9.5" Tag="CTN|Ống &amp; PK uPVC Tiền Phong" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="2" Content="🟩 PPR (116)" FontSize="9.5" Tag="CTN|Ống &amp; PK PPR Tiền Phong" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="4" Content="🟧 Van/Mềm (145)" FontSize="9.5" Tag="CTN|Van, Nối mềm &amp; PK Trạm" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="⬛ HDPE (117)" FontSize="9.5" Tag="CTN|Ống &amp; PK HDPE Tiền Phong" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="2" Content="⬜ Thép GI (110)" FontSize="9.5" Tag="CTN|Ống &amp; PK Thép Mạ Kẽm GI" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                    <Button Grid.Column="4" Content="✨ Inox 304 (110)" FontSize="9.5" Tag="CTN|Ống &amp; PK Inox 304 (SS304)" Style="{StaticResource FluidConfigButtonStyle}" Click="BtnOpenQuickBlockByTag_Click"/>
+                                </Grid>
+                                <Button x:Name="btnBuildPlumbingLod400Lib" Content="🏗️ Khởi Tạo / Cập Nhật Kho 810 File DWG LOD 400 (TAOKHOCTN)"
+                                        Style="{StaticResource FluidConfigButtonStyle}" Margin="0,0,0,2"
+                                        Click="BtnBuildPlumbingLod400Lib_Click"
+                                        ToolTip="Sinh trọn bộ 810 file .dwg Hybrid 2D+3D Solid3d Hollow LOD 400 vào Thư Viện\CTN\ (Lệnh tắt: TAOKHOCTN)"/>
                                 <StackPanel Visibility="Collapsed">
                                     <TextBox x:Name="txtPlumbingLibPath" Text=""/>
                                     <Button x:Name="btnReloadPlumbingCatalog" Click="BtnReloadPlumbingCatalog_Click"/>

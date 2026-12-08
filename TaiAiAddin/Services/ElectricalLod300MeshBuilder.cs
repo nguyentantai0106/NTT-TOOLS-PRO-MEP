@@ -8,7 +8,8 @@ namespace TaiAiAddin.Services
     public enum Lod300PrimType
     {
         Box = 0,
-        Cylinder = 1
+        Cylinder = 1,
+        TorusXY = 2
     }
 
     /// <summary>

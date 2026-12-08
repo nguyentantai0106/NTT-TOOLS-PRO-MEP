@@ -43,6 +43,12 @@ namespace TaiAiAddin.Services
             // Preload 100% Block DWG thư viện & Layer TRƯỚC khi mở Transaction vẽ
             DuctBlockLibraryService.EnsureDuctLayers(db);
             DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            if (ActiveConfig != null && ActiveConfig.Shape == DuctShape.Rectangular && ActiveConfig.ElbowStyle == DuctElbowStyle.SquareVanes)
+            {
+                string sqBlkVopl;
+                string sqPathVopl = DuctBlockLibraryService.EnsureSquareElbow90Dwg(ActiveConfig.ActivePlanWidthMm, 100.0, out sqBlkVopl);
+                DuctBlockLibraryService.EnsureBlockLoaded(db, sqPathVopl, sqBlkVopl);
+            }
 
             DuctDesignConfig cfg = ActiveConfig.Clone();
             List<PlacedSegmentRecord> history = new List<PlacedSegmentRecord>();
@@ -71,6 +77,7 @@ namespace TaiAiAddin.Services
                 ppo.Keywords.Add("J", "J", "J-Canh lề");
                 ppo.Keywords.Add("B", "B", "B-Bích");
                 ppo.Keywords.Add("E", "E", "E-BOP");
+                ppo.Keywords.Add("C", "C", "C-Kiểu Co");
                 ppo.Keywords.Add("I", "I", "I-Bảo ôn");
                 ppo.AllowNone = true;
 
@@ -257,6 +264,14 @@ namespace TaiAiAddin.Services
                     vogStartSnap = null;
                 }
 
+                // Preload Block Co vuông hướng dòng đúng cỡ W TRƯỚC Transaction (chống eWrongDatabase)
+                if (cfg.Shape == DuctShape.Rectangular && cfg.ElbowStyle == DuctElbowStyle.SquareVanes)
+                {
+                    string sqBlk;
+                    string sqPath = DuctBlockLibraryService.EnsureSquareElbow90Dwg(planW, 100.0, out sqBlk);
+                    DuctBlockLibraryService.EnsureBlockLoaded(db, sqPath, sqBlk);
+                }
+
                 using (DocumentLock dl = doc.LockDocument())
                 {
                     using (Transaction tr = db.TransactionManager.StartTransaction())
@@ -302,7 +317,7 @@ namespace TaiAiAddin.Services
                             if (angleDeg >= 25.0 && angleDeg <= 125.0)
                             {
                                 bool is45 = angleDeg < 67.5;
-                                double setback = is45 ? (planW * Math.Tan(Math.PI / 8.0)) : planW;
+                                double setback = GetElbowSetbackMm(cfg, is45);
                                 PlacedSegmentRecord prevRec = history[history.Count - 1];
                                 double prevLen = (prevRec.EndPt - prevRec.StartPt).Length;
 
@@ -360,6 +375,12 @@ namespace TaiAiAddin.Services
 
             DuctBlockLibraryService.EnsureDuctLayers(db);
             DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            if (ActiveConfig != null && ActiveConfig.Shape == DuctShape.Rectangular && ActiveConfig.ElbowStyle == DuctElbowStyle.SquareVanes)
+            {
+                string sqBlkVopl;
+                string sqPathVopl = DuctBlockLibraryService.EnsureSquareElbow90Dwg(ActiveConfig.ActivePlanWidthMm, 100.0, out sqBlkVopl);
+                DuctBlockLibraryService.EnsureBlockLoaded(db, sqPathVopl, sqBlkVopl);
+            }
 
             // Click 1: Pick trực tiếp vị trí cần rẽ trên ống chính (mặc định Gót giày 45° theo loại ống)
             bool isRadiusTee = false;
@@ -622,6 +643,12 @@ namespace TaiAiAddin.Services
 
             DuctBlockLibraryService.EnsureDuctLayers(db);
             DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            if (ActiveConfig != null && ActiveConfig.Shape == DuctShape.Rectangular && ActiveConfig.ElbowStyle == DuctElbowStyle.SquareVanes)
+            {
+                string sqBlkVopl;
+                string sqPathVopl = DuctBlockLibraryService.EnsureSquareElbow90Dwg(ActiveConfig.ActivePlanWidthMm, 100.0, out sqBlkVopl);
+                DuctBlockLibraryService.EnsureBlockLoaded(db, sqPathVopl, sqBlkVopl);
+            }
 
             TypedValue[] filter = new TypedValue[]
             {
@@ -676,7 +703,7 @@ namespace TaiAiAddin.Services
                                     if (angDeg >= 30.0 && angDeg <= 120.0)
                                     {
                                         nextIs45 = angDeg < 67.5;
-                                        nextSetback = nextIs45 ? (planW * Math.Tan(Math.PI / 8.0)) : planW;
+                                        nextSetback = GetElbowSetbackMm(cfg, nextIs45);
                                         if ((pB - currStart).Length > nextSetback + 50.0 && vNext.Length > nextSetback + 50.0)
                                         {
                                             hasNextElbow = true;
@@ -724,9 +751,15 @@ namespace TaiAiAddin.Services
 
             DuctBlockLibraryService.EnsureDuctLayers(db);
             DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            if (ActiveConfig != null && ActiveConfig.Shape == DuctShape.Rectangular && ActiveConfig.ElbowStyle == DuctElbowStyle.SquareVanes)
+            {
+                string sqBlkVopl;
+                string sqPathVopl = DuctBlockLibraryService.EnsureSquareElbow90Dwg(ActiveConfig.ActivePlanWidthMm, 100.0, out sqBlkVopl);
+                DuctBlockLibraryService.EnsureBlockLoaded(db, sqPathVopl, sqBlkVopl);
+            }
 
             PromptKeywordOptions pko = new PromptKeywordOptions(
-                "\n[NTT VPK] Chọn phụ kiện/van [1-VCD Vuông/2-VCD Tròn/3-FD Chặn lửa/4-MFD Motor/5-RND 1 chiều/6-Cổ bạt mềm/7-Vuông sang Tròn/8-Co Z/9-Nắp bịt/10-Trục đứng Riser/11-Miệng gió khe Slot] <1>: ");
+                "\n[NTT VPK] Chọn phụ kiện/van [1-VCD Vuông/2-VCD Tròn/3-FD Chặn lửa/4-MFD Motor/5-RND 1 chiều/6-Cổ bạt mềm/7-Vuông sang Tròn/8-Co Z/9-Nắp bịt/10-Trục đứng Riser/11-Miệng gió khe Slot/12-Chạc ba 3 nhánh (VTE)] <1>: ");
             pko.Keywords.Add("1", "1", "1-VCD Vuông");
             pko.Keywords.Add("2", "2", "2-VCD Tròn");
             pko.Keywords.Add("3", "3", "3-FD Chặn lửa");
@@ -738,12 +771,18 @@ namespace TaiAiAddin.Services
             pko.Keywords.Add("9", "9", "9-Nắp bịt");
             pko.Keywords.Add("10", "10", "10-Trục đứng Riser");
             pko.Keywords.Add("11", "11", "11-Miệng gió khe Slot");
+            pko.Keywords.Add("12", "12", "12-Chạc ba 3 nhánh (VTE)");
             pko.Keywords.Default = "1";
             pko.AllowNone = true;
 
             PromptResult pr = ed.GetKeywords(pko);
             if (pr.Status == PromptStatus.Cancel) return;
             string choice = pr.Status == PromptStatus.OK ? pr.StringResult : "1";
+            if (choice == "12")
+            {
+                DuctParametricTeeService.ExecuteParametricTeeCommand();
+                return;
+            }
 
             string dwgPath = null;
             string blockName = null;
@@ -1018,6 +1057,12 @@ namespace TaiAiAddin.Services
 
             DuctBlockLibraryService.EnsureDuctLayers(db);
             DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            if (ActiveConfig != null && ActiveConfig.Shape == DuctShape.Rectangular && ActiveConfig.ElbowStyle == DuctElbowStyle.SquareVanes)
+            {
+                string sqBlkVopl;
+                string sqPathVopl = DuctBlockLibraryService.EnsureSquareElbow90Dwg(ActiveConfig.ActivePlanWidthMm, 100.0, out sqBlkVopl);
+                DuctBlockLibraryService.EnsureBlockLoaded(db, sqPathVopl, sqBlkVopl);
+            }
 
             PromptDoubleOptions pdoD = new PromptDoubleOptions(string.Format("\n[NTT VOM] Đường kính ống gió mềm ØD (mm) <{0:0}>: ", ActiveConfig.DiameterMm));
             pdoD.DefaultValue = ActiveConfig.DiameterMm;
@@ -1495,6 +1540,19 @@ namespace TaiAiAddin.Services
             }
         }
 
+        private static bool IsSquareVaneElbow90(DuctDesignConfig cfg, bool is45)
+        {
+            return !is45 && cfg != null && cfg.Shape == DuctShape.Rectangular && cfg.ElbowStyle == DuctElbowStyle.SquareVanes;
+        }
+
+        private static double GetElbowSetbackMm(DuctDesignConfig cfg, bool is45)
+        {
+            double planW = cfg.ActivePlanWidthMm;
+            if (is45) return planW * Math.Tan(Math.PI / 8.0);
+            if (IsSquareVaneElbow90(cfg, false)) return 100.0 + planW * 0.5;
+            return planW;
+        }
+
         private static void InsertElbowFitting(
             Transaction tr, Database db,
             Point3d vertex, Vector3d uIn, Vector3d uOut,
@@ -1504,10 +1562,11 @@ namespace TaiAiAddin.Services
             double planW = cfg.ActivePlanWidthMm;
             double heightMm = cfg.Shape == DuctShape.Round ? cfg.DiameterMm : cfg.HeightMm;
             double cross = uIn.X * uOut.Y - uIn.Y * uOut.X;
-            double setback = is45 ? (planW * Math.Tan(Math.PI / 8.0)) : planW;
+            bool isSqVane = IsSquareVaneElbow90(cfg, is45);
+            double setback = GetElbowSetbackMm(cfg, is45);
             double scale = planW / 1000.0;
 
-            // Luôn dùng ScaleFactors DƯƠNG (+scale, +scale, 1) để tránh lỗi lật Arc trong AutoCAD!
+            // Luôn dùng ScaleFactors DƯƠNG để tránh lỗi lật Arc trong AutoCAD!
             // Rẽ trái (cross >= 0): đặt từ đầu vào theo hướng +uIn.
             // Rẽ phải (cross < 0): đặt ngược từ đầu ra theo hướng -uOut (hình học khít bích 100%).
             Point3d insPt;
@@ -1523,25 +1582,37 @@ namespace TaiAiAddin.Services
                 rot = Math.Atan2(-uOut.Y, -uOut.X);
             }
 
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             string blkName;
+            bool exactOneToOne = false;
             if (cfg.Shape == DuctShape.Round)
             {
                 blkName = is45 ? DuctBlockLibraryService.BlkRoundElbow45 : DuctBlockLibraryService.BlkRoundElbow90;
             }
+            else if (isSqVane)
+            {
+                string exactSqBlk = string.Format(CultureInfo.InvariantCulture, "NTT-DUCT-RECT-ELBOW90-SQ-{0:0}", Math.Max(100.0, Math.Round(planW)));
+                if (bt.Has(exactSqBlk))
+                {
+                    blkName = exactSqBlk;
+                    exactOneToOne = true;
+                }
+                else
+                {
+                    blkName = DuctBlockLibraryService.BlkRectElbow90Vane;
+                }
+            }
             else
             {
-                blkName = is45
-                    ? DuctBlockLibraryService.BlkRectElbow45
-                    : (cfg.ElbowStyle == DuctElbowStyle.SquareVanes ? DuctBlockLibraryService.BlkRectElbow90Vane : DuctBlockLibraryService.BlkRectElbow90);
+                blkName = is45 ? DuctBlockLibraryService.BlkRectElbow45 : DuctBlockLibraryService.BlkRectElbow90;
             }
 
-            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             if (!bt.Has(blkName)) return;
             BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
             BlockReference br = new BlockReference(insPt, bt[blkName]);
             br.Rotation = rot;
-            br.ScaleFactors = new Scale3d(scale, scale, 1.0);
+            br.ScaleFactors = exactOneToOne ? new Scale3d(1.0, 1.0, 1.0) : new Scale3d(scale, scale, 1.0);
             br.Layer = SmacnaStandards.GetSystemLayerName(cfg.SystemType);
             ObjectId id = ms.AppendEntity(br);
             tr.AddNewlyCreatedDBObject(br, true);
@@ -1551,7 +1622,7 @@ namespace TaiAiAddin.Services
             double areaM2 = SmacnaStandards.CalcElbowAreaM2(cfg.Shape, planW, heightMm, angleDeg, cfg.ElbowStyle);
             DuctMetadata meta = new DuctMetadata
             {
-                PartType = is45 ? "ELBOW45" : "ELBOW90",
+                PartType = is45 ? "ELBOW45" : (isSqVane ? "ELBOW90_VANE" : "ELBOW90"),
                 SystemCode = SmacnaStandards.GetSystemCode(cfg.SystemType),
                 Shape = cfg.Shape == DuctShape.Round ? "ROUND" : "RECT",
                 W1 = planW,
