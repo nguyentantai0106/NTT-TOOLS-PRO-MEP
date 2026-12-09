@@ -181,6 +181,8 @@
     <Compile Include="Models\CadLayoutProcessorModels.cs" />
     <Compile Include="Models\RoomBoundaryModels.cs" />
     <Compile Include="Models\CoPilotRoomBoundaryModels.cs" />
+    <Compile Include="Models\DuctSmacnaModels.cs" />
+    <Compile Include="Models\DuctTeeParamModel.cs" />
 
     <Compile Include="Properties\AssemblyInfo.cs" />
 
@@ -230,6 +232,13 @@
     <Compile Include="Services\SldLocalBridgeService.cs" />
     <Compile Include="Services\GasTrunkDragService.cs" />
     <Compile Include="Services\CondensateIsometricService.cs" />
+    <Compile Include="Services\DuctBlockLibraryService.cs" />
+    <Compile Include="Services\DuctDrawingService.cs" />
+    <Compile Include="Services\DuctBoqService.cs" />
+    <Compile Include="Services\Duct3DBlockLibraryService.cs" />
+    <Compile Include="Services\DuctParametricTeeService.cs" />
+    <Compile Include="Services\Duct3DBuilderService.cs" />
+    <Compile Include="Services\HvacLod300MeshBuilder.cs" />
     <Compile Include="Views\GasGuideClusterDialog.cs" />
 
     <Compile Include="Views\PaletteParts\TaiAiPaletteControl.Electrical.cs">
@@ -322,6 +331,12 @@
 
     </Compile>
 
+    <Compile Include="Views\DuctParametricTeeDialog.xaml.cs">
+
+      <DependentUpon>DuctParametricTeeDialog.xaml</DependentUpon>
+
+    </Compile>
+
     <Compile Include="Views\Mep3DViewerWindow.xaml.cs">
 
       <DependentUpon>Mep3DViewerWindow.xaml</DependentUpon>
@@ -397,6 +412,14 @@
     </Page>
 
     <Page Include="Views\QuickBlockSearchDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\DuctParametricTeeDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 

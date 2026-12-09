@@ -25,6 +25,7 @@ namespace TaiAiAddin.Views
         private List<QuickBlockItem> _drawingItems = new List<QuickBlockItem>();
         private int _thumbRequestSeq = 0;
         private bool _is3DPreviewMode = false;
+        private bool _userPinnedPreviewMode = false;
         private bool _isOrbiting3D = false;
         private Point _lastMouse3D;
         private double _orbitYaw = -0.65;
@@ -354,6 +355,7 @@ namespace TaiAiAddin.Views
 
         private void BtnMode2D_Click(object sender, RoutedEventArgs e)
         {
+            _userPinnedPreviewMode = true;
             _is3DPreviewMode = false;
             UpdatePreviewModeButtons();
             QuickBlockItem cur = lstBlocks.SelectedItem as QuickBlockItem;
@@ -362,6 +364,7 @@ namespace TaiAiAddin.Views
 
         private void BtnMode3D_Click(object sender, RoutedEventArgs e)
         {
+            _userPinnedPreviewMode = true;
             _is3DPreviewMode = true;
             UpdatePreviewModeButtons();
             QuickBlockItem cur = lstBlocks.SelectedItem as QuickBlockItem;
@@ -389,17 +392,24 @@ namespace TaiAiAddin.Views
                 return;
             }
 
-            Mep3DItem m3d = BuildPreviewMep3DItem(item, _isWallMounted);
-            if (m3d == null)
+            List<Lod300Part> parts = HvacLod300MeshBuilder.BuildPartsByBlockName(item.BlockName);
+            if (parts == null || parts.Count == 0)
             {
-                vp3dPreview.Visibility = Visibility.Collapsed;
-                txt3dHint.Visibility = Visibility.Collapsed;
-                pnlPreviewEmpty.Visibility = Visibility.Visible;
-                txtPreviewPlaceholder.Text = "Block 2D thuần (chuyển sang 📐 2D để xem)";
-                return;
+                parts = PlumbingService.BuildLod400PreviewPartsByBlockName(item.BlockName);
             }
-
-            List<Lod300Part> parts = ElectricalLod300MeshBuilder.BuildParts(m3d, 3600.0);
+            if (parts == null || parts.Count == 0)
+            {
+                Mep3DItem m3d = BuildPreviewMep3DItem(item, _isWallMounted);
+                if (m3d == null)
+                {
+                    vp3dPreview.Visibility = Visibility.Collapsed;
+                    txt3dHint.Visibility = Visibility.Collapsed;
+                    pnlPreviewEmpty.Visibility = Visibility.Visible;
+                    txtPreviewPlaceholder.Text = "Block 2D thuần (chuyển sang 📐 2D để xem)";
+                    return;
+                }
+                parts = ElectricalLod300MeshBuilder.BuildParts(m3d, 3600.0);
+            }
             if (parts == null || parts.Count == 0)
             {
                 vp3dPreview.Visibility = Visibility.Collapsed;
@@ -418,7 +428,9 @@ namespace TaiAiAddin.Views
                 Lod300Part p = parts[i];
                 MeshGeometry3D mesh = (p.Type == Lod300PrimType.Cylinder)
                     ? CreateCylinderMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.EndX, p.EndY, p.EndZ, p.Radius, Math.Max(8, p.Sides))
-                    : CreateBoxMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.SizeX, p.SizeY, p.SizeZ);
+                    : (p.Type == Lod300PrimType.TorusXY
+                        ? CreateTorusXYMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.SizeX, p.Radius, p.SizeY, p.SizeZ, 24, 18)
+                        : CreateBoxMesh3D(p.LocalX, p.LocalY, p.LocalZ, p.SizeX, p.SizeY, p.SizeZ));
                 if (mesh == null) continue;
 
                 Rect3D b = mesh.Bounds;
@@ -645,6 +657,38 @@ namespace TaiAiAddin.Views
             e.Handled = true;
         }
 
+        private static MeshGeometry3D CreateTorusXYMesh3D(double cx, double cy, double cz, double rBend, double rTube, double a0, double sweep, int arcSegs, int tubeSegs)
+        {
+            MeshGeometry3D mesh = new MeshGeometry3D();
+            if (rBend < 0.002 || rTube < 0.001 || Math.Abs(sweep) < 0.005) return mesh;
+            for (int i = 0; i <= arcSegs; i++)
+            {
+                double u = a0 + sweep * (i / (double)arcSegs);
+                double cu = Math.Cos(u), su = Math.Sin(u);
+                for (int j = 0; j <= tubeSegs; j++)
+                {
+                    double v = 2.0 * Math.PI * j / tubeSegs;
+                    double cv = Math.Cos(v), sv = Math.Sin(v);
+                    double rad = rBend + rTube * cv;
+                    mesh.Positions.Add(new Point3D(cx + rad * cu, cy + rad * su, cz + rTube * sv));
+                }
+            }
+            int stride = tubeSegs + 1;
+            for (int i = 0; i < arcSegs; i++)
+            {
+                for (int j = 0; j < tubeSegs; j++)
+                {
+                    int p00 = i * stride + j;
+                    int p10 = (i + 1) * stride + j;
+                    int p11 = (i + 1) * stride + (j + 1);
+                    int p01 = i * stride + (j + 1);
+                    mesh.TriangleIndices.Add(p00); mesh.TriangleIndices.Add(p10); mesh.TriangleIndices.Add(p11);
+                    mesh.TriangleIndices.Add(p00); mesh.TriangleIndices.Add(p11); mesh.TriangleIndices.Add(p01);
+                }
+            }
+            return mesh;
+        }
+
         private static MeshGeometry3D CreateBoxMesh3D(double cx, double cy, double cz, double sx, double sy, double sz)
         {
             double hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
@@ -690,6 +734,17 @@ namespace TaiAiAddin.Views
                 int j0 = ((i + 1) % segs) * 2, j1 = j0 + 1;
                 m.TriangleIndices.Add(i0); m.TriangleIndices.Add(j0); m.TriangleIndices.Add(j1);
                 m.TriangleIndices.Add(i0); m.TriangleIndices.Add(j1); m.TriangleIndices.Add(i1);
+            }
+            int c0Idx = m.Positions.Count;
+            m.Positions.Add(new Point3D(x1, y1, z1));
+            int c1Idx = m.Positions.Count;
+            m.Positions.Add(new Point3D(x2, y2, z2));
+            for (int i = 0; i < segs; i++)
+            {
+                int i0 = i * 2, i1 = i0 + 1;
+                int j0 = ((i + 1) % segs) * 2, j1 = j0 + 1;
+                m.TriangleIndices.Add(c0Idx); m.TriangleIndices.Add(j0); m.TriangleIndices.Add(i0);
+                m.TriangleIndices.Add(c1Idx); m.TriangleIndices.Add(i1); m.TriangleIndices.Add(j1);
             }
             return m;
         }
@@ -787,7 +842,19 @@ namespace TaiAiAddin.Views
 
         private void LstBlocks_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            UpdatePreview(lstBlocks.SelectedItem as QuickBlockItem);
+            QuickBlockItem sel = lstBlocks.SelectedItem as QuickBlockItem;
+            if (!_userPinnedPreviewMode && sel != null && !string.IsNullOrEmpty(sel.BlockName) &&
+                (sel.BlockName.StartsWith("NTT-3D-", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(sel.Category, "CTN", StringComparison.OrdinalIgnoreCase)))
+            {
+                // Tự động bật góc nhìn 3D xoay 360° lần đầu cho Block 3D HVAC & CTN LOD 400 (giữ nguyên nếu kỹ sư đã bấm chọn 📐 2D)
+                if (!_is3DPreviewMode)
+                {
+                    _is3DPreviewMode = true;
+                    UpdatePreviewModeButtons();
+                }
+            }
+            UpdatePreview(sel);
         }
 
         private void LstBlocks_MouseDoubleClick(object sender, MouseButtonEventArgs e)

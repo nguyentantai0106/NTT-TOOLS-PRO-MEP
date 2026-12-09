@@ -138,6 +138,20 @@ namespace TaiAiAddin
                     case "MCP": cmd.McpStatusCommand(); return true;
                     case "MCP_START": cmd.McpStartCommand(); return true;
                     case "MCP_STOP": cmd.McpStopCommand(); return true;
+                    case "VOG": cmd.SmacnaVogCommand(); return true;
+                    case "VON": cmd.SmacnaVonCommand(); return true;
+                    case "VOPL": cmd.SmacnaVoplCommand(); return true;
+                    case "VPK": cmd.SmacnaVpkCommand(); return true;
+                    case "VOM": cmd.SmacnaVomCommand(); return true;
+                    case "BOQOG": cmd.SmacnaBoqCommand(); return true;
+                    case "TAOKHO3D": cmd.SmacnaTaoKho3DCommand(); return true;
+                    case "TAOKHOCTN": cmd.PlumbingTaoKhoCtnCommand(); return true;
+                    case "VCTN": cmd.PlumbingVctnCommand(); return true;
+                    case "VCTNPL": cmd.PlumbingVctnPlCommand(); return true;
+                    case "VCTNVAN": cmd.PlumbingVctnVanCommand(); return true;
+                    case "BOQCTN": cmd.PlumbingBoqCtnCommand(); return true;
+                    case "OG3D": cmd.SmacnaOg3DCommand(); return true;
+                    case "TB3D": cmd.SmacnaTb3DCommand(); return true;
                 }
             }
             catch (System.Exception ex)
@@ -2461,6 +2475,147 @@ namespace TaiAiAddin
             Services.Mep3DExtractorService.ToggleCad3DLayer(out isVis, out msg);
             if (doc != null) doc.Editor.WriteMessage("\n[NTT 3D LAYER] " + msg + "\n");
         }
+
+        #region LỆNH ỐNG GIÓ BLOCK SMACNA (LISP NAM / HVAC 15)
+
+        [CommandMethod("VOG")]
+        public void SmacnaVogCommand()
+        {
+            if (TryForwardToLatest("VOG")) return;
+            try { Services.DuctDrawingService.ExecuteLiveDuctDrawing(); }
+            catch (System.Exception ex) { WriteSafeCadError("VOG", ex); }
+        }
+
+        [CommandMethod("VON")]
+        public void SmacnaVonCommand()
+        {
+            if (TryForwardToLatest("VON")) return;
+            try { Services.DuctDrawingService.ExecuteBranchTapFromMainDuct(); }
+            catch (System.Exception ex) { WriteSafeCadError("VON", ex); }
+        }
+
+        [CommandMethod("VOPL")]
+        public void SmacnaVoplCommand()
+        {
+            if (TryForwardToLatest("VOPL")) return;
+            try { Services.DuctDrawingService.ExecuteConvertPolylineToDuctBlocks(); }
+            catch (System.Exception ex) { WriteSafeCadError("VOPL", ex); }
+        }
+
+        [CommandMethod("VPK")]
+        public void SmacnaVpkCommand()
+        {
+            if (TryForwardToLatest("VPK")) return;
+            try { Services.DuctDrawingService.ExecuteInsertDuctAccessory(); }
+            catch (System.Exception ex) { WriteSafeCadError("VPK", ex); }
+        }
+
+        [CommandMethod("VTE")]
+        public void SmacnaVteCommand()
+        {
+            if (TryForwardToLatest("VTE")) return;
+            try { Services.DuctParametricTeeService.ExecuteParametricTeeCommand(); }
+            catch (System.Exception ex) { WriteSafeCadError("VTE", ex); }
+        }
+
+        [CommandMethod("VOM")]
+        public void SmacnaVomCommand()
+        {
+            if (TryForwardToLatest("VOM")) return;
+            try { Services.DuctDrawingService.ExecuteFlexDuctConnection(); }
+            catch (System.Exception ex) { WriteSafeCadError("VOM", ex); }
+        }
+
+        [CommandMethod("BOQOG")]
+        public void SmacnaBoqCommand()
+        {
+            if (TryForwardToLatest("BOQOG")) return;
+            try { Services.DuctBoqService.ExecuteExportDuctBoq(); }
+            catch (System.Exception ex) { WriteSafeCadError("BOQOG", ex); }
+        }
+
+        [CommandMethod("TAOKHO3D")]
+        public void SmacnaTaoKho3DCommand()
+        {
+            if (TryForwardToLatest("TAOKHO3D")) return;
+            try { Services.Duct3DBuilderService.ExecuteGenerateFull3DLibrary(); }
+            catch (System.Exception ex) { WriteSafeCadError("TAOKHO3D", ex); }
+        }
+
+        [CommandMethod("OG3D")]
+        public void SmacnaOg3DCommand()
+        {
+            if (TryForwardToLatest("OG3D")) return;
+            try { Services.Duct3DBuilderService.ExecuteBuild3DFrom2DDucts(); }
+            catch (System.Exception ex) { WriteSafeCadError("OG3D", ex); }
+        }
+
+        [CommandMethod("TB3D")]
+        public void SmacnaTb3DCommand()
+        {
+            if (TryForwardToLatest("TB3D")) return;
+            try { Services.Duct3DBuilderService.ExecuteInsert3DHvacBlock(); }
+            catch (System.Exception ex) { WriteSafeCadError("TB3D", ex); }
+        }
+
+        [CommandMethod("TAOKHOCTN")]
+        public void PlumbingTaoKhoCtnCommand()
+        {
+            if (TryForwardToLatest("TAOKHOCTN")) return;
+            try { Services.PlumbingService.ExecuteGenerateFullLod400LibraryCommand(); }
+            catch (System.Exception ex) { WriteSafeCadError("TAOKHOCTN", ex); }
+        }
+
+        [CommandMethod("VCTN")]
+        public void PlumbingVctnCommand()
+        {
+            if (TryForwardToLatest("VCTN")) return;
+            try { Services.PlumbingService.ExecuteLivePipeDrawing(); }
+            catch (System.Exception ex) { WriteSafeCadError("VCTN", ex); }
+        }
+
+        [CommandMethod("VCTNPL")]
+        public void PlumbingVctnPlCommand()
+        {
+            if (TryForwardToLatest("VCTNPL")) return;
+            try { Services.PlumbingService.ExecuteConvertPolylineToPipes(); }
+            catch (System.Exception ex) { WriteSafeCadError("VCTNPL", ex); }
+        }
+
+        [CommandMethod("VCTNVAN")]
+        public void PlumbingVctnVanCommand()
+        {
+            if (TryForwardToLatest("VCTNVAN")) return;
+            try { Services.PlumbingService.ExecuteInsertValveOnPipe(); }
+            catch (System.Exception ex) { WriteSafeCadError("VCTNVAN", ex); }
+        }
+
+        [CommandMethod("BOQCTN")]
+        public void PlumbingBoqCtnCommand()
+        {
+            if (TryForwardToLatest("BOQCTN")) return;
+            try { Services.PlumbingService.ExecutePlumbingBoqTable(); }
+            catch (System.Exception ex) { WriteSafeCadError("BOQCTN", ex); }
+        }
+
+        [CommandMethod("CCCTN")]
+        public void PlumbingCcCtnCommand()
+        {
+            if (TryForwardToLatest("CCCTN")) return;
+            try { Services.PlumbingService.ExecuteApplyPlumbingTextScale(); }
+            catch (System.Exception ex) { WriteSafeCadError("CCCTN", ex); }
+        }
+
+        private static void WriteSafeCadError(string cmdName, System.Exception ex)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc != null && doc.Editor != null)
+            {
+                doc.Editor.WriteMessage(string.Format("\n[LỖI NTT {0}] {1}\n", cmdName, ex.Message));
+            }
+        }
+
+        #endregion
 
         #endregion
 

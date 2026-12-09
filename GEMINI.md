@@ -67,6 +67,9 @@ Tài liệu này là quy chuẩn kỹ thuật bắt buộc khi phát triển add
 * **Biến hệ thống & Undo:** Lưu và hoàn trả biến CAD (`OSMODE`, `CMDECHO`) trong khối `finally`. Gom cụm thao tác nhiều bước vào 1 mốc Undo (`Ctrl+Z`).
 * **Chuẩn lịch sử lệnh `Enter / Space` của AutoCAD:** Mọi lệnh mở/làm mới giao diện (`NTT`, `NTTRELOAD`) bắt buộc gắn **`CommandFlags.NoHistory`** để nhấn `Enter` không bao giờ lặp lại reload; các nút chức năng trên Palette phải kích hoạt qua `doc.SendStringToExecute("<CMD> ", true, false, true)` thay vì gọi trực tiếp hàm C# ngầm để AutoCAD nhớ và lặp đúng lệnh vừa thao tác.
 * **Kiểm chứng XAML `StaticResource` trước khi biên dịch:** Khi thêm nút/control mới vào `TaiAiPaletteControl.xaml`, bắt buộc tra cứu đúng tên `StaticResource` đang tồn tại trong file (VD: `FluidConfigButtonStyle`, `PrimaryCyanButtonStyle`) để tránh lỗi runtime `StaticResourceExtension`.
+* **Chống `eWrongDatabase` khi tạo DWG bằng Side Database:** Khi sinh file `.dwg` bằng `new Database(true, true)`, bắt buộc chuyển tạm `HostApplicationServices.WorkingDatabase = sideDb` trong khối `try/finally`, chỉ gán `ent.Layer = "0"` **sau** `ms.AppendEntity(ent)`, và luôn gọi `sourceDb.CloseInput(true)` trước `Insert`/`WblockCloneObjects`.
+* **Cấm `ScaleY < 0` cho Block chứa `Arc` (Co 90°/45°):** Không lật Block có cung tròn bằng `ScaleY` âm (dễ mất/lật sai cung trên AutoCAD). Phải dùng phép xoay thuần với `ScaleFactors` luôn dương `(+s, +s, 1)` (khi rẽ phải `cross < 0`, đặt tại đầu ra quay ngược về đầu vào theo hướng `-uOut`).
+* **Tối giản Palette — Ưu tiên 1-Click & Phím Tắt:** Không nhồi nhiều hàng ComboBox/nút phụ kiện trùng lặp làm chiếm chỗ Palette; giữ Palette siêu gọn (chọn nhanh hệ 1-click + 1 dòng kích thước + nút lệnh chính + Tìm & Chèn nhanh Block), đưa tùy chọn chi tiết vào phím tắt dòng lệnh (`[W/H/D/S/C/F/K/U/X]`).
 * **Đa phiên bản:** Multi-targeting `<TargetFrameworks>net48;net8.0-windows</TargetFrameworks>` (.NET 4.8 cho CAD 2021–2024, .NET 8 cho CAD 2025–2026).
 
 ### 4.4. Quy Trình Biên Dịch & Triển Khai 1 File Chính Duy Nhất (Không Tạo File Hot Tạm)
@@ -95,7 +98,11 @@ Khi phỏng vấn thu thập thông tin đạt ngưỡng $\ge 85\%$, AI đối c
 > 2. **Tuyệt đối không được tự tạo block mới** (`entmake "BLOCK"`, `new BlockTableRecord()` tự tạo từ nét vẽ rỗng, block nặc danh `*U...`).
 > 3. **Tuyệt đối không vẽ các nét rời rạc (`LINE`, `LWPOLYLINE`, `ARC`)** để mô phỏng hay vẽ thay thế cho phụ kiện hoặc thân máng/thiết bị.
 > 4. **Cơ chế nạp chuẩn:** Kiểm tra `BlockTable` -> Nếu chưa có thì nạp trực tiếp cấu trúc từ file DWG thư viện (`Database.Insert` / `(command "-INSERT" ...)`) -> Chèn `BlockReference` -> Điều chỉnh `DynamicBlockReferenceProperty` (`Distance1`, `Width`, `Height`, v.v.).
-> 5. **Xem chi tiết tại Skill:** `cad-strict-block-enforcement`.
+> 5. **BẮT BUỘC SCAN ẢNH MẪU & XUẤT ẢNH XEM TRƯỚC ĐỂ DUYỆT TRƯỚC KHI TẠO/SỬA BLOCK:** Mỗi lần tạo mới hoặc chỉnh sửa hình học bất kỳ Block CAD/3D nào, AI **CẤM** viết code sinh Block ngay. Bắt buộc phải:
+>    - Phân tích (scan) chi tiết từng đường nét, cung cong, góc cắt, mặt bích, tỷ lệ từ ảnh mẫu thực tế (nếu kỹ sư chưa gửi ảnh mẫu thì chủ động yêu cầu hoặc vẽ bản đối chiếu).
+>    - Xuất **ảnh xem trước hình học 2D + 3D (PNG)** mô phỏng chính xác Block dự kiến dựng để kỹ sư kiểm tra trực quan.
+>    - **Chỉ khi kỹ sư xác nhận duyệt ảnh xem trước đạt yêu cầu**, AI mới được phép viết code C#/JS sinh Block và biên dịch.
+> 6. **Xem chi tiết tại Skill:** `cad-strict-block-enforcement`.
 
 ---
 

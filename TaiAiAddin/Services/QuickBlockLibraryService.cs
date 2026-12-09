@@ -42,9 +42,8 @@ namespace TaiAiAddin.Services
 
         public static string GetLibraryRootPath()
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string bundleLib = Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện");
-            if (Directory.Exists(bundleLib)) return bundleLib;
+            string devPath = @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện";
+            if (Directory.Exists(devPath)) return devPath;
 
             try
             {
@@ -64,10 +63,11 @@ namespace TaiAiAddin.Services
             }
             catch { }
 
-            string devPath = @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\Thư Viện";
-            if (Directory.Exists(devPath)) return devPath;
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string bundleLib = Path.Combine(appData, @"Autodesk\ApplicationPlugins\TaiAiAddin.bundle\Contents\Thư Viện");
+            if (Directory.Exists(bundleLib)) return bundleLib;
 
-            return bundleLib;
+            return devPath;
         }
 
         public static string NormalizeSearchText(string text)
@@ -259,6 +259,34 @@ namespace TaiAiAddin.Services
                         subCat = "Box & Tủ điện";
                         defLayer = "MEP_ELEC_PANEL";
                     }
+                    else if (cat == "HVAC" && subNorm.Contains("ong gio 3d"))
+                    {
+                        subCat = "Ống gió 3D";
+                        defLayer = "M-HVAC-SA";
+                    }
+                    else if (cat == "CTN")
+                    {
+                        if (subNorm.Contains("upvc"))
+                        {
+                            subCat = "Ống & PK uPVC Tiền Phong";
+                            defLayer = PlumbingService.LayerDrainage;
+                        }
+                        else if (subNorm.Contains("ppr"))
+                        {
+                            subCat = "Ống & PK PPR Tiền Phong";
+                            defLayer = PlumbingService.LayerWaterSupply;
+                        }
+                        else if (subNorm.Contains("van") || subNorm.Contains("noimem"))
+                        {
+                            subCat = "Van, Nối mềm & PK Trạm";
+                            defLayer = PlumbingService.LayerWaterSupply;
+                        }
+                        else
+                        {
+                            subCat = "Thiết bị vệ sinh & Trạm";
+                            defLayer = PlumbingService.LayerPlumbingEquipment;
+                        }
+                    }
 
                     string blkName = Path.GetFileNameWithoutExtension(filePath);
                     string dispName = BuildFriendlyDisplayName(blkName, jsonMap);
@@ -290,6 +318,99 @@ namespace TaiAiAddin.Services
                         SearchText = NormalizeSearchText(searchRaw)
                     });
                 }
+
+                // Tự động đồng bộ đủ 464 Block Hybrid 2D+3D HVAC (NTT-3D-...) vào Thư viện tìm nhanh
+                try
+                {
+                    HashSet<string> existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < items.Count; i++) existingNames.Add(items[i].BlockName);
+
+                    string root3D = Duct3DBlockLibraryService.Get3DLibraryRoot();
+                    List<Duct3DBlockSpec> hvac3D = Duct3DBlockLibraryService.GetCatalog();
+                    for (int i = 0; i < hvac3D.Count; i++)
+                    {
+                        Duct3DBlockSpec sp = hvac3D[i];
+                        string fullPath = sp.GetFullDwgPath(root3D);
+                        if (existingNames.Contains(sp.BlockName))
+                        {
+                            // Cập nhật tên hiển thị tiếng Việt đẹp cho file DWG đã quét
+                            for (int j = 0; j < items.Count; j++)
+                            {
+                                if (string.Equals(items[j].BlockName, sp.BlockName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    items[j].DisplayName = sp.Description;
+                                    items[j].SubCategory = "Ống gió 3D";
+                                    items[j].SearchText = NormalizeSearchText(sp.BlockName + " " + sp.Description + " " + sp.Category + " ong gio 3d hvac quat van mieng gio");
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            items.Add(new QuickBlockItem
+                            {
+                                BlockName = sp.BlockName,
+                                DisplayName = sp.Description,
+                                Category = "HVAC",
+                                SubCategory = "Ống gió 3D",
+                                FilePath = fullPath,
+                                IsFromDrawing = false,
+                                DefaultLayer = "M-HVAC-SA",
+                                SearchText = NormalizeSearchText(sp.BlockName + " " + sp.Description + " " + sp.Category + " ong gio 3d hvac quat van mieng gio")
+                            });
+                            existingNames.Add(sp.BlockName);
+                        }
+                    }
+                }
+                catch { }
+
+                // Tự động đồng bộ đủ 473 Block CTN Hybrid 2D+3D BIM Fabrication LOD 400 (uPVC Tiền Phong, PPR, Van bi, Van 1 chiều, Nối mềm)
+                try
+                {
+                    HashSet<string> existingCtn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < items.Count; i++) existingCtn.Add(items[i].BlockName);
+
+                    string rootCtn = PlumbingService.GetPrimaryLibraryPath();
+                    List<PlumbingLod400BlockSpec> ctnLod400 = PlumbingService.GetLod400Catalog();
+                    for (int i = 0; i < ctnLod400.Count; i++)
+                    {
+                        PlumbingLod400BlockSpec sp = ctnLod400[i];
+                        string fullPath = sp.GetFullDwgPath(rootCtn);
+                        string searchFull = NormalizeSearchText(sp.BlockName + " " + sp.Description + " " + sp.SubCategory + " " + sp.Keywords + " ctn cap thoat nuoc lod400");
+
+                        if (existingCtn.Contains(sp.BlockName))
+                        {
+                            for (int j = 0; j < items.Count; j++)
+                            {
+                                if (string.Equals(items[j].BlockName, sp.BlockName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    items[j].DisplayName = sp.Description;
+                                    items[j].Category = "CTN";
+                                    items[j].SubCategory = sp.SubCategory;
+                                    items[j].DefaultLayer = sp.DefaultLayer;
+                                    items[j].SearchText = searchFull;
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            items.Add(new QuickBlockItem
+                            {
+                                BlockName = sp.BlockName,
+                                DisplayName = sp.Description,
+                                Category = "CTN",
+                                SubCategory = sp.SubCategory,
+                                FilePath = fullPath,
+                                IsFromDrawing = false,
+                                DefaultLayer = sp.DefaultLayer,
+                                SearchText = searchFull
+                            });
+                            existingCtn.Add(sp.BlockName);
+                        }
+                    }
+                }
+                catch { }
 
                 items.Sort(delegate(QuickBlockItem a, QuickBlockItem b)
                 {
@@ -448,7 +569,21 @@ namespace TaiAiAddin.Services
         /// </summary>
         public static BitmapImage RenderDwg2DGeometryThumbnailOnMainThread(string dwgFilePath)
         {
-            if (string.IsNullOrEmpty(dwgFilePath) || !File.Exists(dwgFilePath)) return null;
+            if (string.IsNullOrEmpty(dwgFilePath)) return null;
+            if (!File.Exists(dwgFilePath))
+            {
+                try
+                {
+                    string bnTry = Path.GetFileNameWithoutExtension(dwgFilePath);
+                    PlumbingLod400BlockSpec ctnSp = PlumbingService.FindLod400SpecByName(bnTry);
+                    if (ctnSp != null)
+                    {
+                        dwgFilePath = PlumbingService.EnsureSingleLod400SpecDwg(ctnSp);
+                    }
+                }
+                catch { }
+            }
+            if (!File.Exists(dwgFilePath)) return null;
             BitmapImage cached;
             if (_thumbCache.TryGetValue(dwgFilePath, out cached) && cached != null)
                 return cached;
@@ -473,7 +608,10 @@ namespace TaiAiAddin.Services
                             if (++count > 800) break;
                             Entity ent = tr.GetObject(id, OpenMode.ForRead, false) as Entity;
                             if (ent == null || ent.IsErased) continue;
+                            if (string.Equals(ent.Layer, "NTT_3D_LOD300", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (ent is Solid3d) continue;
                             short aci = (short)ent.ColorIndex;
+                            if (aci <= 0 || aci >= 256) aci = 4;
 
                             Line ln = ent as Line;
                             if (ln != null)
@@ -506,6 +644,29 @@ namespace TaiAiAddin.Services
                                 circles.Add(new double[] { cir.Center.X, cir.Center.Y, cir.Radius, aci });
                                 UpdateMinMax(cir.Center.X - cir.Radius, cir.Center.Y - cir.Radius, ref minX, ref minY, ref maxX, ref maxY);
                                 UpdateMinMax(cir.Center.X + cir.Radius, cir.Center.Y + cir.Radius, ref minX, ref minY, ref maxX, ref maxY);
+                                continue;
+                            }
+
+                            Arc arc = ent as Arc;
+                            if (arc != null && arc.Radius > 1e-3)
+                            {
+                                double a0 = arc.StartAngle;
+                                double a1 = arc.EndAngle;
+                                if (a1 < a0) a1 += 2.0 * Math.PI;
+                                int nChord = 20;
+                                double da = (a1 - a0) / nChord;
+                                for (int k = 0; k < nChord; k++)
+                                {
+                                    double t0 = a0 + k * da;
+                                    double t1 = a0 + (k + 1) * da;
+                                    double x0 = arc.Center.X + arc.Radius * Math.Cos(t0);
+                                    double y0 = arc.Center.Y + arc.Radius * Math.Sin(t0);
+                                    double x1 = arc.Center.X + arc.Radius * Math.Cos(t1);
+                                    double y1 = arc.Center.Y + arc.Radius * Math.Sin(t1);
+                                    segs.Add(new double[] { x0, y0, x1, y1, aci });
+                                    UpdateMinMax(x0, y0, ref minX, ref minY, ref maxX, ref maxY);
+                                    UpdateMinMax(x1, y1, ref minX, ref minY, ref maxX, ref maxY);
+                                }
                                 continue;
                             }
 
@@ -622,8 +783,11 @@ namespace TaiAiAddin.Services
                 case 4: return System.Windows.Media.Color.FromRgb(0, 229, 255);
                 case 5: return System.Windows.Media.Color.FromRgb(59, 130, 246);
                 case 6: return System.Windows.Media.Color.FromRgb(217, 70, 239);
-                case 8: return System.Windows.Media.Color.FromRgb(148, 163, 184);
-                case 30: return System.Windows.Media.Color.FromRgb(255, 145, 0);
+                case 8:
+                case 9: return System.Windows.Media.Color.FromRgb(148, 163, 184);
+                case 30:
+                case 40:
+                case 42: return System.Windows.Media.Color.FromRgb(255, 145, 0);
                 default: return System.Windows.Media.Color.FromRgb(226, 232, 240);
             }
         }
@@ -1081,6 +1245,25 @@ namespace TaiAiAddin.Services
                 tr.Commit();
             }
 
+            if (!item.IsFromDrawing && !string.IsNullOrEmpty(item.BlockName) && item.BlockName.StartsWith("NTT-3D-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
+                {
+                    Duct3DBlockSpec sp3d = HvacLod300MeshBuilder.FindSpecByBlockName(item.BlockName);
+                    if (sp3d != null)
+                    {
+                        item.FilePath = Duct3DBlockLibraryService.EnsureSingleSpecDwg(sp3d);
+                    }
+                    else
+                    {
+                        PlumbingLod400BlockSpec spCtn = PlumbingService.FindLod400SpecByName(item.BlockName);
+                        if (spCtn != null)
+                        {
+                            item.FilePath = PlumbingService.EnsureSingleLod400SpecDwg(spCtn);
+                        }
+                    }
+                }
+            }
             if (item.IsFromDrawing || string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
                 return ObjectId.Null;
 

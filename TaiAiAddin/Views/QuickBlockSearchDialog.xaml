@@ -133,6 +133,7 @@
             <Button x:Name="btnCatConduit" Tag="ELEC|Ống điện" Content="⚡ Ống Điện" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
             <Button x:Name="btnCatTmc" Tag="ELEC|Thang máng" Content="📏 Thang Máng" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
             <Button x:Name="btnCatElec" Tag="ELEC|ALL" Content="⚡ Hệ Điện (Tất cả)" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
+            <Button x:Name="btnCatHvac3D" Tag="HVAC|Ống gió 3D" Content="🧊 Ống Gió 3D" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
             <Button x:Name="btnCatHvac" Tag="HVAC|ALL" Content="❄️ ĐHKK" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
             <Button x:Name="btnCatCtn" Tag="CTN|ALL" Content="💧 Cấp Thoát" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>
             <Button x:Name="btnCatPccc" Tag="PCCC|ALL" Content="🔥 PCCC" Style="{StaticResource ChipButtonStyle}" Click="BtnCategoryChip_Click"/>

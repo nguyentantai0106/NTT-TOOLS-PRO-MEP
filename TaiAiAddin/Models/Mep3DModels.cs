@@ -110,6 +110,8 @@ namespace TaiAiAddin.Models
         public string LayerName { get; set; }
         public string BlockName { get; set; }
         public string ColorHex { get; set; }
+        public string HvacSystemCode { get; set; }
+        public string TeeSpecRaw { get; set; }
 
         public double WidthMm { get; set; }
         public double DepthMm { get; set; }
@@ -134,8 +136,10 @@ namespace TaiAiAddin.Models
         public List<Mep3DPoint> FootprintPoly { get; set; }
         public List<int> OpenPortEdges { get; set; }
         public double BranchWidthMm { get; set; }
+        public double EndHeightMm { get; set; }
         public Mep3DPoint Center { get; set; }
         public double RotationRad { get; set; }
+        public double ScaleY { get; set; }
 
         public double MinX { get; set; }
         public double MaxX { get; set; }
