@@ -157,6 +157,22 @@ namespace TaiAiAddin.Services
                 case ElectricalLod300Kind.TrayElbowUpDown:
                     BuildTrayFittingParts(parts, it.LodKind, w, dep, h, string.IsNullOrEmpty(it.ColorHex) ? "#06B6D4" : it.ColorHex);
                     break;
+
+                case ElectricalLod300Kind.VrvOutdoorUnit:
+                    BuildVrvOutdoorUnitLod400Parts(parts, w, dep, h, it.BlockName);
+                    break;
+
+                case ElectricalLod300Kind.VrvIndoorUnit:
+                    BuildVrvIndoorUnitLod400Parts(parts, w, dep, h, it.BlockName, it.ElevationMm * ScaleM, ceilingHeightMm * ScaleM);
+                    break;
+
+                case ElectricalLod300Kind.SkyAirOutdoorUnit:
+                    BuildSkyAirOutdoorUnitLod400Parts(parts, w, dep, h, it.BlockName);
+                    break;
+
+                case ElectricalLod300Kind.HrvUnit:
+                    BuildHrvUnitLod400Parts(parts, w, dep, h, it.ElevationMm * ScaleM, ceilingHeightMm * ScaleM);
+                    break;
             }
 
             // Mọi dạng hộp tròn / conduit body / hộp chia ngả khi bật Gắn tường (Đứng) -> xoay +90° quanh trục X để mặt nắp quay ra trước (-Y)
@@ -766,6 +782,378 @@ namespace TaiAiAddin.Services
             // Bát nở gắn trần
             AddPartBox(parts, -halfSpan, 0, rodTop - 0.006, 0.065, 0.065, 0.012, "#64748B", false);
             AddPartBox(parts, halfSpan, 0, rodTop - 0.006, 0.065, 0.065, 0.012, "#64748B", false);
+        }
+
+        /// <summary>
+        /// Dựng mô hình 3D LOD 400 Dàn Nóng Daikin VRV IV (6HP–60HP, đơn 1/2 quạt & tổ hợp ghép 2–3 mô-đun):
+        /// Chân đế chống rung + Thân vỏ trắng kem + Dàn coil 3 mặt có nan lá nhôm + Cửa bảo trì & logo VRV IV + Loa quạt đỉnh + Cánh quạt + Lưới bảo vệ + Cụm van & ống góp đồng.
+        /// </summary>
+        private static void BuildVrvOutdoorUnitLod400Parts(List<Lod300Part> parts, double totalW, double totalD, double totalH, string blockName)
+        {
+            string bUp = (blockName ?? "").ToUpperInvariant();
+            double modD = Math.Max(0.65, totalD > 0.4 ? totalD : 0.765);
+            double modH = Math.Max(1.20, totalH > 0.8 ? totalH : 1.657);
+            int modCount = 1;
+            if (bUp.Contains("60HP") || bUp.Contains("RXYQ60") || bUp.Contains("42~60") || bUp.Contains("42-60") || bUp.Contains("38~40") || bUp.Contains("42~44") || bUp.Contains("18~36") || bUp.Contains("18-32") || totalW > 2.65) modCount = 3;
+            else if (bUp.Contains("32HP") || bUp.Contains("40HP") || bUp.Contains("RXYQ32") || bUp.Contains("RXYQ40") || bUp.Contains("12~16") || bUp.Contains("18~20") || bUp.Contains("22~40") || totalW > 1.65) modCount = 2;
+
+            double gap = 0.10;
+            double modW = (modCount > 1) ? ((totalW - (modCount - 1) * gap) / modCount) : Math.Max(0.85, totalW > 0.5 ? totalW : 1.24);
+            int fansPerMod = (modW >= 1.05 || bUp.Contains("12HP") || bUp.Contains("14HP") || bUp.Contains("16HP") || bUp.Contains("18HP") || bUp.Contains("20HP") || modCount > 1) ? 2 : 1;
+
+            double fullW = modCount * modW + (modCount - 1) * gap;
+            double startX = -fullW * 0.5 + modW * 0.5;
+            double baseZ = 0.055; // Chiều cao chân đế + cao su chống rung
+
+            for (int mi = 0; mi < modCount; mi++)
+            {
+                double cx = startX + mi * (modW + gap);
+                double hw = modW * 0.5, hd = modD * 0.5;
+
+                // 1. Khung chân đế thép U & 4 đệm cao su chống rung
+                AddPartBox(parts, cx - hw + 0.09, 0, 0.028, 0.070, modD + 0.04, 0.045, "#475569", false);
+                AddPartBox(parts, cx + hw - 0.09, 0, 0.028, 0.070, modD + 0.04, 0.045, "#475569", false);
+                AddPartBox(parts, cx - hw + 0.09, -hd + 0.08, 0.008, 0.085, 0.085, 0.016, "#0F172A", false);
+                AddPartBox(parts, cx + hw - 0.09, -hd + 0.08, 0.008, 0.085, 0.085, 0.016, "#0F172A", false);
+                AddPartBox(parts, cx - hw + 0.09, hd - 0.08, 0.008, 0.085, 0.085, 0.016, "#0F172A", false);
+                AddPartBox(parts, cx + hw - 0.09, hd - 0.08, 0.008, 0.085, 0.085, 0.016, "#0F172A", false);
+
+                // 2. Khoang máy nén dưới (vỏ tôn sơn tĩnh điện trắng kem Daikin)
+                double lowerH = 0.68;
+                AddPartBox(parts, cx, 0, baseZ + lowerH * 0.5, modW, modD, lowerH, "#F1F5F9", false);
+                // Cửa bảo trì phía trước + khe chia + tay nắm
+                AddPartBox(parts, cx, -hd - 0.004, baseZ + lowerH * 0.5, modW - 0.05, 0.008, lowerH - 0.04, "#E2E8F0", false);
+                AddPartBox(parts, cx - hw + 0.16, -hd - 0.010, baseZ + lowerH * 0.55, 0.018, 0.012, 0.11, "#334155", false);
+                // Cửa thông gió bo mạch inverter
+                AddPartBox(parts, cx + hw - 0.22, -hd - 0.009, baseZ + lowerH * 0.65, 0.22, 0.006, 0.14, "#CBD5E1", false);
+
+                // 3. Khoang dàn coil tản nhiệt 3 mặt (sau, trái, phải) có nan lá nhôm
+                double coilZ0 = baseZ + lowerH;
+                double coilH = modH - coilZ0 - 0.16;
+                AddPartBox(parts, cx, 0.015, coilZ0 + coilH * 0.5, modW - 0.04, modD - 0.05, coilH, "#475569", false);
+                // 6 thanh nan bảo vệ dàn coil 3 mặt
+                for (int ri = 1; ri <= 6; ri++)
+                {
+                    double rz = coilZ0 + coilH * ri / 7.0;
+                    AddPartBox(parts, cx, hd - 0.004, rz, modW - 0.06, 0.008, 0.012, "#64748B", false);
+                    AddPartBox(parts, cx - hw + 0.004, 0.02, rz, 0.008, modD - 0.10, 0.012, "#64748B", false);
+                    AddPartBox(parts, cx + hw - 0.004, 0.02, rz, 0.008, modD - 0.10, 0.012, "#64748B", false);
+                }
+                // 4 cột góc vỏ trắng + mặt nạ trước khoang trên + logo xanh Daikin VRV IV
+                double colW = 0.065;
+                AddPartBox(parts, cx - hw + colW * 0.5, -hd + colW * 0.5, coilZ0 + coilH * 0.5, colW, colW, coilH, "#F8FAFC", false);
+                AddPartBox(parts, cx + hw - colW * 0.5, -hd + colW * 0.5, coilZ0 + coilH * 0.5, colW, colW, coilH, "#F8FAFC", false);
+                AddPartBox(parts, cx - hw + colW * 0.5, hd - colW * 0.5, coilZ0 + coilH * 0.5, colW, colW, coilH, "#F8FAFC", false);
+                AddPartBox(parts, cx + hw - colW * 0.5, hd - colW * 0.5, coilZ0 + coilH * 0.5, colW, colW, coilH, "#F8FAFC", false);
+                AddPartBox(parts, cx, -hd + 0.025, coilZ0 + coilH * 0.5, modW - 0.02, 0.05, coilH, "#F1F5F9", false);
+                // Tem nhãn xanh dương Daikin VRV IV mặt trước
+                AddPartBox(parts, cx - hw + 0.22, -hd - 0.006, coilZ0 + coilH - 0.14, 0.24, 0.008, 0.055, "#0284C7", false);
+
+                // 4. Nắp đỉnh + Loa hướng gió Bellmouth + Cánh quạt + Lưới bảo vệ
+                double topZ0 = modH - 0.16;
+                AddPartBox(parts, cx, 0, topZ0 + 0.055, modW, modD, 0.11, "#F8FAFC", false);
+                double[] fanXs = (fansPerMod == 1) ? new double[] { cx } : new double[] { cx - modW * 0.235, cx + modW * 0.235 };
+                double fanR = (fansPerMod == 1) ? 0.265 : 0.220;
+                for (int fi = 0; fi < fanXs.Length; fi++)
+                {
+                    double fx = fanXs[fi];
+                    // Loa hướng gió (shroud) + lòng đen + bầu mô-tơ + nan lưới bảo vệ
+                    AddPartCyl(parts, fx, 0.02, topZ0 + 0.11, fx, 0.02, modH, fanR, 20, "#334155", false);
+                    AddPartCyl(parts, fx, 0.02, topZ0 + 0.115, fx, 0.02, modH - 0.005, fanR * 0.88, 18, "#0F172A", false);
+                    AddPartCyl(parts, fx, 0.02, topZ0 + 0.10, fx, 0.02, modH - 0.02, fanR * 0.22, 12, "#1E293B", false);
+                    // 3 cánh quạt + 2 thanh lưới bảo vệ chữ thập trên đỉnh
+                    AddPartBox(parts, fx, 0.02, modH - 0.035, fanR * 1.65, 0.065, 0.012, "#475569", false);
+                    AddPartBox(parts, fx, 0.02, modH - 0.035, 0.065, fanR * 1.65, 0.012, "#475569", false);
+                    AddPartBox(parts, fx, 0.02, modH + 0.003, fanR * 1.92, 0.010, 0.006, "#94A3B8", false);
+                    AddPartBox(parts, fx, 0.02, modH + 0.003, 0.010, fanR * 1.92, 0.006, "#94A3B8", false);
+                }
+
+                // 5. Cụm van khóa & ống chờ đồng Gas/Lỏng phía trước bên phải dưới đáy
+                double px = cx + hw - 0.165;
+                AddPartCyl(parts, px, -hd - 0.02, baseZ + 0.06, px, -hd - 0.09, baseZ + 0.06, 0.018, 10, "#D97706", false);          // Ống Gas
+                AddPartCyl(parts, px + 0.06, -hd - 0.02, baseZ + 0.06, px + 0.06, -hd - 0.09, baseZ + 0.06, 0.011, 10, "#F59E0B", false); // Ống Lỏng
+            }
+
+            // 6. Ống góp đồng liên mô-đun cho tổ hợp ghép 2-3 dàn nóng (32HP / 40HP / 60HP)
+            if (modCount > 1)
+            {
+                double xL = startX + modW * 0.5 - 0.165;
+                double xR = startX + (modCount - 1) * (modW + gap) + modW * 0.5 - 0.165;
+                double yH = -modD * 0.5 - 0.09;
+                AddPartCyl(parts, xL, yH, baseZ + 0.06, xR, yH, baseZ + 0.06, 0.020, 10, "#D97706", false);
+                AddPartCyl(parts, xL + 0.06, yH - 0.03, baseZ + 0.06, xR + 0.06, yH - 0.03, baseZ + 0.06, 0.012, 10, "#F59E0B", false);
+            }
+        }
+
+        /// <summary>
+        /// Dựng mô hình 3D LOD 400 chi tiết cơ khí cho trọn bộ 7 dòng Dàn lạnh Daikin VRV:
+        /// (1) FXVQ Tủ đứng đặt sàn, (2) FXA Treo tường, (3) FXFQ/FXZQ Cassette 4 hướng & 600x600,
+        /// (4) FXCQ Cassette 2 hướng, (5) FXHQ Áp trần, (6) FXSQ/FXMQ/FXDQ Giấu trần nối ống gió
+        /// (tôn kẽm sáng, tai treo chữ L, bích gió gấp mép, lưới lọc bụi, hộp điện, ống đồng bọc bảo ôn & ống nước ngưng PVC).
+        /// </summary>
+        private static void BuildVrvIndoorUnitLod400Parts(List<Lod300Part> parts, double w, double dep, double h, string blockName, double elevM, double ceilM)
+        {
+            string bUp = (blockName ?? "").ToUpperInvariant();
+            double rodLen = Math.Max(0.25, Math.Min(1.1, (ceilM > elevM + h + 0.1) ? (ceilM - elevM - h) : 0.45));
+
+            // 1. TỦ ĐỨNG ĐẶT SÀN VRV (FXVQ — Floor Standing, cao 1750mm, KHÔNG ty ren)
+            if (bUp.Contains("FXVQ"))
+            {
+                double fw = Math.Max(0.75, Math.Min(1.60, w > 0.6 ? w : 1.18));
+                double fd = Math.Max(0.45, Math.Min(0.72, dep > 0.35 ? dep : 0.51));
+                double fh = Math.Max(1.65, h > 1.2 ? h : 1.75);
+                double hw = fw * 0.5, hd = fd * 0.5;
+                // Chân đế thép đen + thân tủ trắng kem cao
+                AddPartBox(parts, 0, 0, 0.03, fw + 0.02, fd + 0.02, 0.06, "#334155", false);
+                AddPartBox(parts, 0, 0, 0.06 + (fh - 0.06) * 0.5, fw, fd, fh - 0.06, "#F8FAFC", false);
+                // Họng thổi gió đỉnh mặt trước (-Y) + 4 lá cánh đảo gió ngang
+                double topZ = fh - 0.24;
+                AddPartBox(parts, 0, -hd - 0.004, topZ, fw * 0.82, 0.016, 0.28, "#0F172A", false);
+                for (int vi = -1; vi <= 2; vi++)
+                    AddPartBox(parts, 0, -hd - 0.012, topZ + vi * 0.062 - 0.03, fw * 0.78, 0.010, 0.014, "#E2E8F0", false);
+                // Bảng điều khiển LED kỹ thuật số + logo Daikin xanh ở giữa mặt trước
+                AddPartBox(parts, 0, -hd - 0.006, fh * 0.62, 0.26, 0.010, 0.09, "#1E293B", false);
+                AddPartBox(parts, -0.05, -hd - 0.012, fh * 0.62, 0.10, 0.004, 0.04, "#38BDF8", false);
+                AddPartBox(parts, -hw + 0.16, -hd - 0.006, fh - 0.06, 0.18, 0.006, 0.035, "#0284C7", false);
+                // Cửa lưới hồi gió lớn phía dưới (6 nan ngang)
+                AddPartBox(parts, 0, -hd - 0.004, 0.44, fw * 0.80, 0.012, 0.54, "#CBD5E1", false);
+                for (int ri = 0; ri < 6; ri++)
+                    AddPartBox(parts, 0, -hd - 0.011, 0.22 + ri * 0.085, fw * 0.76, 0.008, 0.014, "#475569", false);
+                // 2 ống đồng chờ phía hông phải dưới đáy
+                AddPartCyl(parts, hw, 0.05, 0.22, hw + 0.08, 0.05, 0.22, 0.014, 8, "#D97706", false);
+                AddPartCyl(parts, hw, 0.12, 0.16, hw + 0.08, 0.12, 0.16, 0.010, 8, "#F59E0B", false);
+                return;
+            }
+
+            // 2. DÀN LẠNH TREO TƯỜNG (FXA / FXAQ — Wall Mounted, KHÔNG ty ren)
+            if (bUp.Contains("FXAQ") || bUp.Contains("FXA20") || bUp.Contains("FXA40") || bUp.Contains("-FXA-"))
+            {
+                double ww = Math.Max(0.79, Math.Min(1.15, w > 0.6 ? w : 0.90));
+                double wd = 0.23;
+                double wh = 0.295;
+                // Thân vỏ trắng bóng + mặt nạ trước bo vát
+                AddPartBox(parts, 0, 0, wh * 0.5, ww, wd, wh, "#F8FAFC", false);
+                AddPartBox(parts, 0, -wd * 0.5 - 0.008, wh * 0.56, ww - 0.02, 0.016, wh * 0.68, "#FFFFFF", false);
+                // Khe thổi gió dưới mặt trước + cánh đảo gió trắng
+                AddPartBox(parts, 0, -wd * 0.5 - 0.006, 0.055, ww * 0.86, 0.016, 0.052, "#1E293B", false);
+                AddPartBox(parts, 0, -wd * 0.5 - 0.015, 0.048, ww * 0.84, 0.010, 0.020, "#F1F5F9", false);
+                // Lưới hút gió đỉnh + cụm mắt LED xanh Daikin bên phải
+                AddPartBox(parts, 0, 0.02, wh + 0.003, ww * 0.84, wd * 0.55, 0.006, "#CBD5E1", false);
+                AddPartBox(parts, ww * 0.38, -wd * 0.5 - 0.018, 0.11, 0.06, 0.004, 0.018, "#0284C7", false);
+                return;
+            }
+
+            // 3. CASSETTE 4 HƯỚNG THỔI (FXFQ 950x950) & CASSETTE NHỎ 600x600 (FXZQ 620x620)
+            if (bUp.Contains("FXFQ") || bUp.Contains("FXZQ") || bUp.Contains("FXUQ") || bUp.Contains("FXZ20") || bUp.Contains("CASSETTE4") || bUp.Contains("CASSETTE600"))
+            {
+                bool isCompact = bUp.Contains("FXZQ") || bUp.Contains("FXZ20") || bUp.Contains("600");
+                double panW = isCompact ? 0.62 : 0.95;
+                double bodyW = isCompact ? 0.575 : 0.84;
+                double bodyH = isCompact ? 0.26 : 0.288;
+                // Mặt nạ trắng bo vát 2 tầng tinh xảo
+                AddPartBox(parts, 0, 0, 0.028, panW, panW, 0.032, "#F8FAFC", false);
+                AddPartBox(parts, 0, 0, 0.008, panW - 0.04, panW - 0.04, 0.016, "#FFFFFF", false);
+                // 4 khe gió thổi sâu + 4 cánh đảo gió trắng nổi
+                double slotOff = panW * 0.37;
+                double slotLen = panW * 0.56;
+                AddPartBox(parts, 0, -slotOff, 0.002, slotLen, 0.068, 0.012, "#1E293B", false);
+                AddPartBox(parts, 0, -slotOff, -0.004, slotLen - 0.02, 0.030, 0.006, "#F8FAFC", false);
+                AddPartBox(parts, 0,  slotOff, 0.002, slotLen, 0.068, 0.012, "#1E293B", false);
+                AddPartBox(parts, 0,  slotOff, -0.004, slotLen - 0.02, 0.030, 0.006, "#F8FAFC", false);
+                AddPartBox(parts, -slotOff, 0, 0.002, 0.068, slotLen, 0.012, "#1E293B", false);
+                AddPartBox(parts, -slotOff, 0, -0.004, 0.030, slotLen - 0.02, 0.006, "#F8FAFC", false);
+                AddPartBox(parts,  slotOff, 0, 0.002, 0.068, slotLen, 0.012, "#1E293B", false);
+                AddPartBox(parts,  slotOff, 0, -0.004, 0.030, slotLen - 0.02, 0.006, "#F8FAFC", false);
+                // Lưới hồi trung tâm có nan sọc + mắt cảm biến xanh góc
+                double retW = panW * 0.44;
+                AddPartBox(parts, 0, 0, 0.001, retW, retW, 0.006, "#E2E8F0", false);
+                for (int gi = -3; gi <= 3; gi++)
+                    AddPartBox(parts, 0, gi * (retW * 0.13), -0.003, retW - 0.03, 0.008, 0.004, "#94A3B8", false);
+                AddPartBox(parts, panW * 0.36, -panW * 0.36, -0.002, 0.055, 0.055, 0.008, "#0284C7", false);
+                // Thân máy tôn kẽm sáng trên trần + 4 tai treo chữ L + 4 ty ren M10
+                AddPartBox(parts, 0, 0, 0.044 + bodyH * 0.5, bodyW, bodyW, bodyH, "#CBD5E1", false);
+                AddPartBox(parts, 0, 0, 0.044 + bodyH + 0.006, bodyW - 0.06, bodyW - 0.06, 0.012, "#E2E8F0", false);
+                double rx = bodyW * 0.48, rz0 = 0.044 + bodyH, rz1 = rz0 + rodLen;
+                double[] sgn = new double[] { -1.0, 1.0 };
+                for (int ix = 0; ix < 2; ix++)
+                for (int iy = 0; iy < 2; iy++)
+                {
+                    double bx = sgn[ix] * rx, by = sgn[iy] * rx;
+                    AddPartBox(parts, bx, by, rz0 - 0.02, 0.055, 0.055, 0.018, "#475569", false); // Tai treo thép
+                    AddPartCyl(parts, bx, by, rz0 - 0.01, bx, by, rz1, 0.006, 8, "#64748B", false); // Ty ren
+                }
+                // 2 ống đồng bọc bảo ôn đen + đầu rắc-co đồng + ống thoát nước ngưng PVC trắng
+                AddPartCyl(parts, bodyW * 0.5, 0.07, 0.16, bodyW * 0.5 + 0.11, 0.07, 0.16, 0.015, 8, "#1E293B", false);
+                AddPartCyl(parts, bodyW * 0.5 + 0.11, 0.07, 0.16, bodyW * 0.5 + 0.15, 0.07, 0.16, 0.011, 8, "#D97706", false);
+                AddPartCyl(parts, bodyW * 0.5, 0.13, 0.16, bodyW * 0.5 + 0.11, 0.13, 0.16, 0.012, 8, "#1E293B", false);
+                AddPartCyl(parts, bodyW * 0.5 + 0.11, 0.13, 0.16, bodyW * 0.5 + 0.15, 0.13, 0.16, 0.008, 8, "#F59E0B", false);
+                AddPartCyl(parts, bodyW * 0.5, -0.10, 0.14, bodyW * 0.5 + 0.13, -0.10, 0.14, 0.014, 8, "#F8FAFC", false); // PVC drain
+                return;
+            }
+
+            // 4. CASSETTE 2 HƯỚNG THỔI (FXCQ)
+            if (bUp.Contains("FXCQ") || bUp.Contains("CASSETTE2"))
+            {
+                double panW = Math.Max(1.03, w > 0.7 ? w : 1.24);
+                double panD = 0.68;
+                double bodyH = 0.305;
+                AddPartBox(parts, 0, 0, 0.026, panW, panD, 0.032, "#F8FAFC", false);
+                AddPartBox(parts, 0, 0, 0.008, panW - 0.04, panD - 0.04, 0.016, "#FFFFFF", false);
+                AddPartBox(parts, 0, -panD * 0.35, 0.002, panW * 0.80, 0.070, 0.012, "#1E293B", false);
+                AddPartBox(parts, 0, -panD * 0.35, -0.004, panW * 0.78, 0.030, 0.006, "#F8FAFC", false);
+                AddPartBox(parts, 0,  panD * 0.35, 0.002, panW * 0.80, 0.070, 0.012, "#1E293B", false);
+                AddPartBox(parts, 0,  panD * 0.35, -0.004, panW * 0.78, 0.030, 0.006, "#F8FAFC", false);
+                AddPartBox(parts, 0, 0, 0.001, panW * 0.76, panD * 0.34, 0.006, "#E2E8F0", false);
+                for (int gi = -2; gi <= 2; gi++)
+                    AddPartBox(parts, 0, gi * 0.042, -0.003, panW * 0.72, 0.008, 0.004, "#94A3B8", false);
+                AddPartBox(parts, 0, 0, 0.044 + bodyH * 0.5, panW - 0.14, panD - 0.08, bodyH, "#CBD5E1", false);
+                double rx = (panW - 0.16) * 0.5, ry = (panD - 0.10) * 0.5, rz0 = 0.044 + bodyH, rz1 = rz0 + rodLen;
+                double[] sgn = new double[] { -1.0, 1.0 };
+                for (int ix = 0; ix < 2; ix++)
+                for (int iy = 0; iy < 2; iy++)
+                {
+                    AddPartBox(parts, sgn[ix] * rx, sgn[iy] * ry, rz0 - 0.02, 0.055, 0.055, 0.018, "#475569", false);
+                    AddPartCyl(parts, sgn[ix] * rx, sgn[iy] * ry, rz0 - 0.01, sgn[ix] * rx, sgn[iy] * ry, rz1, 0.006, 8, "#64748B", false);
+                }
+                return;
+            }
+
+            // 5. ÁP TRẦN (FXHQ)
+            if (bUp.Contains("FXHQ") || bUp.Contains("APTRAN"))
+            {
+                double uw = Math.Max(0.96, w > 0.7 ? w : 1.16);
+                double ud = 0.68;
+                double uh = 0.235;
+                AddPartBox(parts, 0, 0, uh * 0.5, uw, ud, uh, "#F8FAFC", false);
+                AddPartBox(parts, 0, -ud * 0.5 - 0.006, uh * 0.52, uw - 0.04, 0.014, uh * 0.80, "#FFFFFF", false);
+                // Họng thổi gió mặt trước có cánh đảo gió đôi
+                AddPartBox(parts, 0, -ud * 0.5 - 0.012, uh * 0.44, uw * 0.84, 0.016, 0.095, "#1E293B", false);
+                AddPartBox(parts, 0, -ud * 0.5 - 0.020, uh * 0.52, uw * 0.82, 0.008, 0.020, "#F8FAFC", false);
+                AddPartBox(parts, 0, -ud * 0.5 - 0.020, uh * 0.36, uw * 0.82, 0.008, 0.020, "#F8FAFC", false);
+                // Lưới hồi gió đáy có nan + cụm LED xanh Daikin
+                AddPartBox(parts, 0, 0.06, 0.001, uw * 0.78, ud * 0.44, 0.006, "#E2E8F0", false);
+                for (int gi = -2; gi <= 2; gi++)
+                    AddPartBox(parts, 0, 0.06 + gi * 0.05, -0.003, uw * 0.74, 0.008, 0.004, "#94A3B8", false);
+                AddPartBox(parts, uw * 0.42, -ud * 0.5 - 0.015, uh * 0.82, 0.065, 0.006, 0.020, "#0284C7", false);
+                return;
+            }
+
+            // 6. GIẤU TRẦN NỐI ỐNG GIÓ LOD 400 (FXSQ / FXMQ / FXDQ)
+            double dw = Math.Max(0.85, Math.Min(1.65, w > 0.5 ? w : 1.10));
+            double dd = Math.Max(0.65, Math.Min(1.10, dep > 0.4 ? Math.Min(dep, 0.90) : 0.72));
+            double dh = Math.Max(0.245, h > 0.18 ? h : 0.30);
+            double dhw = dw * 0.5, dhd = dd * 0.5;
+            // Thân máy tôn kẽm sáng bóng + 2 gân tăng cứng trên nắp + nắp bảo trì đáy
+            AddPartBox(parts, 0, 0, dh * 0.5, dw, dd, dh, "#CBD5E1", false);
+            AddPartBox(parts, 0, -dd * 0.22, dh + 0.005, dw - 0.06, 0.028, 0.010, "#E2E8F0", false);
+            AddPartBox(parts, 0,  dd * 0.22, dh + 0.005, dw - 0.06, 0.028, 0.010, "#E2E8F0", false);
+            AddPartBox(parts, 0, 0, -0.004, dw * 0.76, dd * 0.72, 0.008, "#94A3B8", false);
+            // Cổ bích gió CẤP mặt trước (-Y): cổ tôn + khung bích gấp mép 4 cạnh + miệng đen sâu
+            double supW = dw * 0.80, supH = dh * 0.66;
+            AddPartBox(parts, 0, -dhd - 0.035, dh * 0.48, supW, 0.070, supH, "#E2E8F0", false);
+            AddPartBox(parts, 0, -dhd - 0.072, dh * 0.48, supW + 0.045, 0.010, supH + 0.045, "#94A3B8", false); // Bích gấp mép
+            AddPartBox(parts, 0, -dhd - 0.078, dh * 0.48, supW - 0.025, 0.006, supH - 0.025, "#0F172A", false); // Lòng miệng gió
+            // Cổ bích gió HỒI mặt sau (+Y) + khung tấm lọc bụi đen
+            double retDw = dw * 0.84, retDh = dh * 0.76;
+            AddPartBox(parts, 0, dhd + 0.035, dh * 0.50, retDw, 0.070, retDh, "#E2E8F0", false);
+            AddPartBox(parts, 0, dhd + 0.072, dh * 0.50, retDw + 0.045, 0.010, retDh + 0.045, "#94A3B8", false);
+            AddPartBox(parts, 0, dhd + 0.078, dh * 0.50, retDw - 0.025, 0.006, retDh - 0.025, "#1E293B", false);
+            // Hộp điều khiển điện tôn sáng + tem cảnh báo vàng bên hông phải (+X)
+            AddPartBox(parts, dhw + 0.045, -0.08, dh * 0.50, 0.09, 0.30, dh * 0.76, "#F1F5F9", false);
+            AddPartBox(parts, dhw + 0.092, -0.08, dh * 0.55, 0.004, 0.09, 0.06, "#F59E0B", false);
+            // 2 ống đồng Gas/Lỏng bọc bảo ôn đen + rắc-co đồng + ống thoát nước ngưng PVC trắng có co
+            AddPartCyl(parts, dhw, 0.14, dh * 0.42, dhw + 0.10, 0.14, dh * 0.42, 0.016, 8, "#1E293B", false);
+            AddPartCyl(parts, dhw + 0.10, 0.14, dh * 0.42, dhw + 0.14, 0.14, dh * 0.42, 0.011, 8, "#D97706", false);
+            AddPartCyl(parts, dhw, 0.21, dh * 0.42, dhw + 0.10, 0.21, dh * 0.42, 0.012, 8, "#1E293B", false);
+            AddPartCyl(parts, dhw + 0.10, 0.21, dh * 0.42, dhw + 0.14, 0.21, dh * 0.42, 0.008, 8, "#F59E0B", false);
+            AddPartCyl(parts, dhw, -0.26, dh * 0.28, dhw + 0.12, -0.26, dh * 0.28, 0.014, 8, "#F8FAFC", false); // PVC nước ngưng
+            AddPartCyl(parts, dhw + 0.12, -0.26, dh * 0.28, dhw + 0.12, -0.26, dh * 0.28 - 0.06, 0.014, 8, "#F8FAFC", false);
+            // 4 tai treo chữ L thép đậm + 4 ty ren M10 treo trần
+            double trx = dhw + 0.022, try_ = dhd * 0.76;
+            double[] ds = new double[] { -1.0, 1.0 };
+            for (int ix = 0; ix < 2; ix++)
+            for (int iy = 0; iy < 2; iy++)
+            {
+                double bx = ds[ix] * trx, by = ds[iy] * try_;
+                AddPartBox(parts, bx, by, dh - 0.025, 0.055, 0.050, 0.045, "#475569", false); // Tai treo L
+                AddPartCyl(parts, bx, by, dh - 0.02, bx, by, dh + rodLen, 0.006, 8, "#64748B", false); // Ty ren
+            }
+        }
+
+        /// <summary>
+        /// Dựng mô hình 3D LOD 400 Dàn Nóng Daikin SkyAir (Thổi ngang Side-Discharge — khác hoàn toàn VRV thổi đỉnh):
+        /// Thân mỏng 320-400mm, 1 quạt lớn phía trước (loại thấp) hoặc 2 quạt xếp chồng dọc phía trước (loại cao RZQ/RZR100-140),
+        /// dàn coil mặt sau, khoang van đồng & hộp điện bên phải, 2 chân đế cao su.
+        /// </summary>
+        private static void BuildSkyAirOutdoorUnitLod400Parts(List<Lod300Part> parts, double w, double dep, double h, string blockName)
+        {
+            string bUp = (blockName ?? "").ToUpperInvariant();
+            double uw = Math.Max(0.85, (w > 0.5 && w < 1.3) ? w : 0.94);
+            double ud = Math.Max(0.32, (dep > 0.25 && dep < 0.50) ? dep : 0.38);
+            bool isTallDualFan = bUp.Contains("100") || bUp.Contains("125") || bUp.Contains("140") || bUp.Contains("RZQ") || h > 1.05;
+            double uh = isTallDualFan ? 1.34 : 0.77;
+            double hw = uw * 0.5, hd = ud * 0.5;
+            double baseZ = 0.04;
+
+            // 1. 2 chân đế thép + cao su chống rung
+            AddPartBox(parts, -hw + 0.14, 0, 0.02, 0.07, ud + 0.06, 0.04, "#334155", false);
+            AddPartBox(parts,  hw - 0.14, 0, 0.02, 0.07, ud + 0.06, 0.04, "#334155", false);
+
+            // 2. Thân vỏ trắng kem mỏng chuẩn SkyAir
+            AddPartBox(parts, 0, 0, baseZ + uh * 0.5, uw, ud, uh, "#F1F5F9", false);
+            // Dàn coil tản nhiệt mặt sau (+Y) & hông trái (-X)
+            AddPartBox(parts, -0.06, hd - 0.01, baseZ + uh * 0.5, uw - 0.18, 0.025, uh - 0.08, "#475569", false);
+            AddPartBox(parts, -hw + 0.01, 0.02, baseZ + uh * 0.5, 0.025, ud - 0.08, uh - 0.10, "#475569", false);
+            // Nắp đỉnh bo nhẹ + khoang điện & van bên phải (+X) + tem xanh Daikin SkyAir
+            AddPartBox(parts, 0, 0, baseZ + uh + 0.012, uw + 0.012, ud + 0.012, 0.024, "#F8FAFC", false);
+            AddPartBox(parts, hw - 0.13, -hd - 0.005, baseZ + uh - 0.12, 0.16, 0.008, 0.045, "#0284C7", false);
+            // 2 van đồng phía dưới bên phải
+            AddPartCyl(parts, hw, -0.04, baseZ + 0.14, hw + 0.07, -0.04, baseZ + 0.14, 0.013, 8, "#D97706", false);
+            AddPartCyl(parts, hw,  0.04, baseZ + 0.10, hw + 0.07,  0.04, baseZ + 0.10, 0.009, 8, "#F59E0B", false);
+
+            // 3. Quạt thổi ngang MẶT TRƯỚC (-Y): 1 quạt lớn hoặc 2 quạt xếp chồng dọc
+            double fanX = -hw + (uw - 0.24) * 0.5 + 0.03;
+            double[] fanZs = isTallDualFan ? new double[] { baseZ + uh * 0.30, baseZ + uh * 0.72 } : new double[] { baseZ + uh * 0.52 };
+            double fanR = isTallDualFan ? 0.23 : 0.25;
+            for (int fi = 0; fi < fanZs.Length; fi++)
+            {
+                double fz = fanZs[fi];
+                AddPartCyl(parts, fanX, -hd + 0.01, fz, fanX, -hd - 0.032, fz, fanR, 20, "#334155", false);
+                AddPartCyl(parts, fanX, -hd + 0.005, fz, fanX, -hd - 0.028, fz, fanR * 0.88, 18, "#0F172A", false);
+                AddPartCyl(parts, fanX, -hd, fz, fanX, -hd - 0.024, fz, fanR * 0.22, 12, "#1E293B", false);
+                // Lưới bảo vệ mặt trước (chữ thập + cánh quạt)
+                AddPartBox(parts, fanX, -hd - 0.034, fz, fanR * 1.92, 0.006, 0.010, "#94A3B8", false);
+                AddPartBox(parts, fanX, -hd - 0.034, fz, 0.010, 0.006, fanR * 1.92, "#94A3B8", false);
+            }
+        }
+
+        /// <summary>
+        /// Dựng mô hình 3D LOD 400 Bộ Thu Hồi Nhiệt Daikin HRV (VAM150–2000):
+        /// Thân máy tôn kẽm treo trần + 4 cổ bích ống gió tròn (OA/EA/SA/RA) + hộp điện + 4 ty ren treo trần.
+        /// </summary>
+        private static void BuildHrvUnitLod400Parts(List<Lod300Part> parts, double w, double dep, double h, double elevM, double ceilM)
+        {
+            double uw = Math.Max(0.85, Math.Min(1.65, w > 0.6 ? w * 0.68 : 1.10));
+            double ud = Math.Max(0.75, Math.Min(1.35, dep > 0.5 ? dep * 0.68 : 0.95));
+            double uh = 0.36;
+            double rodLen = Math.Max(0.25, Math.Min(1.0, (ceilM > elevM + uh + 0.1) ? (ceilM - elevM - uh) : 0.45));
+            double hw = uw * 0.5, hd = ud * 0.5;
+
+            AddPartBox(parts, 0, 0, uh * 0.5, uw, ud, uh, "#94A3B8", false);
+            AddPartBox(parts, 0, 0, 0.01, uw * 0.72, ud * 0.72, 0.02, "#CBD5E1", false); // Nắp kiểm tra lõi nhiệt đáy
+            AddPartBox(parts, hw + 0.04, 0, uh * 0.5, 0.08, 0.32, uh * 0.7, "#E2E8F0", false); // Hộp điện
+            // 4 cổ bích ống gió tròn Ø200 (2 mặt trước -Y, 2 mặt sau +Y)
+            double sx = hw * 0.48, sr = 0.10;
+            AddPartCyl(parts, -sx, -hd, uh * 0.5, -sx, -hd - 0.12, uh * 0.5, sr, 14, "#64748B", false);
+            AddPartCyl(parts,  sx, -hd, uh * 0.5,  sx, -hd - 0.12, uh * 0.5, sr, 14, "#64748B", false);
+            AddPartCyl(parts, -sx,  hd, uh * 0.5, -sx,  hd + 0.12, uh * 0.5, sr, 14, "#64748B", false);
+            AddPartCyl(parts,  sx,  hd, uh * 0.5,  sx,  hd + 0.12, uh * 0.5, sr, 14, "#64748B", false);
+            // 4 ty ren treo trần
+            double rx = hw * 0.90, ry = hd * 0.85;
+            AddPartCyl(parts, -rx, -ry, uh, -rx, -ry, uh + rodLen, 0.006, 8, "#64748B", false);
+            AddPartCyl(parts,  rx, -ry, uh,  rx, -ry, uh + rodLen, 0.006, 8, "#64748B", false);
+            AddPartCyl(parts, -rx,  ry, uh, -rx,  ry, uh + rodLen, 0.006, 8, "#64748B", false);
+            AddPartCyl(parts,  rx,  ry, uh,  rx,  ry, uh + rodLen, 0.006, 8, "#64748B", false);
         }
 
         private static void BuildTrayFittingParts(List<Lod300Part> parts, ElectricalLod300Kind kind, double w, double dep, double h, string col)

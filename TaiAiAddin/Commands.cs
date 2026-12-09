@@ -1873,6 +1873,20 @@ namespace TaiAiAddin
             QuickBlockLibraryService.InsertBlockInteractive(doc, item);
         }
 
+        [CommandMethod("NTTEXPORTVRVLIB", CommandFlags.NoHistory)]
+        public void ExportVrvLibraryFromDrawing1Command()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            string libRoot = QuickBlockLibraryService.GetLibraryRootPath();
+            string d1 = Path.Combine(libRoot, "DHKK", "VRV DAIKIN");
+            string bundleDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Thư Viện", "DHKK", "VRV DAIKIN");
+            string reportPath = Environment.GetEnvironmentVariable("NTT_VRV_EXPORT_REPORT");
+            QuickBlockLibraryService.ExportDrawingVrvBlocksToLibrary(doc, d1, bundleDir, reportPath);
+        }
+
         [CommandMethod("NTTTHUMB", CommandFlags.NoHistory)]
         public void GenerateMissingNttThumbnailsCommand()
         {

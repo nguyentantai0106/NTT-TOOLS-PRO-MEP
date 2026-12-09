@@ -540,6 +540,57 @@ namespace TaiAiAddin.Views
             if (up.Contains("KEP")) { m.LodKind = ElectricalLod300Kind.ClampC; return m; }
             if (up.Contains("DENSUCO")) { m.LodKind = ElectricalLod300Kind.EmergencyLight; m.WidthMm = 360; m.DepthMm = 60; m.HeightMm = 180; return m; }
             if (up.Contains("NTT-DEN")) { m.LodKind = ElectricalLod300Kind.LightFixture; m.WidthMm = 600; m.DepthMm = 600; m.HeightMm = 60; return m; }
+            if (up.Contains("SKYAIR") || up.Contains("AC_SKY_OU") || up.Contains("RZQS") || up.Contains("RZR") || up.Contains("RZQ") || up.Contains("RZF") || up.Contains("RNQ"))
+            {
+                m.WidthMm = 940; m.DepthMm = 380;
+                m.HeightMm = (up.Contains("100") || up.Contains("125") || up.Contains("140") || up.Contains("RZQ")) ? 1340 : 770;
+                m.LodKind = ElectricalLod300Kind.SkyAirOutdoorUnit;
+                return m;
+            }
+            if (up.Contains("HRV") || up.Contains("VAM"))
+            {
+                m.WidthMm = 1100; m.DepthMm = 950; m.HeightMm = 360;
+                m.LodKind = ElectricalLod300Kind.HrvUnit;
+                return m;
+            }
+            if (up.Contains("FXFQ") || up.Contains("FXZQ") || up.Contains("FXCQ") || up.Contains("FXHQ") || up.Contains("FXSQ") || up.Contains("FXDQ") || up.Contains("FXMQ") || up.Contains("FXVQ") || up.Contains("FXUQ") || up.Contains("FXA") || up.Contains("VRV-IDU") || up.Contains("VRV_IN"))
+            {
+                m.WidthMm = 950; m.DepthMm = 950; m.HeightMm = 288;
+                Match m2 = Regex.Match(up, @"(\d{3,4})X(\d{3,4})");
+                if (m2.Success)
+                {
+                    double w, d;
+                    if (double.TryParse(m2.Groups[1].Value, out w)) m.WidthMm = w;
+                    if (double.TryParse(m2.Groups[2].Value, out d)) m.DepthMm = d;
+                }
+                m.LodKind = ElectricalLod300Kind.VrvIndoorUnit;
+                return m;
+            }
+            if (up.Contains("VRV") || up.Contains("RXYQ") || up.Contains("RXUQ") || up.Contains("RXQ"))
+            {
+                Match m3 = Regex.Match(up, @"(\d{3,4})X(\d{3,4})X(\d{3,4})");
+                if (m3.Success)
+                {
+                    double w, d, h;
+                    if (double.TryParse(m3.Groups[1].Value, out w)) m.WidthMm = w;
+                    if (double.TryParse(m3.Groups[2].Value, out d)) m.DepthMm = d;
+                    if (double.TryParse(m3.Groups[3].Value, out h)) m.HeightMm = h;
+                }
+                else
+                {
+                    Match m2 = Regex.Match(up, @"(\d{3,4})X(\d{3,4})");
+                    if (m2.Success)
+                    {
+                        double w, d;
+                        if (double.TryParse(m2.Groups[1].Value, out w)) m.WidthMm = w;
+                        if (double.TryParse(m2.Groups[2].Value, out d)) m.DepthMm = d;
+                        m.HeightMm = 1657;
+                    }
+                    else { m.WidthMm = 1240; m.DepthMm = 765; m.HeightMm = 1657; }
+                }
+                m.LodKind = ElectricalLod300Kind.VrvOutdoorUnit;
+                return m;
+            }
             if (up.Contains("NTT-OCAM") || up.Contains("OMANG") || up.Contains("ODIEN") || up.Contains("RJ45") || up.Contains("RJ11")) { m.LodKind = ElectricalLod300Kind.SocketWall; return m; }
             if (up.Contains("CONGTAC")) { m.LodKind = ElectricalLod300Kind.SwitchWall; return m; }
             if (up.Contains("CAMBIEN")) { m.LodKind = ElectricalLod300Kind.MotionSensor; return m; }

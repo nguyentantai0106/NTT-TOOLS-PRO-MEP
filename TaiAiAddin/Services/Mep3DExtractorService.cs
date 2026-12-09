@@ -2873,7 +2873,188 @@ namespace TaiAiAddin.Services
                 return results;
             }
 
-            // --- 3. THIẾT BỊ ĐHKK (FCU / MIỆNG GIÓ) ---
+            // --- 3. THIẾT BỊ ĐHKK (SKYAIR THỔI NGANG / HRV / DÀN NÓNG VRV / DÀN LẠNH VRV LOD 400 / FCU) ---
+            if (bUpper.Contains("SKYAIR") || bUpper.Contains("AC_SKY_OU") || bUpper.Contains("RZQS") || bUpper.Contains("RZR") || bUpper.Contains("RZQ") || bUpper.Contains("RZF") || bUpper.Contains("RNQ"))
+            {
+                double sw = 940.0, sd = 380.0, sh = (bUpper.Contains("100") || bUpper.Contains("125") || bUpper.Contains("140") || bUpper.Contains("RZQ")) ? 1340.0 : 770.0;
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 0.0;
+                seq++;
+                Mep3DItem sky = new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = Mep3DSystem.HvacDuct,
+                    Shape = Mep3DShapeType.Lod300Assembly,
+                    LodKind = ElectricalLod300Kind.SkyAirOutdoorUnit,
+                    SubType = "Dàn nóng Daikin SkyAir thổi ngang (LOD400) — " + bName,
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = "#F1F5F9",
+                    WidthMm = sw,
+                    DepthMm = sd,
+                    HeightMm = sh,
+                    ElevationMm = elevMm,
+                    ElevationText = FormatElevationText(elevMm),
+                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    IsSteel = true,
+                    Center = new Mep3DPoint(bref.Position.X, bref.Position.Y, elevMm),
+                    RotationRad = bref.Rotation
+                };
+                ComputeItemBounds(sky);
+                results.Add(sky);
+                return results;
+            }
+
+            if (bUpper.Contains("HRV") || bUpper.Contains("VAM"))
+            {
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 2900.0;
+                seq++;
+                Mep3DItem hrv = new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = Mep3DSystem.HvacDuct,
+                    Shape = Mep3DShapeType.Lod300Assembly,
+                    LodKind = ElectricalLod300Kind.HrvUnit,
+                    SubType = "Bộ thu hồi nhiệt Daikin HRV (LOD400) — " + bName,
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = "#94A3B8",
+                    WidthMm = 1100.0,
+                    DepthMm = 950.0,
+                    HeightMm = 360.0,
+                    ElevationMm = elevMm,
+                    ElevationText = FormatElevationText(elevMm),
+                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    IsSteel = true,
+                    Center = new Mep3DPoint(bref.Position.X, bref.Position.Y, elevMm),
+                    RotationRad = bref.Rotation
+                };
+                ComputeItemBounds(hrv);
+                results.Add(hrv);
+                return results;
+            }
+
+            bool isVrvIndoor = bUpper.Contains("FXFQ") || bUpper.Contains("FXZQ") || bUpper.Contains("FXCQ") ||
+                               bUpper.Contains("FXHQ") || bUpper.Contains("FXSQ") || bUpper.Contains("FXDQ") ||
+                               bUpper.Contains("FXMQ") || bUpper.Contains("FXAQ") || bUpper.Contains("FXVQ") ||
+                               bUpper.Contains("FXUQ") || bUpper.Contains("FXA") || bUpper.Contains("VRV-IDU") ||
+                               bUpper.Contains("VRV_IN");
+            if (isVrvIndoor)
+            {
+                double iw = 950.0, id = 950.0, ih = 288.0;
+                Extents3d iExt;
+                double icx = bref.Position.X, icy = bref.Position.Y;
+                if (TryGetExtents(bref, out iExt))
+                {
+                    iw = Math.Max(550.0, Math.Min(2200.0, iExt.MaxPoint.X - iExt.MinPoint.X));
+                    id = Math.Max(550.0, Math.Min(2200.0, iExt.MaxPoint.Y - iExt.MinPoint.Y));
+                    icx = 0.5 * (iExt.MinPoint.X + iExt.MaxPoint.X);
+                    icy = 0.5 * (iExt.MinPoint.Y + iExt.MaxPoint.Y);
+                }
+                bool isFloorIdu = bUpper.Contains("FXVQ");
+                bool isWallIdu = bUpper.Contains("FXAQ") || bUpper.Contains("FXA20") || bUpper.Contains("FXA40") || bUpper.Contains("-FXA-");
+                if (isFloorIdu) ih = 1750.0;
+                else if (isWallIdu) ih = 295.0;
+                double defElev = isFloorIdu ? 0.0 : (isWallIdu ? 2400.0 : 2800.0);
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : defElev;
+                string iSub = "Dàn lạnh VRV Giấu trần nối ống gió (LOD400)";
+                if (isFloorIdu) iSub = "Dàn lạnh VRV Tủ đứng đặt sàn (FXVQ — LOD400)";
+                else if (isWallIdu) iSub = "Dàn lạnh VRV Treo tường (FXA — LOD400)";
+                else if (bUpper.Contains("FXFQ") || bUpper.Contains("FXUQ")) iSub = "Dàn lạnh VRV Cassette 4 hướng (FXFQ — LOD400)";
+                else if (bUpper.Contains("FXZQ") || bUpper.Contains("FXZ20")) iSub = "Dàn lạnh VRV Cassette 600×600 (FXZQ — LOD400)";
+                else if (bUpper.Contains("FXCQ")) iSub = "Dàn lạnh VRV Cassette 2 hướng (FXCQ — LOD400)";
+                else if (bUpper.Contains("FXHQ")) iSub = "Dàn lạnh VRV Áp trần (FXHQ — LOD400)";
+                seq++;
+                Mep3DItem idu = new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = Mep3DSystem.HvacDuct,
+                    Shape = Mep3DShapeType.Lod300Assembly,
+                    LodKind = ElectricalLod300Kind.VrvIndoorUnit,
+                    SubType = iSub,
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = "#F8FAFC",
+                    WidthMm = iw,
+                    DepthMm = id,
+                    HeightMm = ih,
+                    ElevationMm = elevMm,
+                    ElevationText = FormatElevationText(elevMm),
+                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    IsSteel = true,
+                    Center = new Mep3DPoint(icx, icy, elevMm),
+                    RotationRad = bref.Rotation
+                };
+                ComputeItemBounds(idu);
+                results.Add(idu);
+                return results;
+            }
+
+            if (bUpper.Contains("VRV") || bUpper.Contains("RXYQ") || bUpper.Contains("RXUQ") || bUpper.Contains("RXQ") || bUpper.Contains("DAN_NONG") || bUpper.Contains("ODU"))
+            {
+                double vw = 1240.0, vd = 765.0, vh = 1657.0;
+                double vcx = bref.Position.X, vcy = bref.Position.Y;
+                Extents3d vExt;
+                if (TryGetExtents(bref, out vExt))
+                {
+                    double ew = vExt.MaxPoint.X - vExt.MinPoint.X;
+                    double ed = vExt.MaxPoint.Y - vExt.MinPoint.Y;
+                    if (ew >= 800.0 && ew <= 4500.0 && ed >= 600.0 && ed <= 1200.0)
+                    {
+                        vw = ew; vd = ed;
+                        vcx = 0.5 * (vExt.MinPoint.X + vExt.MaxPoint.X);
+                        vcy = 0.5 * (vExt.MinPoint.Y + vExt.MaxPoint.Y);
+                    }
+                }
+                Match m3 = Regex.Match(bUpper, @"(\d{3,4})\s*[X×]\s*(\d{3,4})\s*[X×]\s*(\d{3,4})");
+                if (m3.Success)
+                {
+                    double.TryParse(m3.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out vw);
+                    double.TryParse(m3.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out vd);
+                    double.TryParse(m3.Groups[3].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out vh);
+                }
+                else if (bUpper.Contains("6HP") || bUpper.Contains("8HP") || bUpper.Contains("10HP"))
+                {
+                    vw = 930.0; vd = 765.0; vh = 1657.0;
+                }
+                else if (bUpper.Contains("32HP") || bUpper.Contains("40HP"))
+                {
+                    vw = 2580.0; vd = 765.0; vh = 1657.0;
+                }
+                else if (bUpper.Contains("60HP"))
+                {
+                    vw = 3920.0; vd = 765.0; vh = 1657.0;
+                }
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 0.0;
+                seq++;
+                Mep3DItem vrv = new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = Mep3DSystem.HvacDuct,
+                    Shape = Mep3DShapeType.Lod300Assembly,
+                    LodKind = ElectricalLod300Kind.VrvOutdoorUnit,
+                    SubType = "Dàn nóng Daikin VRV (LOD400) — " + bName,
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = "#F1F5F9",
+                    WidthMm = vw,
+                    DepthMm = vd,
+                    HeightMm = vh,
+                    ElevationMm = elevMm,
+                    ElevationText = FormatElevationText(elevMm),
+                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    IsSteel = true,
+                    Center = new Mep3DPoint(vcx, vcy, elevMm),
+                    RotationRad = bref.Rotation
+                };
+                ComputeItemBounds(vrv);
+                results.Add(vrv);
+                return results;
+            }
+
             if (layerUpper.Contains("MEP_HVAC_THIET_BI") || layerUpper.Contains("MEP_HVAC_MIENG_GIO") ||
                 bUpper.Contains("FCU") || bUpper.Contains("DAN_LANH") || bUpper.Contains("MIENG_GIO") || bUpper.Contains("DIFFUSER"))
             {

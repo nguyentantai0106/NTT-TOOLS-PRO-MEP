@@ -69,7 +69,11 @@ namespace TaiAiAddin.Models
         TrayRiserUp = 36,
         TrayRiserDown = 37,
         TrayVerticalTee = 38,
-        TrayVerticalShaft = 39
+        TrayVerticalShaft = 39,
+        VrvOutdoorUnit = 40,
+        VrvIndoorUnit = 41,
+        SkyAirOutdoorUnit = 42,
+        HrvUnit = 43
     }
 
     public class Mep3DPoint

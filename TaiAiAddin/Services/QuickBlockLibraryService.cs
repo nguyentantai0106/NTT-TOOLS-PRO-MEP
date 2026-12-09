@@ -2034,6 +2034,178 @@ namespace TaiAiAddin.Services
             return res;
         }
 
+        /// <summary>
+        /// Quét toàn bộ Block thiết bị VRV (Dàn nóng & Dàn lạnh) trên bản vẽ Drawing1,
+        /// chuẩn hóa tên tiền tố NTT-VRV-ODU-* / NTT-VRV-IDU-* và Wblock xuất nguyên bản 2D vào Thư Viện\DHKK\VRV DAIKIN\.
+        /// </summary>
+        public static int ExportDrawingVrvBlocksToLibrary(Document doc, string targetDir1, string targetDir2, string reportPath)
+        {
+            if (doc == null) return 0;
+            Editor ed = doc.Editor;
+            string docFile = Path.GetFileName(doc.Name ?? "");
+            if (docFile.IndexOf("Drawing1", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                ed.WriteMessage(string.Format("\n[NTTEXPORTVRVLIB] TỪ CHỐI: Bản vẽ đang mở là '{0}' (chỉ khóa cứng chạy trên Drawing1)!\n", docFile));
+                return 0;
+            }
+
+            Directory.CreateDirectory(targetDir1);
+            if (!string.IsNullOrEmpty(targetDir2)) Directory.CreateDirectory(targetDir2);
+
+            Database db = doc.Database;
+            System.Text.StringBuilder report = new System.Text.StringBuilder();
+            int exported = 0;
+
+            using (DocumentLock dl = doc.LockDocument())
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+                // 1. Gom tất cả Text/MText làm nhãn nhận diện cho các Dynamic Block *U*
+                List<Tuple<Point3d, string>> labels = new List<Tuple<Point3d, string>>();
+                foreach (ObjectId id in ms)
+                {
+                    if (!id.IsValid || id.IsErased) continue;
+                    Entity e = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                    DBText dt = e as DBText;
+                    if (dt != null && !string.IsNullOrWhiteSpace(dt.TextString))
+                        labels.Add(Tuple.Create(dt.Position, dt.TextString.Trim()));
+                    MText mt = e as MText;
+                    if (mt != null && !string.IsNullOrWhiteSpace(mt.Text))
+                        labels.Add(Tuple.Create(mt.Location, mt.Text.Replace("\r", " ").Replace("\n", " ").Trim()));
+                }
+
+                // 2. Quét mọi BlockReference trên Drawing1
+                HashSet<string> exportedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (ObjectId id in ms)
+                {
+                    if (!id.IsValid || id.IsErased) continue;
+                    BlockReference br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                    if (br == null) continue;
+
+                    string effName = br.Name ?? "";
+                    try
+                    {
+                        if (br.IsDynamicBlock && !br.DynamicBlockTableRecord.IsNull)
+                        {
+                            BlockTableRecord dynBtr = tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                            if (dynBtr != null && !string.IsNullOrEmpty(dynBtr.Name)) effName = dynBtr.Name;
+                        }
+                    }
+                    catch { }
+
+                    Extents3d ext;
+                    try { ext = br.GeometricExtents; } catch { continue; }
+                    double w = Math.Round(ext.MaxPoint.X - ext.MinPoint.X, 0);
+                    double d = Math.Round(ext.MaxPoint.Y - ext.MinPoint.Y, 0);
+                    if (w < 100.0 || d < 100.0) continue;
+                    Point3d center = new Point3d(0.5 * (ext.MinPoint.X + ext.MaxPoint.X), 0.5 * (ext.MinPoint.Y + ext.MaxPoint.Y), 0.0);
+
+                    // Tìm nhãn gần nhất (trong bán kính 2500mm) nếu tên block là *U* hoặc để làm rõ model
+                    string nearLbl = "";
+                    double bestDist = 2500.0;
+                    for (int li = 0; li < labels.Count; li++)
+                    {
+                        double dist = labels[li].Item1.DistanceTo(center);
+                        if (dist < bestDist)
+                        {
+                            string txt = labels[li].Item2;
+                            if (txt.Length >= 3 && txt.Length <= 40 &&
+                                (txt.IndexOf("RX", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 txt.IndexOf("FX", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 txt.IndexOf("VRV", StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
+                                bestDist = dist;
+                                nearLbl = txt;
+                            }
+                        }
+                    }
+
+                    string rawModel = (effName.StartsWith("*") || effName.Length < 3) ? nearLbl : effName;
+                    if (string.IsNullOrWhiteSpace(rawModel)) rawModel = string.Format("UNIT_{0:0}x{1:0}", w, d);
+                    if (rawModel.StartsWith("NTT-VRV4-", StringComparison.OrdinalIgnoreCase)) continue; // Đã có trong VRV IV
+
+                    string up = (rawModel + " " + nearLbl).ToUpperInvariant();
+                    bool isIndoor = up.Contains("FXFQ") || up.Contains("FXZQ") || up.Contains("FXCQ") ||
+                                    up.Contains("FXHQ") || up.Contains("FXSQ") || up.Contains("FXDQ") ||
+                                    up.Contains("FXMQ") || up.Contains("FXAQ") || up.Contains("VRV_IN") ||
+                                    up.Contains("IDU") || (center.Y < 16000.0 && d > 900.0);
+                    string role = isIndoor ? "IDU" : "ODU";
+
+                    // Chuẩn hóa tên file hợp lệ Windows
+                    string cleanModel = Regex.Replace(rawModel, @"^NTT[-_]?|^AC_VRV_IN[-_]?|^VRV[-_]?", "", RegexOptions.IgnoreCase);
+                    cleanModel = cleanModel.Replace("~", "-").Replace(" ", "-");
+                    cleanModel = Regex.Replace(cleanModel, @"[^A-Za-z0-9\-_]", "");
+                    cleanModel = Regex.Replace(cleanModel, @"-{2,}", "-").Trim('-', '_');
+                    if (string.IsNullOrEmpty(cleanModel)) cleanModel = isIndoor ? "FXSQ" : "RXYQ";
+
+                    string finalName = string.Format("NTT-VRV-{0}-{1}-{2:0}x{3:0}", role, cleanModel, w, d);
+                    if (!exportedNames.Add(finalName)) continue;
+
+                    try
+                    {
+                        // Nổ tạm 1 bản sao của BlockReference thành các đối tượng 2D nguyên bản, dịch về tâm (0,0) rồi Wblock
+                        DBObjectCollection exploded = new DBObjectCollection();
+                        br.Explode(exploded);
+                        if (exploded.Count == 0) continue;
+
+                        Matrix3d toOrigin = Matrix3d.Displacement(Point3d.Origin - center);
+                        Database prevDb = HostApplicationServices.WorkingDatabase;
+                        using (Database outDb = new Database(true, true))
+                        {
+                            HostApplicationServices.WorkingDatabase = outDb;
+                            try
+                            {
+                                using (Transaction oTr = outDb.TransactionManager.StartTransaction())
+                                {
+                                    BlockTable oBt = (BlockTable)oTr.GetObject(outDb.BlockTableId, OpenMode.ForRead);
+                                    BlockTableRecord oMs = (BlockTableRecord)oTr.GetObject(oBt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                                    foreach (DBObject obj in exploded)
+                                    {
+                                        Entity ent = obj as Entity;
+                                        if (ent == null) continue;
+                                        try
+                                        {
+                                            ent.TransformBy(toOrigin);
+                                            ent.Layer = "0";
+                                            ent.Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByLayer, 256);
+                                            oMs.AppendEntity(ent);
+                                            oTr.AddNewlyCreatedDBObject(ent, true);
+                                        }
+                                        catch { }
+                                    }
+                                    oTr.Commit();
+                                }
+                                string p1 = Path.Combine(targetDir1, finalName + ".dwg");
+                                outDb.SaveAs(p1, DwgVersion.AC1027);
+                                if (!string.IsNullOrEmpty(targetDir2))
+                                    File.Copy(p1, Path.Combine(targetDir2, finalName + ".dwg"), true);
+                                exported++;
+                                report.AppendLine(string.Format("{0} | {1} | {2:0}x{3:0} | src={4}", role, finalName, w, d, effName));
+                            }
+                            finally
+                            {
+                                HostApplicationServices.WorkingDatabase = prevDb;
+                            }
+                        }
+                    }
+                    catch (System.Exception ex)
+                    {
+                        report.AppendLine("ERR " + finalName + ": " + ex.Message);
+                    }
+                }
+                tr.Commit();
+            }
+
+            if (!string.IsNullOrEmpty(reportPath))
+            {
+                try { File.WriteAllText(reportPath, report.ToString(), new System.Text.UTF8Encoding(true)); } catch { }
+            }
+            ed.WriteMessage(string.Format("\n[NTTEXPORTVRVLIB] Đã quét Drawing1 & xuất thành công {0} Block VRV tiền tố NTT- vào: {1}\n", exported, targetDir1));
+            return exported;
+        }
+
         #endregion
     }
 }
