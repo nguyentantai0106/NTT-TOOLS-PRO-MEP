@@ -1,0 +1,165 @@
+﻿<Window x:Class="TaiAiAddin.Views.FcuDuctConnectionDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cấu Hình Kết Nối Ống Gió Từ FCU (NTT HVAC)"
+        Width="740" Height="515"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        Background="#12161F"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="DarkBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#0F172A"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="DarkRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,0,14,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="DarkCheck" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+            <DockPanel>
+                <TextBlock x:Name="txtFcuHeader" Text="FCU / Dàn lạnh giấu trần" FontSize="14" FontWeight="Bold" Foreground="#00E5FF"/>
+                <TextBlock x:Name="txtFcuSub" Text="Đồng bộ 2D Shopdrawing + BIM 3D LOD 400" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Body: Left Form + Right Live 2D Preview -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="420"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Config Cards -->
+            <StackPanel Grid.Column="0">
+                <!-- 1. Kiểu đầu cấp & Canh lề -->
+                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="1. KIỂU KẾT NỐI ĐẦU CẤP (SAD)" FontSize="11" FontWeight="Bold" Foreground="#00E5FF" Margin="0,0,0,6"/>
+                        <WrapPanel Margin="0,0,0,6">
+                            <RadioButton x:Name="rbTypeReducer" Content="Côn thu vát êm" Style="{StaticResource DarkRadio}" IsChecked="True" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbTypeBox" Content="Box gió cấp" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbTypeStraight" Content="Đi thẳng" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                        </WrapPanel>
+                        <TextBlock Text="Canh lề / Độ lệch (Offset):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                        <WrapPanel>
+                            <RadioButton x:Name="rbAlignCenter" Content="Đồng tâm (Giữa)" Style="{StaticResource DarkRadio}" IsChecked="True" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbAlignLeft" Content="Lệch Trái" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbAlignRight" Content="Lệch Phải" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. Kích thước & Cao độ -->
+                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="118"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.ColumnSpan="5" Text="2. KÍCH THƯỚC CỔ FCU, ỐNG CHÍNH &amp; CAO ĐỘ (mm)" FontSize="11" FontWeight="Bold" Foreground="#00E5FF" Margin="0,0,0,6"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Cổ FCU W1 × H1:" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="txtCollarW" Style="{StaticResource DarkBox}" Text="1000" TextChanged="OnTextChanged" Margin="0,0,0,6"/>
+                        <TextBlock Grid.Row="1" Grid.Column="3" Text="Cao H1 (mm):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="1" Grid.Column="4" x:Name="txtCollarH" Style="{StaticResource DarkBox}" Text="245" TextChanged="OnTextChanged" Margin="0,0,0,6"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Ống ra W2 × H2:" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="txtOutW" Style="{StaticResource DarkBox}" Text="500" TextChanged="OnTextChanged" Margin="0,0,0,6"/>
+                        <TextBlock Grid.Row="2" Grid.Column="3" Text="Cao H2 (mm):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="2" Grid.Column="4" x:Name="txtOutH" Style="{StaticResource DarkBox}" Text="250" TextChanged="OnTextChanged" Margin="0,0,0,6"/>
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Dài Côn/Box L:" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="txtTransLen" Style="{StaticResource DarkBox}" Text="500" TextChanged="OnTextChanged"/>
+                        <TextBlock Grid.Row="3" Grid.Column="3" Text="Cao độ EL:" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+                        <TextBox Grid.Row="3" Grid.Column="4" x:Name="txtElevMm" Style="{StaticResource DarkBox}" Text="2800"/>
+                    </Grid>
+                </Border>
+
+                <!-- 3. Phụ kiện Canvas & Box hồi -->
+                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                    <StackPanel>
+                        <TextBlock Text="3. KHỚP NỐI MỀM CANVAS &amp; BOX GIÓ HỒI PHÍA SAU" FontSize="11" FontWeight="Bold" Foreground="#FF9100" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,6">
+                            <CheckBox x:Name="chkCanvas" Content="Chèn khớp nối mềm Canvas" Style="{StaticResource DarkCheck}" IsChecked="True" Checked="OnOptionChanged" Unchecked="OnOptionChanged"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="Dài (mm):" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="txtCanvasLen" Style="{StaticResource DarkBox}" Width="62" Text="100" TextChanged="OnTextChanged"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Text="Box gió hồi (Return Plenum) mặt sau FCU:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                        <WrapPanel>
+                            <RadioButton x:Name="rbRetCompact" Content="Gọn 250mm (giống mẫu)" Style="{StaticResource DarkRadio}" IsChecked="True" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbRetWithSpigot" Content="Có cổ sau + FA Ø150" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                            <RadioButton x:Name="rbRetNone" Content="Không chèn" Style="{StaticResource DarkRadio}" Checked="OnOptionChanged"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Right Live Preview Canvas -->
+            <Border Grid.Column="2" Background="#0F172A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="XEM TRƯỚC MẶT BẰNG 2D (LIVE)" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Canvas Grid.Row="1" x:Name="cvPreview" ClipToBounds="True" Background="#0B1120"/>
+                    <TextBlock Grid.Row="2" x:Name="txtPreviewSummary" Text="FCU -> Canvas 100 -> Côn 500 -> SAD 500x250" FontSize="10" FontFamily="Consolas" Foreground="#00E5FF" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Footer Buttons -->
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock Text="Enter: Chấp nhận &amp; kéo ống VOG | ESC: Hủy" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Hủy (ESC)" Width="92" Height="32" Margin="0,0,8,0"
+                        Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54"
+                        IsCancel="True" Click="BtnCancel_Click" Cursor="Hand"/>
+                <Button Content="✓ Xác nhận &amp; Vẽ (Enter)" Width="165" Height="32"
+                        Background="#00E5FF" Foreground="#0F172A" FontWeight="Bold" BorderThickness="0"
+                        IsDefault="True" Click="BtnOk_Click" Cursor="Hand"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

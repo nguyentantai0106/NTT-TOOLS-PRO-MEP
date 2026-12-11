@@ -11,6 +11,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
 using TaiAiAddin.Models;
 
 namespace TaiAiAddin.Services
@@ -311,6 +312,40 @@ namespace TaiAiAddin.Services
                     return;
                 }
 
+                if (path == "/api/delete")
+                {
+                    string handle = ctx.Request.QueryString["handle"] ?? "";
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return Mep3DExtractorService.DeleteEntityInCad(handle, out msg);
+                    }, 5000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/undo")
+                {
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return Mep3DExtractorService.UndoInCad(out msg);
+                    }, 4000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/redo")
+                {
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return Mep3DExtractorService.RedoInCad(out msg);
+                    }, 4000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
                 if (path == "/api/elevation")
                 {
                     string handle = ctx.Request.QueryString["handle"] ?? "";
@@ -326,6 +361,198 @@ namespace TaiAiAddin.Services
                     {
                         return Mep3DExtractorService.UpdateEntityElevationInCad(handle, elMm, out msg);
                     }, 5000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/draw_tmc")
+                {
+                    string body = "";
+                    using (StreamReader sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        body = sr.ReadToEnd();
+
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> payload = ser.Deserialize<Dictionary<string, object>>(body);
+                    if (payload == null || !payload.ContainsKey("pts"))
+                    {
+                        WriteJsonResult(ctx, false, "Thiếu danh sách điểm vẽ TMC.");
+                        return;
+                    }
+
+                    string typeStr = payload.ContainsKey("type") && payload["type"] != null ? payload["type"].ToString() : "Trunking";
+                    double wMm = payload.ContainsKey("w") ? Convert.ToDouble(payload["w"], CultureInfo.InvariantCulture) : 300.0;
+                    double hMm = payload.ContainsKey("h") ? Convert.ToDouble(payload["h"], CultureInfo.InvariantCulture) : 100.0;
+                    double vRotDeg = payload.ContainsKey("vRotDeg") ? Convert.ToDouble(payload["vRotDeg"], CultureInfo.InvariantCulture) : 0.0;
+
+                    List<Point3d> pts3d = new List<Point3d>();
+                    System.Collections.IEnumerable rawPts = payload["pts"] as System.Collections.IEnumerable;
+                    if (rawPts != null)
+                    {
+                        foreach (object item in rawPts)
+                        {
+                            Dictionary<string, object> pd = item as Dictionary<string, object>;
+                            if (pd == null) continue;
+                            double px = pd.ContainsKey("x") ? Convert.ToDouble(pd["x"], CultureInfo.InvariantCulture) : 0.0;
+                            double py = pd.ContainsKey("y") ? Convert.ToDouble(pd["y"], CultureInfo.InvariantCulture) : 0.0;
+                            double pz = pd.ContainsKey("z") ? Convert.ToDouble(pd["z"], CultureInfo.InvariantCulture) : 3200.0;
+                            pts3d.Add(new Point3d(px, py, pz));
+                        }
+                    }
+
+                    if (pts3d.Count < 2)
+                    {
+                        WriteJsonResult(ctx, false, "Cần ít nhất 2 điểm để vẽ tuyến TMC.");
+                        return;
+                    }
+
+                    CableTrayType tType = CableTrayType.Trunking;
+                    if (string.Equals(typeStr, "Ladder", StringComparison.OrdinalIgnoreCase)) tType = CableTrayType.Ladder;
+                    else if (string.Equals(typeStr, "Perforated", StringComparison.OrdinalIgnoreCase) || string.Equals(typeStr, "Tray", StringComparison.OrdinalIgnoreCase)) tType = CableTrayType.Tray;
+
+                    CableTrayParams baseP = CableTrayService.ActiveParams != null
+                        ? new CableTrayParams
+                        {
+                            Type = tType,
+                            WidthMm = Math.Max(50.0, wMm),
+                            HeightMm = Math.Max(40.0, hMm),
+                            ThicknessMm = CableTrayService.ActiveParams.ThicknessMm,
+                            SupportSpacingM = CableTrayService.ActiveParams.SupportSpacingM,
+                            BendRadiusMm = CableTrayService.ActiveParams.BendRadiusMm,
+                            InsertSupports = CableTrayService.ActiveParams.InsertSupports,
+                            AddAnnotations = false,
+                            RungSpacingMm = CableTrayService.ActiveParams.RungSpacingMm,
+                            StandardLengthM = CableTrayService.ActiveParams.StandardLengthM,
+                            TextHeightMm = CableTrayService.ActiveParams.TextHeightMm,
+                            Material = CableTrayService.ActiveParams.Material,
+                            StdColorHex = CableTrayService.ActiveParams.StdColorHex
+                        }
+                        : new CableTrayParams
+                        {
+                            Type = tType,
+                            WidthMm = Math.Max(50.0, wMm),
+                            HeightMm = Math.Max(40.0, hMm),
+                            ThicknessMm = 1.5,
+                            SupportSpacingM = 1.5,
+                            BendRadiusMm = 300.0,
+                            InsertSupports = true,
+                            AddAnnotations = false,
+                            RungSpacingMm = 250.0,
+                            StandardLengthM = 2.5,
+                            TextHeightMm = 200.0
+                        };
+
+                    string msg = "";
+                    int created = 0;
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        Document doc = Application.DocumentManager.MdiActiveDocument;
+                        if (doc == null) { msg = "Chưa có bản vẽ AutoCAD nào đang mở."; return false; }
+                        using (DocumentLock dl = doc.LockDocument())
+                        {
+                            bool res = CableTrayService.RouteCableTray3DFromStudio(doc, pts3d, baseP, out created, out msg, vRotDeg);
+                            try { doc.Editor.UpdateScreen(); } catch { }
+                            return res;
+                        }
+                    }, 15000);
+
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/draw_duct")
+                {
+                    string body = "";
+                    using (StreamReader sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        body = sr.ReadToEnd();
+
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> payload = ser.Deserialize<Dictionary<string, object>>(body);
+                    if (payload == null || !payload.ContainsKey("pts"))
+                    {
+                        WriteJsonResult(ctx, false, "Thiếu danh sách điểm vẽ Ống gió.");
+                        return;
+                    }
+
+                    string kindStr = payload.ContainsKey("kind") && payload["kind"] != null ? payload["kind"].ToString() : "Rect";
+                    string sysStr = payload.ContainsKey("sys") && payload["sys"] != null ? payload["sys"].ToString() : "SA";
+                    string elbowStyleStr = payload.ContainsKey("elbowStyle") && payload["elbowStyle"] != null ? payload["elbowStyle"].ToString() : "Radius";
+                    double wMm = payload.ContainsKey("w") ? Convert.ToDouble(payload["w"], CultureInfo.InvariantCulture) : 400.0;
+                    double hMm = payload.ContainsKey("h") ? Convert.ToDouble(payload["h"], CultureInfo.InvariantCulture) : 250.0;
+                    double dMm = payload.ContainsKey("d") ? Convert.ToDouble(payload["d"], CultureInfo.InvariantCulture) : 200.0;
+
+                    List<Point3d> pts3d = new List<Point3d>();
+                    System.Collections.IEnumerable rawPts = payload["pts"] as System.Collections.IEnumerable;
+                    if (rawPts != null)
+                    {
+                        foreach (object item in rawPts)
+                        {
+                            Dictionary<string, object> pd = item as Dictionary<string, object>;
+                            if (pd == null) continue;
+                            double px = pd.ContainsKey("x") ? Convert.ToDouble(pd["x"], CultureInfo.InvariantCulture) : 0.0;
+                            double py = pd.ContainsKey("y") ? Convert.ToDouble(pd["y"], CultureInfo.InvariantCulture) : 0.0;
+                            double pz = pd.ContainsKey("z") ? Convert.ToDouble(pd["z"], CultureInfo.InvariantCulture) : 3000.0;
+                            pts3d.Add(new Point3d(px, py, pz));
+                        }
+                    }
+
+                    if (pts3d.Count < 2)
+                    {
+                        WriteJsonResult(ctx, false, "Cần ít nhất 2 điểm để vẽ tuyến Ống gió.");
+                        return;
+                    }
+
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return DuctDrawingService.RouteDuct3DFromStudio(pts3d, kindStr, sysStr, wMm, hMm, dMm, out msg, elbowStyleStr);
+                    }, 15000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/draw_conduit")
+                {
+                    string body = "";
+                    using (StreamReader sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        body = sr.ReadToEnd();
+
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> payload = ser.Deserialize<Dictionary<string, object>>(body);
+                    if (payload == null || !payload.ContainsKey("pts"))
+                    {
+                        WriteJsonResult(ctx, false, "Thiếu danh sách điểm vẽ Ống điện.");
+                        return;
+                    }
+
+                    string typeStr = payload.ContainsKey("type") && payload["type"] != null ? payload["type"].ToString() : "PvcRigid";
+                    int dMm = payload.ContainsKey("d") ? Convert.ToInt32(payload["d"], CultureInfo.InvariantCulture) : 20;
+
+                    List<Point3d> pts3d = new List<Point3d>();
+                    System.Collections.IEnumerable rawPts = payload["pts"] as System.Collections.IEnumerable;
+                    if (rawPts != null)
+                    {
+                        foreach (object item in rawPts)
+                        {
+                            Dictionary<string, object> pd = item as Dictionary<string, object>;
+                            if (pd == null) continue;
+                            double px = pd.ContainsKey("x") ? Convert.ToDouble(pd["x"], CultureInfo.InvariantCulture) : 0.0;
+                            double py = pd.ContainsKey("y") ? Convert.ToDouble(pd["y"], CultureInfo.InvariantCulture) : 0.0;
+                            double pz = pd.ContainsKey("z") ? Convert.ToDouble(pd["z"], CultureInfo.InvariantCulture) : 3200.0;
+                            pts3d.Add(new Point3d(px, py, pz));
+                        }
+                    }
+
+                    if (pts3d.Count < 2)
+                    {
+                        WriteJsonResult(ctx, false, "Cần ít nhất 2 điểm để vẽ tuyến Ống điện.");
+                        return;
+                    }
+
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return ConduitService.RouteConduit3DFromStudio(pts3d, typeStr, dMm, out msg);
+                    }, 15000);
                     WriteJsonResult(ctx, ok, msg);
                     return;
                 }

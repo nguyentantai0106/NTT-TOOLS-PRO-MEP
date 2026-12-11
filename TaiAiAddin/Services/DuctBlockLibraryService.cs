@@ -216,12 +216,9 @@ namespace TaiAiAddin.Services
                             // Bích đầu vào & đầu ra
                             AddLine(tr, ms, new Point3d(0.0, y1Bot - flangeExt, 0.0), new Point3d(0.0, y1Top + flangeExt, 0.0));
                             AddLine(tr, ms, new Point3d(lenMm, y2Bot - flangeExt, 0.0), new Point3d(lenMm, y2Top + flangeExt, 0.0));
-                            // Gờ gấp cổ bích
+                            // Gờ gấp cổ bích (giữ đồ họa 2D sạch, không vẽ đường tim cắt ngang thân côn)
                             AddLine(tr, ms, new Point3d(collar, y1Bot, 0.0), new Point3d(collar, y1Top, 0.0), 8);
                             AddLine(tr, ms, new Point3d(lenMm - collar, y2Bot, 0.0), new Point3d(lenMm - collar, y2Top, 0.0), 8);
-
-                            // Đường tim
-                            AddLine(tr, ms, new Point3d(0.0, 0.0, 0.0), new Point3d(lenMm, 0.5 * (y2Top + y2Bot), 0.0), 8);
 
                             tr.Commit();
                         }
@@ -235,6 +232,312 @@ namespace TaiAiAddin.Services
             }
 
             return path;
+        }
+
+        /// <summary>
+        /// Tạo file Block DWG Hybrid 2D+3D Khớp nối mềm Canvas (L=150mm, 2 bích TDC + gân vải bạt)
+        /// lưu cố định tại Thư Viện\DHKK\Ong gio\Fittings\NTT-3D-CANVAS-{W}x{H}-L{L}.dwg.
+        /// Gốc (0,0,0) tại tâm bích đầu vào (sát cổ FCU), hướng kéo ra +X.
+        /// </summary>
+        public static string EnsureFcuCanvasDwg(double wMm, double hMm, double lenMm, out string blockName)
+        {
+            string dir = Path.Combine(GetDuctLibraryFolder(), "Fittings");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+            double w = Math.Max(150.0, Math.Round(wMm / 10.0) * 10.0);
+            double h = Math.Max(100.0, Math.Round(hMm / 10.0) * 10.0);
+            double len = Math.Max(100.0, Math.Round(lenMm / 10.0) * 10.0);
+
+            blockName = string.Format("NTT-3D-CANVAS-{0:0}x{1:0}-L{2:0}", w, h, len);
+            string path = Path.Combine(dir, blockName + ".dwg");
+
+            if (!File.Exists(path))
+            {
+                Database prevDb = HostApplicationServices.WorkingDatabase;
+                using (Database db = new Database(true, true))
+                {
+                    try
+                    {
+                        HostApplicationServices.WorkingDatabase = db;
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            EnsureSideLayer3D(db, tr);
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            double hw = w * 0.5;
+                            double flExt = 25.0;
+                            double flThk = 22.0;
+
+                            // 1. Hình học 2D Shopdrawing (Layer "0")
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(0.0, -hw),
+                                new Point2d(len, -hw),
+                                new Point2d(len, hw),
+                                new Point2d(0.0, hw)
+                            }, true);
+                            // 2 mặt bích TDC đầu vào & đầu ra + 2 đường viền vải bạt mảnh gọn (không zigzag rối mắt)
+                            AddLine(tr, ms, new Point3d(0.0, -hw - flExt, 0.0), new Point3d(0.0, hw + flExt, 0.0));
+                            AddLine(tr, ms, new Point3d(len, -hw - flExt, 0.0), new Point3d(len, hw + flExt, 0.0));
+                            AddLine(tr, ms, new Point3d(flThk, -hw, 0.0), new Point3d(flThk, hw, 0.0), 8);
+                            AddLine(tr, ms, new Point3d(len - flThk, -hw, 0.0), new Point3d(len - flThk, hw, 0.0), 8);
+                            if (len >= 130.0)
+                            {
+                                AddLine(tr, ms, new Point3d(len * 0.5, -hw, 0.0), new Point3d(len * 0.5, hw, 0.0), 8);
+                            }
+
+                            // 2. Hình học 3D Solid3d LOD 300 (Layer NTT_3D_LOD300, Z = 0..h)
+                            AppendSideBox3D(tr, ms, flThk * 0.5, 0.0, h * 0.5, flThk, w + flExt * 2.0, h + flExt * 2.0);
+                            AppendSideBox3D(tr, ms, len - flThk * 0.5, 0.0, h * 0.5, flThk, w + flExt * 2.0, h + flExt * 2.0);
+                            double midLen = Math.Max(20.0, len - flThk * 2.0);
+                            AppendSideBox3D(tr, ms, len * 0.5, 0.0, h * 0.5, midLen, Math.Max(40.0, w - 16.0), Math.Max(40.0, h - 16.0));
+
+                            tr.Commit();
+                        }
+                        db.SaveAs(path, DwgVersion.Current);
+                    }
+                    finally
+                    {
+                        HostApplicationServices.WorkingDatabase = prevDb;
+                    }
+                }
+            }
+
+            return path;
+        }
+
+        /// <summary>
+        /// Tạo file Block DWG Hybrid 2D+3D Hộp gió cấp FCU (Supply Plenum Box sâu 320mm, khớp khít cổ FCU, có cổ ra nối thẳng ống chính SAD).
+        /// Lưu cố định tại Thư Viện\DHKK\Ong gio\Fittings\NTT-3D-SPLENUM-{W}x{H}-D{D}-O{OW}x{OH}.dwg.
+        /// Gốc (0,0,0) tại tâm bích đầu vào (sát sau Canvas), hướng thổi ra +X.
+        /// </summary>
+        public static string EnsureFcuSupplyPlenumDwg(double wMm, double hMm, double depthMm, double outWMm, double outHMm, out string blockName, DuctJustification just = DuctJustification.Center)
+        {
+            string dir = Path.Combine(GetDuctLibraryFolder(), "Fittings");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+            double w = Math.Max(300.0, Math.Round(wMm / 10.0) * 10.0);
+            double h = Math.Max(150.0, Math.Round(hMm / 10.0) * 10.0);
+            double dep = Math.Max(200.0, Math.Round(depthMm / 10.0) * 10.0);
+            double ow = Math.Max(150.0, Math.Min(w, Math.Round(outWMm / 10.0) * 10.0));
+            double oh = Math.Max(120.0, Math.Round(outHMm / 10.0) * 10.0);
+            double boxH = Math.Max(h, oh);
+            string jCode = just == DuctJustification.Left ? "L" : (just == DuctJustification.Right ? "R" : "C");
+
+            blockName = string.Format("NTT-3D-SPLENUM-{0:0}x{1:0}-D{2:0}-O{3:0}x{4:0}-{5}", w, boxH, dep, ow, oh, jCode);
+            string path = Path.Combine(dir, blockName + ".dwg");
+
+            if (!File.Exists(path))
+            {
+                Database prevDb = HostApplicationServices.WorkingDatabase;
+                using (Database db = new Database(true, true))
+                {
+                    try
+                    {
+                        HostApplicationServices.WorkingDatabase = db;
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            EnsureSideLayer3D(db, tr);
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            double hw = w * 0.5;
+                            double how = ow * 0.5;
+                            double yShift = 0.0;
+                            if (just == DuctJustification.Left) yShift = hw - how;
+                            else if (just == DuctJustification.Right) yShift = -hw + how;
+
+                            double flExt = 22.0;
+                            double collarL = 45.0;
+                            double bodyDep = Math.Max(150.0, dep - collarL);
+
+                            // 1. Hình học 2D Shopdrawing siêu sạch (Layer "0")
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(0.0, -hw),
+                                new Point2d(bodyDep, -hw),
+                                new Point2d(bodyDep, hw),
+                                new Point2d(0.0, hw)
+                            }, true);
+                            AddLine(tr, ms, new Point3d(0.0, -hw - flExt, 0.0), new Point3d(0.0, hw + flExt, 0.0));
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(bodyDep, yShift - how),
+                                new Point2d(dep, yShift - how),
+                                new Point2d(dep, yShift + how),
+                                new Point2d(bodyDep, yShift + how)
+                            }, true);
+                            AddLine(tr, ms, new Point3d(dep, yShift - how - flExt, 0.0), new Point3d(dep, yShift + how + flExt, 0.0));
+
+                            // 2. Hình học 3D Solid3d LOD 300 (Layer NTT_3D_LOD300, Z = 0..boxH)
+                            AppendSideBox3D(tr, ms, bodyDep * 0.5, 0.0, boxH * 0.5, bodyDep, w, boxH);
+                            AppendSideBox3D(tr, ms, 12.0, 0.0, boxH * 0.5, 24.0, w + flExt * 2.0, boxH + flExt * 2.0);
+                            AppendSideBox3D(tr, ms, bodyDep + collarL * 0.5, yShift, boxH * 0.5, collarL, ow, oh);
+                            AppendSideBox3D(tr, ms, dep - 11.0, yShift, boxH * 0.5, 22.0, ow + flExt * 2.0, oh + flExt * 2.0);
+
+                            tr.Commit();
+                        }
+                        db.SaveAs(path, DwgVersion.Current);
+                    }
+                    finally
+                    {
+                        HostApplicationServices.WorkingDatabase = prevDb;
+                    }
+                }
+            }
+
+            return path;
+        }
+
+        /// <summary>
+        /// Tạo file Block DWG Hybrid 2D+3D Hộp gió hồi FCU (Plenum Box sâu 300mm + cổ hồi sau/đáy + cổ gió tươi Ø150 bên +Y).
+        /// Lưu cố định tại Thư Viện\DHKK\Ong gio\Fittings\NTT-3D-PLENUM-{W}x{H}-D{D}-FA{FA}.dwg.
+        /// Gốc (0,0,0) tại tâm cổ hồi FCU, hướng kéo lùi ra sau là +X, cổ gió tươi bên +Y (= phía -X của FCU, né hộp điện).
+        /// </summary>
+        public static string EnsureFcuReturnPlenumDwg(double wMm, double hMm, double depthMm, double freshAirDiaMm, out string blockName, bool compactNoSpigot = false)
+        {
+            string dir = Path.Combine(GetDuctLibraryFolder(), "Fittings");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+            double w = Math.Max(300.0, Math.Round(wMm / 10.0) * 10.0);
+            double h = Math.Max(150.0, Math.Round(hMm / 10.0) * 10.0);
+            double dep = Math.Max(180.0, Math.Round(depthMm / 10.0) * 10.0);
+            double fa = (!compactNoSpigot && freshAirDiaMm > 10.0) ? Math.Round(freshAirDiaMm / 10.0) * 10.0 : 0.0;
+
+            blockName = compactNoSpigot
+                ? string.Format("NTT-3D-PLENUM-{0:0}x{1:0}-D{2:0}-COMPACT", w, h, dep)
+                : string.Format("NTT-3D-PLENUM-{0:0}x{1:0}-D{2:0}-FA{3:0}", w, h, dep, fa);
+            string path = Path.Combine(dir, blockName + ".dwg");
+
+            if (!File.Exists(path))
+            {
+                Database prevDb = HostApplicationServices.WorkingDatabase;
+                using (Database db = new Database(true, true))
+                {
+                    try
+                    {
+                        HostApplicationServices.WorkingDatabase = db;
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            EnsureSideLayer3D(db, tr);
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            double hw = w * 0.5;
+                            double flExt = 20.0;
+                            double rearCollarW = Math.Max(200.0, Math.Round((w * 0.55) / 50.0) * 50.0);
+                            double rearCollarH = Math.Max(120.0, Math.Round((h * 0.78) / 10.0) * 10.0);
+                            double rearCollarL = 60.0;
+
+                            // 1. Hình học 2D Shopdrawing (Layer "0")
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(0.0, -hw),
+                                new Point2d(dep, -hw),
+                                new Point2d(dep, hw),
+                                new Point2d(0.0, hw)
+                            }, true);
+                            AddLine(tr, ms, new Point3d(0.0, -hw - flExt, 0.0), new Point3d(0.0, hw + flExt, 0.0));
+                            // Nét miệng hồi đáy gọn bên trong (hoặc 2 gạch góc nhẹ chuẩn mẫu)
+                            double bx0 = Math.Min(35.0, dep * 0.16);
+                            double bx1 = dep - bx0;
+                            double bhw = hw * 0.80;
+                            AddPoly(tr, ms, new Point2d[]
+                            {
+                                new Point2d(bx0, -bhw),
+                                new Point2d(bx1, -bhw),
+                                new Point2d(bx1, bhw),
+                                new Point2d(bx0, bhw)
+                            }, true, 8);
+
+                            if (!compactNoSpigot)
+                            {
+                                double rchw = rearCollarW * 0.5;
+                                AddPoly(tr, ms, new Point2d[]
+                                {
+                                    new Point2d(dep, -rchw),
+                                    new Point2d(dep + rearCollarL, -rchw),
+                                    new Point2d(dep + rearCollarL, rchw),
+                                    new Point2d(dep, rchw)
+                                }, true);
+                                AddLine(tr, ms, new Point3d(dep + rearCollarL, -rchw - 18.0, 0.0), new Point3d(dep + rearCollarL, rchw + 18.0, 0.0));
+
+                                if (fa > 10.0)
+                                {
+                                    double faR = fa * 0.5;
+                                    double faCx = dep * 0.5;
+                                    double faLen = 70.0;
+                                    AddPoly(tr, ms, new Point2d[]
+                                    {
+                                        new Point2d(faCx - faR, hw),
+                                        new Point2d(faCx + faR, hw),
+                                        new Point2d(faCx + faR, hw + faLen),
+                                        new Point2d(faCx - faR, hw + faLen)
+                                    }, true);
+                                    AddLine(tr, ms, new Point3d(faCx - faR - 10.0, hw + faLen, 0.0), new Point3d(faCx + faR + 10.0, hw + faLen, 0.0));
+                                }
+                            }
+
+                            // 2. Hình học 3D Solid3d LOD 300 (Layer NTT_3D_LOD300, Z = 0..h)
+                            AppendSideBox3D(tr, ms, dep * 0.5, 0.0, h * 0.5, dep, w, h);
+                            AppendSideBox3D(tr, ms, 12.0, 0.0, h * 0.5, 24.0, w + flExt * 2.0, h + flExt * 2.0);
+                            if (!compactNoSpigot)
+                            {
+                                AppendSideBox3D(tr, ms, dep + rearCollarL * 0.5, 0.0, h * 0.5, rearCollarL, rearCollarW, rearCollarH);
+                                if (fa > 10.0)
+                                {
+                                    double faUse = Math.Min(fa, h - 20.0);
+                                    double faLen = 70.0;
+                                    Solid3d sp = new Solid3d();
+                                    sp.CreateFrustum(faLen, faUse * 0.5, faUse * 0.5, faUse * 0.5);
+                                    sp.TransformBy(Matrix3d.Rotation(-Math.PI * 0.5, Vector3d.XAxis, Point3d.Origin));
+                                    sp.TransformBy(Matrix3d.Displacement(new Vector3d(dep * 0.5, hw + faLen * 0.5, h * 0.5)));
+                                    ms.AppendEntity(sp);
+                                    sp.Layer = Duct3DBlockLibraryService.Layer3D;
+                                    sp.ColorIndex = 0;
+                                    tr.AddNewlyCreatedDBObject(sp, true);
+                                }
+                            }
+
+                            tr.Commit();
+                        }
+                        db.SaveAs(path, DwgVersion.Current);
+                    }
+                    finally
+                    {
+                        HostApplicationServices.WorkingDatabase = prevDb;
+                    }
+                }
+            }
+
+            return path;
+        }
+
+        private static void EnsureSideLayer3D(Database db, Transaction tr)
+        {
+            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+            if (!lt.Has(Duct3DBlockLibraryService.Layer3D))
+            {
+                lt.UpgradeOpen();
+                LayerTableRecord ltr = new LayerTableRecord();
+                ltr.Name = Duct3DBlockLibraryService.Layer3D;
+                ltr.Color = Color.FromColorIndex(ColorMethod.ByAci, 7);
+                lt.Add(ltr);
+                tr.AddNewlyCreatedDBObject(ltr, true);
+            }
+        }
+
+        private static void AppendSideBox3D(Transaction tr, BlockTableRecord ms, double cx, double cy, double cz, double lx, double ly, double lz)
+        {
+            if (lx < 2.0 || ly < 2.0 || lz < 2.0) return;
+            Solid3d s = new Solid3d();
+            s.CreateBox(lx, ly, lz);
+            s.TransformBy(Matrix3d.Displacement(new Vector3d(cx, cy, cz)));
+            ms.AppendEntity(s);
+            s.Layer = Duct3DBlockLibraryService.Layer3D;
+            s.ColorIndex = 0;
+            tr.AddNewlyCreatedDBObject(s, true);
         }
 
         /// <summary>

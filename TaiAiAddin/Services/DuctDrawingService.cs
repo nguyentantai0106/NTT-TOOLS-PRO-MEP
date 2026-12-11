@@ -9,6 +9,7 @@ using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.GraphicsInterface;
 using TaiAiAddin.Models;
+using TaiAiAddin.Views;
 using Application = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace TaiAiAddin.Services
@@ -63,13 +64,18 @@ namespace TaiAiAddin.Services
 
             Point3d currentPt;
             MainDuctSnapInfo vogStartSnap = null;
+            List<ObjectId> fcuAutoInitIds = null;
+            bool hasPlacedAnyMainDuct = false;
+            Vector3d? prevDir = initialDirection;
             if (initialStartPoint.HasValue)
             {
                 currentPt = initialStartPoint.Value;
             }
             else
             {
-                PromptPointOptions ppo = new PromptPointOptions("\nChọn điểm bắt đầu tuyến ống gió (click lên ống chính để tự sinh Gót giày) [W/H/D/S/J/B/E/I]: ");
+                PromptPointOptions ppo = new PromptPointOptions(string.Format(
+                    "\nChọn điểm bắt đầu tuyến ống gió (click ống chính -> Gót giày | click FCU -> Mở hộp thoại kết nối | Ống liền: {0}) [W/H/D/S/J/B/E/C/I/L/V/P]: ",
+                    cfg.NoSplitSegments ? "BẬT" : "TẮT"));
                 ppo.Keywords.Add("W", "W", "W-Rộng");
                 ppo.Keywords.Add("H", "H", "H-Cao");
                 ppo.Keywords.Add("D", "D", "D-Tròn");
@@ -79,6 +85,9 @@ namespace TaiAiAddin.Services
                 ppo.Keywords.Add("E", "E", "E-BOP");
                 ppo.Keywords.Add("C", "C", "C-Kiểu Co");
                 ppo.Keywords.Add("I", "I", "I-Bảo ôn");
+                ppo.Keywords.Add("L", "L", "L-Chia đoạn");
+                ppo.Keywords.Add("V", "V", "V-Canvas");
+                ppo.Keywords.Add("P", "P", "P-Plenum");
                 ppo.AllowNone = true;
 
                 while (true)
@@ -95,28 +104,231 @@ namespace TaiAiAddin.Services
                     break;
                 }
 
-                // Tự động kiểm tra nếu điểm bắt đầu nằm trên/sát ống gió chính -> chuẩn bị tự sinh Gót giày & khóa đồng tâm H!
-                vogStartSnap = TryFindNearbyMainDuct(db, currentPt);
-                if (vogStartSnap != null)
+                // Ưu tiên 1: Tự động nhận diện click vào block FCU / VRV-IDU / Hộp Plenum -> Chèn Canvas + Côn chuyển + Plenum hồi đồng tâm EL!
+                FcuSnapInfo fcuSnap = TryFindNearbyFcuOrPlenum(db, currentPt, cfg);
+                if (fcuSnap != null)
                 {
-                    cfg.SystemType = vogStartSnap.SysType;
-                    double mainClearH = vogStartSnap.IsMainRound ? vogStartSnap.MainW : vogStartSnap.MainH;
-                    if (cfg.Shape == DuctShape.Round)
+                    cfg.SystemType = fcuSnap.SystemType;
+                    if (fcuSnap.SystemType == DuctSystemType.FA && fcuSnap.IsFromPlenum)
                     {
-                        if (cfg.DiameterMm > mainClearH) cfg.DiameterMm = mainClearH;
-                        cfg.BopElevationMm = vogStartSnap.BopMm + 0.5 * (mainClearH - cfg.DiameterMm);
+                        cfg.Shape = DuctShape.Round;
+                        cfg.DiameterMm = 150.0;
+                        cfg.FlangeType = DuctFlangeType.Spiral;
+                    }
+                    double activeH = cfg.Shape == DuctShape.Round ? cfg.DiameterMm : cfg.HeightMm;
+                    cfg.BopElevationMm = Math.Round(fcuSnap.CollarCenterZMm - activeH * 0.5);
+
+                    List<ObjectId> spawnedIds = new List<ObjectId>();
+                    Point3d nextStartPt = fcuSnap.PortPtWcs;
+
+                    if (fcuSnap.IsFromPlenum)
+                    {
+                        // Bắt trực tiếp từ cổ sau (RAD) hoặc cổ bên -X (FAD) của Plenum có sẵn
+                        currentPt = fcuSnap.PortPtWcs;
+                        prevDir = fcuSnap.OutDir;
+                        ed.WriteMessage(string.Format(
+                            "\n[VOG-FCU] Bắt cổ {0} trên Hộp Plenum ({1}) | BOP đồng tâm: +{2:0}mm.",
+                            fcuSnap.SystemType == DuctSystemType.FA ? "Gió tươi FAD Ø150" : "Gió hồi RAD",
+                            fcuSnap.BlockName, cfg.BopElevationMm));
+                    }
+                    else if (fcuSnap.IsSupplyFromFcu)
+                    {
+                        // Hiện hộp thoại cấu hình kết nối FCU (chọn Côn vát êm / Box cấp / Thẳng, Đồng tâm / Lệch trái / Lệch phải, kích thước, Canvas, Box hồi)
+                        double fcuElInit = fcuSnap.CollarCenterZMm - fcuSnap.CollarHeightMm * 0.5;
+                        FcuDuctConnectionDialog dlg = new FcuDuctConnectionDialog(
+                            fcuSnap.BlockName,
+                            fcuSnap.CollarWidthMm, fcuSnap.CollarHeightMm,
+                            cfg.ActivePlanWidthMm, cfg.Shape == DuctShape.Round ? cfg.DiameterMm : cfg.HeightMm,
+                            fcuElInit);
+                        bool? dlgOk = Application.ShowModalWindow(dlg);
+                        if (dlgOk != true) return;
+
+                        double colW = dlg.CollarWidthMm;
+                        double colH = dlg.CollarHeightMm;
+                        double outW = dlg.SupplyType == FcuSupplyConnType.Straight ? colW : dlg.OutWidthMm;
+                        double outH = dlg.SupplyType == FcuSupplyConnType.Straight ? colH : dlg.OutHeightMm;
+                        double fcuEl = dlg.FcuElevationMm;
+                        double colCtrZ = fcuEl + colH * 0.5;
+
+                        cfg.Shape = DuctShape.Rectangular;
+                        cfg.WidthMm = outW;
+                        cfg.HeightMm = outH;
+                        cfg.BopElevationMm = Math.Round(colCtrZ - outH * 0.5);
+                        ActiveConfig = cfg.Clone();
+
+                        // Preload toàn bộ Block DWG Hybrid TRƯỚC khi mở Transaction
+                        string canvasBlk = null;
+                        double canvasLen = dlg.CanvasLengthMm;
+                        if (dlg.IncludeCanvas)
+                        {
+                            string cPath = DuctBlockLibraryService.EnsureFcuCanvasDwg(colW, colH, canvasLen, out canvasBlk);
+                            DuctBlockLibraryService.EnsureBlockLoaded(db, cPath, canvasBlk);
+                        }
+
+                        string transBlk = null;
+                        double transLen = dlg.TransitionLengthMm;
+                        bool needReducer = (dlg.SupplyType == FcuSupplyConnType.SmoothReducer) && (Math.Abs(colW - outW) > 10.0 || Math.Abs(colH - outH) > 10.0);
+                        bool needSupBox = (dlg.SupplyType == FcuSupplyConnType.SupplyBox);
+                        double supBoxH = Math.Max(colH, outH);
+
+                        if (needReducer)
+                        {
+                            string rPath = DuctBlockLibraryService.EnsureCustomReducerDwg(false, colW, outW, transLen, dlg.Alignment, out transBlk);
+                            DuctBlockLibraryService.EnsureBlockLoaded(db, rPath, transBlk);
+                        }
+                        else if (needSupBox)
+                        {
+                            string spPath = DuctBlockLibraryService.EnsureFcuSupplyPlenumDwg(colW, colH, transLen, outW, outH, out transBlk, dlg.Alignment);
+                            DuctBlockLibraryService.EnsureBlockLoaded(db, spPath, transBlk);
+                        }
+
+                        string plenumBlk = null;
+                        bool insertPlenum = (dlg.ReturnMode != FcuReturnPlenumMode.None) && !HasExistingPlenumNear(db, fcuSnap.ReturnCollarPtWcs);
+                        bool compactRet = (dlg.ReturnMode == FcuReturnPlenumMode.Compact250);
+                        double plenumDepth = compactRet ? 250.0 : 300.0;
+                        double faDia = compactRet ? 0.0 : 150.0;
+                        double retWUse = Math.Max(colW, fcuSnap.ReturnCollarWMm);
+                        double retHUse = Math.Max(colH, fcuSnap.ReturnCollarHMm);
+                        if (insertPlenum)
+                        {
+                            string pPath = DuctBlockLibraryService.EnsureFcuReturnPlenumDwg(retWUse, retHUse, plenumDepth, faDia, out plenumBlk, compactRet);
+                            DuctBlockLibraryService.EnsureBlockLoaded(db, pPath, plenumBlk);
+                        }
+
+                        using (DocumentLock dl = doc.LockDocument())
+                        {
+                            using (Transaction tr = db.TransactionManager.StartTransaction())
+                            {
+                                Point3d cursor = fcuSnap.PortPtWcs;
+                                if (!string.IsNullOrEmpty(canvasBlk))
+                                {
+                                    InsertFcuCanvasFitting(tr, db, cursor, fcuSnap.OutDir, colW, colH, canvasLen, fcuEl, cfg, canvasBlk, spawnedIds);
+                                    cursor = cursor + fcuSnap.OutDir * canvasLen;
+                                }
+
+                                if (needReducer && !string.IsNullOrEmpty(transBlk))
+                                {
+                                    DuctDesignConfig collarCfg = cfg.Clone();
+                                    collarCfg.WidthMm = colW;
+                                    collarCfg.HeightMm = colH;
+                                    DuctDesignConfig targetRedCfg = cfg.Clone();
+                                    targetRedCfg.Justification = dlg.Alignment;
+                                    // BopMm của côn thu là cao độ đáy ĐẦU VÀO (khớp sát Canvas = fcuEl); 3D Studio tự cộng yShift = 0.5*(H1-H2) ra đúng đáy đầu ra (cfg.BopElevationMm)!
+                                    targetRedCfg.BopElevationMm = fcuEl;
+                                    cursor = InsertReducerFitting(tr, db, cursor, fcuSnap.OutDir, collarCfg, targetRedCfg, transLen, transBlk, spawnedIds);
+                                }
+                                else if (needSupBox && !string.IsNullOrEmpty(transBlk))
+                                {
+                                    InsertFcuSupplyPlenumFitting(tr, db, cursor, fcuSnap.OutDir,
+                                        colW, supBoxH, transLen, outW, outH,
+                                        colCtrZ - supBoxH * 0.5, transBlk, spawnedIds);
+                                    double latShift = 0.0;
+                                    if (dlg.Alignment == DuctJustification.Left) latShift = 0.5 * (colW - outW);
+                                    else if (dlg.Alignment == DuctJustification.Right) latShift = -0.5 * (colW - outW);
+                                    Vector3d nLeft = new Vector3d(-fcuSnap.OutDir.Y, fcuSnap.OutDir.X, 0.0);
+                                    cursor = cursor + fcuSnap.OutDir * transLen + nLeft * latShift;
+                                }
+
+                                if (insertPlenum && !string.IsNullOrEmpty(plenumBlk))
+                                {
+                                    InsertFcuPlenumFitting(tr, db, fcuSnap.ReturnCollarPtWcs, fcuSnap.ReturnOutDir,
+                                        retWUse, retHUse, plenumDepth, faDia, Math.Round(colCtrZ - retHUse * 0.5), plenumBlk, spawnedIds);
+                                }
+
+                                tr.Commit();
+                                nextStartPt = cursor;
+                            }
+                        }
+
+                        if (spawnedIds.Count > 0)
+                        {
+                            fcuAutoInitIds = spawnedIds;
+                            history.Add(new PlacedSegmentRecord
+                            {
+                                StartPt = fcuSnap.PortPtWcs,
+                                EndPt = nextStartPt,
+                                Dir = fcuSnap.OutDir,
+                                ConfigSnapshot = cfg.Clone(),
+                                ElbowIds = spawnedIds,
+                                StraightIds = new List<ObjectId>()
+                            });
+                        }
+                        currentPt = nextStartPt;
+                        prevDir = fcuSnap.OutDir;
+                        string modeTxt = needReducer ? string.Format("Côn {0:0}mm", transLen)
+                                       : (needSupBox ? string.Format("Box cấp {0:0}mm", transLen) : "Đi thẳng");
+                        ed.WriteMessage(string.Format(
+                            "\n[VOG-FCU] Kết nối {0} ({1:0}x{2:0}) -> {3}{4} -> {5} | BOP: +{6:0}mm.",
+                            fcuSnap.BlockName, colW, colH,
+                            !string.IsNullOrEmpty(canvasBlk) ? string.Format("Canvas {0:0}mm + ", canvasLen) : "",
+                            modeTxt, cfg.GetSizeText(), cfg.BopElevationMm));
                     }
                     else
                     {
-                        if (cfg.HeightMm > mainClearH) cfg.HeightMm = mainClearH;
-                        cfg.BopElevationMm = vogStartSnap.BopMm + 0.5 * (mainClearH - cfg.HeightMm);
+                        // Mặt Hồi (+Y) trực tiếp của FCU: nếu bật Plenum & chưa có -> tự gắn Plenum rồi kéo RAD từ cổ sau Plenum!
+                        bool insertPlenum = cfg.AutoInsertFcuPlenum && !HasExistingPlenumNear(db, fcuSnap.ReturnCollarPtWcs);
+                        double plenumDepth = 300.0;
+                        double faDia = 150.0;
+                        if (insertPlenum)
+                        {
+                            string plenumBlk;
+                            string pPath = DuctBlockLibraryService.EnsureFcuReturnPlenumDwg(fcuSnap.ReturnCollarWMm, fcuSnap.ReturnCollarHMm, plenumDepth, faDia, out plenumBlk);
+                            DuctBlockLibraryService.EnsureBlockLoaded(db, pPath, plenumBlk);
+                            using (DocumentLock dl = doc.LockDocument())
+                            {
+                                using (Transaction tr = db.TransactionManager.StartTransaction())
+                                {
+                                    InsertFcuPlenumFitting(tr, db, fcuSnap.ReturnCollarPtWcs, fcuSnap.ReturnOutDir,
+                                        fcuSnap.ReturnCollarWMm, fcuSnap.ReturnCollarHMm, plenumDepth, faDia,
+                                        fcuSnap.ReturnBopMm, plenumBlk, spawnedIds);
+                                    tr.Commit();
+                                }
+                            }
+                            nextStartPt = fcuSnap.ReturnCollarPtWcs + fcuSnap.ReturnOutDir * (plenumDepth + 60.0);
+                            fcuAutoInitIds = spawnedIds;
+                            history.Add(new PlacedSegmentRecord
+                            {
+                                StartPt = fcuSnap.ReturnCollarPtWcs,
+                                EndPt = nextStartPt,
+                                Dir = fcuSnap.ReturnOutDir,
+                                ConfigSnapshot = cfg.Clone(),
+                                ElbowIds = spawnedIds,
+                                StraightIds = new List<ObjectId>()
+                            });
+                        }
+                        currentPt = nextStartPt;
+                        prevDir = fcuSnap.OutDir;
+                        ed.WriteMessage(string.Format(
+                            "\n[VOG-FCU] Đã bắt cổ HỒI {0} -> Hệ RAD{1} | BOP đồng tâm: +{2:0}mm.",
+                            fcuSnap.BlockName,
+                            insertPlenum ? " + Plenum hồi 300mm" : "",
+                            cfg.BopElevationMm));
                     }
-                    ed.WriteMessage(string.Format("\n[VOG] Đã bắt ống chính {0} {1:0}x{2:0} -> Tự sinh Gót giày 45° (BOP +{3:0}mm đồng tâm H).",
-                        SmacnaStandards.GetSystemDuctPrefix(cfg.SystemType), vogStartSnap.MainW, vogStartSnap.MainH, cfg.BopElevationMm));
+                }
+                else
+                {
+                    // Ưu tiên 2: Kiểm tra nếu điểm bắt đầu nằm trên/sát ống gió chính -> tự sinh Gót giày & khóa đồng tâm H!
+                    vogStartSnap = TryFindNearbyMainDuct(db, currentPt);
+                    if (vogStartSnap != null)
+                    {
+                        cfg.SystemType = vogStartSnap.SysType;
+                        double mainClearH = vogStartSnap.IsMainRound ? vogStartSnap.MainW : vogStartSnap.MainH;
+                        if (cfg.Shape == DuctShape.Round)
+                        {
+                            if (cfg.DiameterMm > mainClearH) cfg.DiameterMm = mainClearH;
+                            cfg.BopElevationMm = vogStartSnap.BopMm + 0.5 * (mainClearH - cfg.DiameterMm);
+                        }
+                        else
+                        {
+                            if (cfg.HeightMm > mainClearH) cfg.HeightMm = mainClearH;
+                            cfg.BopElevationMm = vogStartSnap.BopMm + 0.5 * (mainClearH - cfg.HeightMm);
+                        }
+                        ed.WriteMessage(string.Format("\n[VOG] Đã bắt ống chính {0} {1:0}x{2:0} -> Tự sinh Gót giày 45° (BOP +{3:0}mm đồng tâm H).",
+                            SmacnaStandards.GetSystemDuctPrefix(cfg.SystemType), vogStartSnap.MainW, vogStartSnap.MainH, cfg.BopElevationMm));
+                    }
                 }
             }
 
-            Vector3d? prevDir = initialDirection;
             DuctDesignConfig prevCfg = cfg.Clone();
 
             while (true)
@@ -220,6 +432,12 @@ namespace TaiAiAddin.Services
 
                 if (pr.Status != PromptStatus.OK)
                 {
+                    // Nhấn ESC ngay sau khi bắt FCU mà chưa vẽ đoạn ống nào -> hủy sạch cụm Canvas + Côn + Plenum vừa sinh!
+                    if (pr.Status == PromptStatus.Cancel && !hasPlacedAnyMainDuct && fcuAutoInitIds != null && fcuAutoInitIds.Count > 0)
+                    {
+                        EraseIds(doc, db, fcuAutoInitIds);
+                        ed.WriteMessage("\n[VOG-FCU] Đã hủy sạch cụm kết nối FCU (Canvas / Côn / Plenum).");
+                    }
                     break;
                 }
 
@@ -227,6 +445,7 @@ namespace TaiAiAddin.Services
                 Vector3d rawVec = targetPt - currentPt;
                 double dist = rawVec.Length;
                 if (dist < 50.0) continue;
+                hasPlacedAnyMainDuct = true;
 
                 Vector3d newDir = rawVec.GetNormal();
                 double planW = cfg.ActivePlanWidthMm;
@@ -990,6 +1209,548 @@ namespace TaiAiAddin.Services
             return best;
         }
 
+        private class FcuSnapInfo
+        {
+            public string BlockName;
+            public Point3d PortPtWcs;
+            public Vector3d OutDir;
+            public DuctSystemType SystemType;
+            public double CollarWidthMm;
+            public double CollarHeightMm;
+            public double CollarCenterZMm;
+            public bool IsSupplyFromFcu;
+            public bool IsFromPlenum;
+            public Point3d ReturnCollarPtWcs;
+            public Vector3d ReturnOutDir;
+            public double ReturnCollarWMm;
+            public double ReturnCollarHMm;
+            public double ReturnBopMm;
+        }
+
+        private static string GetEffectiveBlockName(Transaction tr, BlockReference br)
+        {
+            if (br == null) return "";
+            try
+            {
+                ObjectId id = br.IsDynamicBlock ? br.DynamicBlockTableRecord : br.BlockTableRecord;
+                BlockTableRecord btr = tr.GetObject(id, OpenMode.ForRead, false) as BlockTableRecord;
+                if (btr != null && !string.IsNullOrEmpty(btr.Name)) return btr.Name;
+            }
+            catch { }
+            return br.Name ?? "";
+        }
+
+        private static bool IsDuctedFcuBlockName(string bUpper)
+        {
+            if (string.IsNullOrEmpty(bUpper)) return false;
+            if (bUpper.Contains("ODU") || bUpper.Contains("VRV4") || bUpper.Contains("RXYQ") || bUpper.Contains("RZQ") || bUpper.Contains("RZR")) return false;
+            if (bUpper.Contains("FXFQ") || bUpper.Contains("FXZQ") || bUpper.Contains("FXCQ") || bUpper.Contains("FXHQ")
+                || bUpper.Contains("FXA") || bUpper.Contains("FXVQ") || bUpper.Contains("FCFC") || bUpper.Contains("FHQ")
+                || bUpper.Contains("FAQ") || bUpper.Contains("FVQ")) return false;
+            return bUpper.Contains("FXSQ") || bUpper.Contains("FXMQ") || bUpper.Contains("FXDQ")
+                || bUpper.Contains("FBA") || bUpper.Contains("FBQ") || bUpper.Contains("FDBNQ")
+                || bUpper.Contains("FDN") || bUpper.Contains("FDR") || bUpper.Contains("FDMRN")
+                || bUpper.Contains("SKY_IU") || bUpper.Contains("FCU") || bUpper.Contains("AHU") || bUpper.Contains("PAU")
+                || bUpper.Contains("DL-VRV") || bUpper.Contains("DANLANH")
+                || bUpper.Contains("IDU");
+        }
+
+        private static double TryReadFcuElevationMm(BlockReference br, double fallbackElMm)
+        {
+            try
+            {
+                ResultBuffer rb = br.GetXDataForApplication("NTT_MEP3D_DATA");
+                if (rb != null)
+                {
+                    try
+                    {
+                        TypedValue[] tvs = rb.AsArray();
+                        for (int i = 0; i < tvs.Length; i++)
+                        {
+                            if (tvs[i].TypeCode == (int)DxfCode.ExtendedDataAsciiString && tvs[i].Value != null)
+                            {
+                                string s = tvs[i].Value.ToString();
+                                string[] parts = s.Split('|');
+                                for (int j = 0; j < parts.Length; j++)
+                                {
+                                    string p = parts[j].Trim();
+                                    if (p.StartsWith("EL:", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        double v;
+                                        if (double.TryParse(p.Substring(3).Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out v))
+                                            return v;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    finally { rb.Dispose(); }
+                }
+            }
+            catch { }
+
+            if (Math.Abs(br.Position.Z) > 50.0) return br.Position.Z;
+            return fallbackElMm;
+        }
+
+        internal static bool TryGetBlockLocalFootprint(Transaction tr, BlockReference br, out double minX, out double maxX, out double minY, out double maxY)
+        {
+            minX = -550.0; maxX = 550.0; minY = -360.0; maxY = 360.0;
+            try
+            {
+                ObjectId btrId = br.IsDynamicBlock ? br.DynamicBlockTableRecord : br.BlockTableRecord;
+                BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead, false) as BlockTableRecord;
+                if (btr == null) return false;
+                double lx0 = double.MaxValue, lx1 = double.MinValue;
+                double ly0 = double.MaxValue, ly1 = double.MinValue;
+                List<Extents3d> exts = new List<Extents3d>();
+                foreach (ObjectId eid in btr)
+                {
+                    Entity ent = tr.GetObject(eid, OpenMode.ForRead, false) as Entity;
+                    if (ent == null || !ent.Visible) continue;
+                    try
+                    {
+                        Extents3d ex = ent.GeometricExtents;
+                        exts.Add(ex);
+                        if (ex.MinPoint.X < lx0) lx0 = ex.MinPoint.X;
+                        if (ex.MaxPoint.X > lx1) lx1 = ex.MaxPoint.X;
+                        if (ex.MinPoint.Y < ly0) ly0 = ex.MinPoint.Y;
+                        if (ex.MaxPoint.Y > ly1) ly1 = ex.MaxPoint.Y;
+                    }
+                    catch { }
+                }
+                if (exts.Count > 0 && (lx1 - lx0) > 100.0 && (ly1 - ly0) > 100.0)
+                {
+                    // Tự động bỏ qua "lỗ thăm" bên hông (nếu block cũ trong bản vẽ vẫn còn lỗ thăm 450x450)
+                    double spanX = lx1 - lx0, spanY = ly1 - ly0;
+                    double shortSpan = Math.Min(spanX, spanY);
+                    double longSpan = Math.Max(spanX, spanY);
+                    if (shortSpan >= 500.0 && longSpan > shortSpan * 1.45 && exts.Count >= 10)
+                    {
+                        bool longIsX = spanX >= spanY;
+                        double longMin = longIsX ? lx0 : ly0;
+                        double step = 60.0;
+                        int nBins = Math.Max(8, (int)Math.Ceiling(longSpan / step));
+                        double[] bMinC = new double[nBins];
+                        double[] bMaxC = new double[nBins];
+                        int[] bCnt = new int[nBins];
+                        for (int i = 0; i < nBins; i++) { bMinC[i] = double.MaxValue; bMaxC[i] = double.MinValue; }
+                        for (int i = 0; i < exts.Count; i++)
+                        {
+                            double e0 = longIsX ? exts[i].MinPoint.X : exts[i].MinPoint.Y;
+                            double e1 = longIsX ? exts[i].MaxPoint.X : exts[i].MaxPoint.Y;
+                            double c0 = longIsX ? exts[i].MinPoint.Y : exts[i].MinPoint.X;
+                            double c1 = longIsX ? exts[i].MaxPoint.Y : exts[i].MaxPoint.X;
+                            int bi0 = Math.Max(0, Math.Min(nBins - 1, (int)Math.Floor((e0 - longMin) / step)));
+                            int bi1 = Math.Max(0, Math.Min(nBins - 1, (int)Math.Floor((e1 - longMin) / step)));
+                            for (int b = bi0; b <= bi1; b++)
+                            {
+                                if (c0 < bMinC[b]) bMinC[b] = c0;
+                                if (c1 > bMaxC[b]) bMaxC[b] = c1;
+                                bCnt[b]++;
+                            }
+                        }
+                        int bestS = -1, bestE = -1, curS = -1;
+                        for (int b = 0; b < nBins; b++)
+                        {
+                            bool isBody = bCnt[b] > 0 && (bMaxC[b] - bMinC[b]) >= shortSpan * 0.72;
+                            if (isBody)
+                            {
+                                if (curS < 0) curS = b;
+                                if (bestS < 0 || (b - curS) > (bestE - bestS)) { bestS = curS; bestE = b; }
+                            }
+                            else curS = -1;
+                        }
+                        if (bestS >= 0 && ((bestE - bestS + 1) * step) < longSpan - 180.0)
+                        {
+                            double coreMin = longMin + bestS * step;
+                            double coreMax = Math.Min(longMin + longSpan, longMin + (bestE + 1) * step);
+                            if (longIsX) { lx0 = coreMin; lx1 = coreMax; }
+                            else { ly0 = coreMin; ly1 = coreMax; }
+                        }
+                    }
+
+                    double sx = Math.Abs(br.ScaleFactors.X) > 1e-4 ? Math.Abs(br.ScaleFactors.X) : 1.0;
+                    double sy = Math.Abs(br.ScaleFactors.Y) > 1e-4 ? Math.Abs(br.ScaleFactors.Y) : 1.0;
+                    minX = lx0 * sx; maxX = lx1 * sx;
+                    minY = ly0 * sy; maxY = ly1 * sy;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// Quét chính xác các nét bích miệng cấp/hồi nằm sát mép ngoài cùng (strip 45mm) trên cạnh vừa chọn của Block FCU,
+        /// trả về đúng tâm ngang (mouthMidCross) và bề rộng thật (mouthWidth) của miệng gió (kể cả khi miệng cấp bị lệch về 1 bên né hộp điện/ống xả như FXMQ40 / FBA).
+        /// </summary>
+        internal static bool TryDetectExactMouthOnEdge(
+            Transaction tr, BlockReference br,
+            double minX, double maxX, double minY, double maxY,
+            bool edgeIsX, bool isMaxEdge,
+            out double mouthMidCross, out double mouthWidth)
+        {
+            mouthMidCross = edgeIsX ? 0.5 * (minY + maxY) : 0.5 * (minX + maxX);
+            mouthWidth = edgeIsX ? (maxY - minY) : (maxX - minX);
+            try
+            {
+                ObjectId btrId = br.IsDynamicBlock ? br.DynamicBlockTableRecord : br.BlockTableRecord;
+                BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead, false) as BlockTableRecord;
+                if (btr == null) return false;
+
+                double sx = Math.Abs(br.ScaleFactors.X) > 1e-4 ? Math.Abs(br.ScaleFactors.X) : 1.0;
+                double sy = Math.Abs(br.ScaleFactors.Y) > 1e-4 ? Math.Abs(br.ScaleFactors.Y) : 1.0;
+                double edgeCoord = edgeIsX ? (isMaxEdge ? maxX : minX) : (isMaxEdge ? maxY : minY);
+                double fullCross = edgeIsX ? (maxY - minY) : (maxX - minX);
+                double crossMinBound = (edgeIsX ? minY : minX) - 20.0;
+                double crossMaxBound = (edgeIsX ? maxY : maxX) + 20.0;
+                double stripTol = 42.0; // Vùng cổ bích nhô ra ngoài thân FCU (~30..50mm)
+
+                double m0 = double.MaxValue, m1 = double.MinValue;
+                int hitCount = 0;
+
+                foreach (ObjectId eid in btr)
+                {
+                    Entity ent = tr.GetObject(eid, OpenMode.ForRead, false) as Entity;
+                    if (ent == null || !ent.Visible) continue;
+                    try
+                    {
+                        Extents3d ex = ent.GeometricExtents;
+                        double x0 = ex.MinPoint.X * sx, x1 = ex.MaxPoint.X * sx;
+                        double y0 = ex.MinPoint.Y * sy, y1 = ex.MaxPoint.Y * sy;
+
+                        double eMin = edgeIsX ? x0 : y0;
+                        double eMax = edgeIsX ? x1 : y1;
+                        double cMin = edgeIsX ? y0 : x0;
+                        double cMax = edgeIsX ? y1 : x1;
+
+                        // Bỏ qua nét thuộc lỗ thăm nằm ngoài vùng thân FCU
+                        if (cMax < crossMinBound || cMin > crossMaxBound) continue;
+
+                        bool inOuterStrip = isMaxEdge
+                            ? (eMax >= edgeCoord - stripTol && eMin >= edgeCoord - 95.0)
+                            : (eMin <= edgeCoord + stripTol && eMax <= edgeCoord + 95.0);
+
+                        if (inOuterStrip)
+                        {
+                            if (cMin < m0) m0 = cMin;
+                            if (cMax > m1) m1 = cMax;
+                            hitCount++;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (hitCount >= 2 && m1 > m0)
+                {
+                    double wDetected = m1 - m0;
+                    // Chỉ chấp nhận nếu bề rộng bích miệng hợp lý (30%..98% bề rộng thân FCU)
+                    if (wDetected >= Math.Max(200.0, fullCross * 0.30) && wDetected <= fullCross * 0.99)
+                    {
+                        mouthMidCross = 0.5 * (m0 + m1);
+                        mouthWidth = Math.Round(wDetected / 5.0) * 5.0;
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool HasExistingPlenumNear(Database db, Point3d ptWcs)
+        {
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in ms)
+                {
+                    BlockReference br = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                    if (br == null) continue;
+                    string bName = GetEffectiveBlockName(tr, br).ToUpperInvariant();
+                    if (!bName.StartsWith("NTT-3D-PLENUM")) continue;
+                    double d = Math.Sqrt(Math.Pow(br.Position.X - ptWcs.X, 2) + Math.Pow(br.Position.Y - ptWcs.Y, 2));
+                    if (d <= 280.0) return true;
+                }
+            }
+            return false;
+        }
+
+        private static FcuSnapInfo TryFindNearbyFcuOrPlenum(Database db, Point3d pickWcs, DuctDesignConfig cfg)
+        {
+            FcuSnapInfo best = null;
+            double bestScore = double.MaxValue;
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+                foreach (ObjectId id in ms)
+                {
+                    BlockReference br = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                    if (br == null) continue;
+                    string rawName = GetEffectiveBlockName(tr, br);
+                    string bUpper = rawName.ToUpperInvariant();
+
+                    // 1. Kiểm tra click vào Hộp gió hồi Plenum đã có sẵn (NTT-3D-PLENUM-*)
+                    if (bUpper.StartsWith("NTT-3D-PLENUM"))
+                    {
+                        DuctMetadata meta = DuctMetadata.ReadFromEntity(br);
+                        double pw = (meta != null && meta.W1 > 100.0) ? meta.W1 : 800.0;
+                        double ph = (meta != null && meta.H1 > 80.0) ? meta.H1 : 220.0;
+                        double pdep = (meta != null && meta.LengthMm > 100.0) ? meta.LengthMm : 300.0;
+                        double pbop = (meta != null && meta.BopMm > 100.0) ? meta.BopMm : cfg.BopElevationMm;
+
+                        Vector3d uPlenumRear = new Vector3d(Math.Cos(br.Rotation), Math.Sin(br.Rotation), 0.0);
+                        Vector3d uFa = new Vector3d(-uPlenumRear.Y, uPlenumRear.X, 0.0); // +Y cục bộ = phía -X của FCU (cổ gió tươi)
+                        Point3d p0 = new Point3d(br.Position.X, br.Position.Y, 0.0);
+                        Point3d rearPort = p0 + uPlenumRear * (pdep + 60.0);
+                        Point3d faPort = p0 + uPlenumRear * (pdep * 0.5) + uFa * (pw * 0.5 + 70.0);
+
+                        double dRear = Math.Sqrt(Math.Pow(pickWcs.X - rearPort.X, 2) + Math.Pow(pickWcs.Y - rearPort.Y, 2));
+                        double dFa = Math.Sqrt(Math.Pow(pickWcs.X - faPort.X, 2) + Math.Pow(pickWcs.Y - faPort.Y, 2));
+                        double dMin = Math.Min(dRear, dFa);
+
+                        if (dMin <= Math.Max(320.0, pw * 0.45) && dMin < bestScore)
+                        {
+                            bestScore = dMin;
+                            bool isFa = (dFa < dRear && dFa <= 240.0);
+                            best = new FcuSnapInfo
+                            {
+                                BlockName = rawName,
+                                PortPtWcs = isFa ? faPort : rearPort,
+                                OutDir = isFa ? uFa : uPlenumRear,
+                                SystemType = isFa ? DuctSystemType.FA : DuctSystemType.RA,
+                                CollarWidthMm = isFa ? 150.0 : Math.Max(200.0, Math.Round((pw * 0.55) / 50.0) * 50.0),
+                                CollarHeightMm = isFa ? 150.0 : Math.Max(120.0, Math.Round((ph * 0.78) / 10.0) * 10.0),
+                                CollarCenterZMm = pbop + ph * 0.5,
+                                IsSupplyFromFcu = false,
+                                IsFromPlenum = true
+                            };
+                        }
+                        continue;
+                    }
+
+                    // 2. Kiểm tra click vào block FCU / Dàn lạnh giấu trần VRV & SkyAir (FXSQ/FXMQ/FXDQ/FBA/FBQ/FCU/AHU...)
+                    if (!IsDuctedFcuBlockName(bUpper)) continue;
+
+                    double minX, maxX, minY, maxY;
+                    TryGetBlockLocalFootprint(tr, br, out minX, out maxX, out minY, out maxY);
+                    double rawW = Math.Max(450.0, Math.Min(2600.0, maxX - minX));
+                    double rawD = Math.Max(450.0, Math.Min(2600.0, maxY - minY));
+                    double cxLocal = 0.5 * (minX + maxX);
+                    double cyLocal = 0.5 * (minY + maxY);
+
+                    Vector3d uLocX = new Vector3d(Math.Cos(br.Rotation), Math.Sin(br.Rotation), 0.0);
+                    Vector3d uLocY = new Vector3d(-uLocX.Y, uLocX.X, 0.0);
+                    Point3d centerWcs = new Point3d(br.Position.X, br.Position.Y, 0.0) + uLocX * cxLocal + uLocY * cyLocal;
+
+                    Vector3d rel = new Point3d(pickWcs.X, pickWcs.Y, 0.0) - centerWcs;
+                    double lx = rel.DotProduct(uLocX);
+                    double ly = rel.DotProduct(uLocY);
+
+                    if (Math.Abs(lx) <= (rawW * 0.5 + 320.0) && Math.Abs(ly) <= (rawD * 0.5 + 320.0))
+                    {
+                        double distToCenter = Math.Sqrt(lx * lx + ly * ly);
+                        if (distToCenter < bestScore)
+                        {
+                            bestScore = distToCenter;
+
+                            // Chọn chính xác 1 trong 4 cạnh (±X hoặc ±Y) mà kỹ sư vừa click gần nhất -> chuẩn 100% với cả FCU vuông (FXMQ40) lẫn chữ nhật ngang/dọc!
+                            double dRight = Math.Abs(lx - rawW * 0.5);
+                            double dLeft  = Math.Abs(lx + rawW * 0.5);
+                            double dTop   = Math.Abs(ly - rawD * 0.5);
+                            double dBot   = Math.Abs(ly + rawD * 0.5);
+                            double dMinEdge = Math.Min(Math.Min(dRight, dLeft), Math.Min(dTop, dBot));
+
+                            Vector3d clickedOutDir;
+                            Vector3d crossAxis;
+                            bool edgeIsX;
+                            bool isMaxEdge;
+                            double dw; // Bề rộng cạnh miệng vừa click
+                            double dd; // Chiều sâu máy dọc theo hướng thổi
+                            if (dMinEdge == dRight)
+                            {
+                                clickedOutDir = uLocX; crossAxis = uLocY; edgeIsX = true; isMaxEdge = true; dw = rawD; dd = rawW;
+                            }
+                            else if (dMinEdge == dLeft)
+                            {
+                                clickedOutDir = -uLocX; crossAxis = uLocY; edgeIsX = true; isMaxEdge = false; dw = rawD; dd = rawW;
+                            }
+                            else if (dMinEdge == dTop)
+                            {
+                                clickedOutDir = uLocY; crossAxis = uLocX; edgeIsX = false; isMaxEdge = true; dw = rawW; dd = rawD;
+                            }
+                            else
+                            {
+                                clickedOutDir = -uLocY; crossAxis = uLocX; edgeIsX = false; isMaxEdge = false; dw = rawW; dd = rawD;
+                            }
+
+                            // Đo chính xác tâm & bề rộng MIỆNG CẤP (cạnh vừa click) và MIỆNG HỒI (cạnh đối diện) trực tiếp từ hình học bích miệng trong Block FCU!
+                            double dh = bUpper.Contains("FXDQ") ? 200.0
+                                      : (bUpper.Contains("FXSQ") || bUpper.Contains("FBA") ? 245.0
+                                      : (bUpper.Contains("FXMQ") ? 300.0 : 280.0));
+                            double fcuElMm = TryReadFcuElevationMm(br, cfg.BopElevationMm);
+
+                            double defaultCrossMid = edgeIsX ? cyLocal : cxLocal;
+                            double supMouthMid, supMouthW;
+                            bool foundSupMouth = TryDetectExactMouthOnEdge(tr, br, minX, maxX, minY, maxY, edgeIsX, isMaxEdge, out supMouthMid, out supMouthW);
+                            double retMouthMid, retMouthW;
+                            bool foundRetMouth = TryDetectExactMouthOnEdge(tr, br, minX, maxX, minY, maxY, edgeIsX, !isMaxEdge, out retMouthMid, out retMouthW);
+
+                            double supW = foundSupMouth ? supMouthW : Math.Max(300.0, Math.Round((dw * 0.80) / 10.0) * 10.0);
+                            double supH = Math.Max(140.0, Math.Round((dh * 0.75) / 10.0) * 10.0);
+                            double retW = foundRetMouth ? retMouthW : Math.Max(350.0, Math.Round((dw * 0.88) / 10.0) * 10.0);
+                            double retH = Math.Max(160.0, Math.Round((dh * 0.82) / 10.0) * 10.0);
+
+                            double collarOffset = dd * 0.5;
+                            double supCrossShift = foundSupMouth ? (supMouthMid - defaultCrossMid) : 0.0;
+                            double retCrossShift = foundRetMouth ? (retMouthMid - defaultCrossMid) : 0.0;
+                            Point3d clickedPort = centerWcs + clickedOutDir * collarOffset + crossAxis * supCrossShift;
+                            Point3d oppositePort = centerWcs - clickedOutDir * collarOffset + crossAxis * retCrossShift;
+
+                            // Nếu đang chọn hệ RA -> vẽ Hồi ở cạnh click; ngược lại (mặc định SA) -> cạnh click là CẤP
+                            bool drawAsSupply = (cfg.SystemType != DuctSystemType.RA);
+
+                            best = new FcuSnapInfo
+                            {
+                                BlockName = rawName,
+                                PortPtWcs = clickedPort,
+                                OutDir = clickedOutDir,
+                                SystemType = drawAsSupply ? DuctSystemType.SA : DuctSystemType.RA,
+                                CollarWidthMm = drawAsSupply ? supW : retW,
+                                CollarHeightMm = drawAsSupply ? supH : retH,
+                                CollarCenterZMm = fcuElMm + dh * 0.5,
+                                IsSupplyFromFcu = drawAsSupply,
+                                IsFromPlenum = false,
+                                ReturnCollarPtWcs = drawAsSupply ? oppositePort : clickedPort,
+                                ReturnOutDir = drawAsSupply ? -clickedOutDir : clickedOutDir,
+                                ReturnCollarWMm = retW,
+                                ReturnCollarHMm = retH,
+                                ReturnBopMm = Math.Round(fcuElMm + dh * 0.5 - retH * 0.5)
+                            };
+                        }
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        private static void InsertFcuCanvasFitting(
+            Transaction tr, Database db,
+            Point3d insPt, Vector3d dir,
+            double wMm, double hMm, double lenMm, double bopMm,
+            DuctDesignConfig cfg, string blockName,
+            List<ObjectId> createdIds)
+        {
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (!bt.Has(blockName)) return;
+            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+            BlockReference br = new BlockReference(insPt, bt[blockName]);
+            br.Rotation = Math.Atan2(dir.Y, dir.X);
+            br.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+            br.Layer = SmacnaStandards.GetSystemLayerName(cfg.SystemType);
+            ObjectId id = ms.AppendEntity(br);
+            tr.AddNewlyCreatedDBObject(br, true);
+            createdIds.Add(id);
+
+            DuctMetadata meta = new DuctMetadata
+            {
+                PartType = "CANVAS",
+                SystemCode = SmacnaStandards.GetSystemCode(cfg.SystemType),
+                Shape = "RECT",
+                W1 = wMm,
+                H1 = hMm,
+                W2 = wMm,
+                H2 = hMm,
+                LengthMm = lenMm,
+                Flange = "TDC",
+                BopMm = bopMm,
+                InsulMm = 0.0,
+                AreaM2 = 2.0 * (wMm + hMm) * lenMm / 1e6,
+                GaugeMm = 0.8
+            };
+            DuctMetadata.AttachToEntity(tr, db, br, meta);
+        }
+
+        private static void InsertFcuSupplyPlenumFitting(
+            Transaction tr, Database db,
+            Point3d insPt, Vector3d dir,
+            double wMm, double hMm, double depthMm, double outWMm, double outHMm, double bopMm,
+            string blockName, List<ObjectId> createdIds)
+        {
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (!bt.Has(blockName)) return;
+            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+            BlockReference br = new BlockReference(insPt, bt[blockName]);
+            br.Rotation = Math.Atan2(dir.Y, dir.X);
+            br.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+            br.Layer = SmacnaStandards.GetSystemLayerName(DuctSystemType.SA);
+            ObjectId id = ms.AppendEntity(br);
+            tr.AddNewlyCreatedDBObject(br, true);
+            createdIds.Add(id);
+
+            DuctMetadata meta = new DuctMetadata
+            {
+                PartType = "PLENUM_SUP",
+                SystemCode = "SA",
+                Shape = "RECT",
+                W1 = wMm,
+                H1 = hMm,
+                W2 = outWMm,
+                H2 = outHMm,
+                LengthMm = depthMm,
+                Flange = "TDC",
+                BopMm = bopMm,
+                InsulMm = 25.0,
+                AreaM2 = (2.0 * (wMm + hMm) * depthMm + wMm * hMm) / 1e6,
+                GaugeMm = SmacnaStandards.GetSheetThicknessMm(Math.Max(wMm, hMm))
+            };
+            DuctMetadata.AttachToEntity(tr, db, br, meta);
+        }
+
+        private static void InsertFcuPlenumFitting(
+            Transaction tr, Database db,
+            Point3d insPt, Vector3d dir,
+            double wMm, double hMm, double depthMm, double faDiaMm, double bopMm,
+            string blockName, List<ObjectId> createdIds)
+        {
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (!bt.Has(blockName)) return;
+            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+            BlockReference br = new BlockReference(insPt, bt[blockName]);
+            br.Rotation = Math.Atan2(dir.Y, dir.X);
+            br.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+            br.Layer = SmacnaStandards.GetSystemLayerName(DuctSystemType.RA);
+            ObjectId id = ms.AppendEntity(br);
+            tr.AddNewlyCreatedDBObject(br, true);
+            createdIds.Add(id);
+
+            DuctMetadata meta = new DuctMetadata
+            {
+                PartType = "PLENUM_RET",
+                SystemCode = "RA",
+                Shape = "RECT",
+                W1 = wMm,
+                H1 = hMm,
+                W2 = faDiaMm,
+                H2 = hMm,
+                LengthMm = depthMm,
+                Flange = "TDC",
+                BopMm = bopMm,
+                InsulMm = 25.0,
+                AreaM2 = (2.0 * (wMm + hMm) * depthMm + wMm * hMm) / 1e6,
+                GaugeMm = SmacnaStandards.GetSheetThicknessMm(Math.Max(wMm, hMm))
+            };
+            DuctMetadata.AttachToEntity(tr, db, br, meta);
+        }
+
         private static MainDuctSnapInfo TryFindNearbyMainDuct(Database db, Point3d pickWcs)
         {
             MainDuctSnapInfo best = null;
@@ -1441,16 +2202,23 @@ namespace TaiAiAddin.Services
             if (!bt.Has(blkName)) return;
             BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
-            // Chia đốt theo chiều dài bích SMACNA chuẩn (1110 / 1180 / 1200mm)
-            double stdLen = Math.Max(500.0, cfg.SegmentLengthMm);
+            // Chia đốt theo chiều dài bích SMACNA chuẩn (hoặc giữ nguyên 1 ống liền nếu bật NoSplitSegments)
             List<double> segLens = new List<double>();
-            double rem = totalLen;
-            while (rem > stdLen + 120.0)
+            if (cfg.NoSplitSegments)
             {
-                segLens.Add(stdLen);
-                rem -= stdLen;
+                segLens.Add(totalLen);
             }
-            if (rem > 10.0) segLens.Add(rem);
+            else
+            {
+                double stdLen = Math.Max(500.0, cfg.SegmentLengthMm);
+                double rem = totalLen;
+                while (rem > stdLen + 120.0)
+                {
+                    segLens.Add(stdLen);
+                    rem -= stdLen;
+                }
+                if (rem > 10.0) segLens.Add(rem);
+            }
 
             double cursor = 0.0;
             for (int i = 0; i < segLens.Count; i++)
@@ -1896,6 +2664,22 @@ namespace TaiAiAddin.Services
                 cfg.HasInsulation = !cfg.HasInsulation;
                 ed.WriteMessage(string.Format("\n[VOG] Bọc bảo ôn ngoài thành ống: {0}", cfg.HasInsulation ? "BẬT" : "TẮT"));
             }
+            else if (k == "L")
+            {
+                cfg.NoSplitSegments = !cfg.NoSplitSegments;
+                ed.WriteMessage(string.Format("\n[VOG] Chế độ vẽ ống gió: {0}",
+                    cfg.NoSplitSegments ? "KHÔNG CHIA ĐOẠN (Ống liền)" : string.Format("CHIA ĐỐT SMACNA ({0:0}mm)", cfg.SegmentLengthMm)));
+            }
+            else if (k == "V")
+            {
+                cfg.AutoInsertFcuCanvas = !cfg.AutoInsertFcuCanvas;
+                ed.WriteMessage(string.Format("\n[VOG-FCU] Tự động chèn khớp nối mềm Canvas (150mm): {0}", cfg.AutoInsertFcuCanvas ? "BẬT" : "TẮT"));
+            }
+            else if (k == "P")
+            {
+                cfg.AutoInsertFcuPlenum = !cfg.AutoInsertFcuPlenum;
+                ed.WriteMessage(string.Format("\n[VOG-FCU] Tự động gắn Hộp gió hồi Plenum (300mm + FA Ø150): {0}", cfg.AutoInsertFcuPlenum ? "BẬT" : "TẮT"));
+            }
         }
 
         private static List<Point3d> ExtractVertices(Entity ent)
@@ -1982,6 +2766,7 @@ namespace TaiAiAddin.Services
                 jppo.Keywords.Add("E", "E", "E-BOP");
                 jppo.Keywords.Add("C", "C", "C-Co");
                 jppo.Keywords.Add("I", "I", "I-Bảo ôn");
+                jppo.Keywords.Add("L", "L", "L-Chia đoạn");
                 jppo.Keywords.Add("U", "U", "U-Undo");
                 jppo.Keywords.Add("X", "X", "X-Nắp bịt");
 
@@ -2017,12 +2802,15 @@ namespace TaiAiAddin.Services
                 draw.Geometry.WorldLine(p1L, p1R);
                 draw.Geometry.WorldLine(p2L, p2R);
 
-                // Vạch chia đốt bích preview theo chuẩn SegmentLengthMm
-                double step = Math.Max(500.0, _cfg.SegmentLengthMm);
-                for (double d = step; d < len - 120.0; d += step)
+                // Vạch chia đốt bích preview theo chuẩn SegmentLengthMm (ẩn khi bật Không chia đoạn)
+                if (!_cfg.NoSplitSegments)
                 {
-                    Point3d c = _startWcs + dir * d;
-                    draw.Geometry.WorldLine(c - nLeft * (halfW + 20.0), c + nLeft * (halfW + 20.0));
+                    double step = Math.Max(500.0, _cfg.SegmentLengthMm);
+                    for (double d = step; d < len - 120.0; d += step)
+                    {
+                        Point3d c = _startWcs + dir * d;
+                        draw.Geometry.WorldLine(c - nLeft * (halfW + 20.0), c + nLeft * (halfW + 20.0));
+                    }
                 }
 
                 // Vỏ bảo ôn preview (màu xám 8)
@@ -2039,6 +2827,577 @@ namespace TaiAiAddin.Services
                 draw.Geometry.WorldLine(_startWcs, CurrentEndPointWcs);
 
                 return true;
+            }
+        }
+
+        public const string RegAppSlopeZ = "NTT_HVAC_SLOPE_Z";
+
+        private static void AttachSlopeZData(Transaction tr, Database db, Entity ent, string payload)
+        {
+            if (ent == null || string.IsNullOrEmpty(payload)) return;
+            RegAppTable rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
+            if (!rat.Has(RegAppSlopeZ))
+            {
+                rat.UpgradeOpen();
+                RegAppTableRecord rec = new RegAppTableRecord { Name = RegAppSlopeZ };
+                rat.Add(rec);
+                tr.AddNewlyCreatedDBObject(rec, true);
+            }
+            using (ResultBuffer rb = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, RegAppSlopeZ),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, payload)))
+            {
+                ent.XData = rb;
+            }
+        }
+
+        /// <summary>
+        /// Dựng tuyến Ống Gió SMACNA (Vuông / Tròn / Mềm Flex + Co 90°/45° ngang & đứng + Ống nghiêng 3D
+        /// + Đầu nối Vuông→Tròn cuối ống + Gót giày BKVN rẽ nhánh + Trục đứng Riser)
+        /// trực tiếp từ BIM 3D MEP STUDIO xuống AutoCAD (100% Block thư viện, không chia đốt nhỏ, không tự chèn Text).
+        /// </summary>
+        public static bool RouteDuct3DFromStudio(
+            List<Point3d> pts3d,
+            string ductKind,
+            string sysCode,
+            double widthMm,
+            double heightMm,
+            double diaMm,
+            out string message,
+            string elbowStyleStr = "Radius")
+        {
+            message = "";
+            if (pts3d == null || pts3d.Count < 2)
+            {
+                message = "Cần ít nhất 2 điểm để vẽ ống gió 3D.";
+                return false;
+            }
+
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null)
+            {
+                message = "Không có bản vẽ AutoCAD nào đang mở.";
+                return false;
+            }
+
+            Database db = doc.Database;
+            bool isFlex = string.Equals(ductKind, "Flex", StringComparison.OrdinalIgnoreCase);
+            bool isRound = string.Equals(ductKind, "Round", StringComparison.OrdinalIgnoreCase) || isFlex;
+            bool useSquareVanes = string.Equals(elbowStyleStr, "SquareVanes", StringComparison.OrdinalIgnoreCase);
+
+            DuctSystemType sysType = DuctSystemType.SA;
+            string sUp = (sysCode ?? "SA").Trim().ToUpperInvariant();
+            if (sUp == "RA") sysType = DuctSystemType.RA;
+            else if (sUp == "FA") sysType = DuctSystemType.FA;
+            else if (sUp == "EA") sysType = DuctSystemType.EA;
+            else if (sUp == "SEA") sysType = DuctSystemType.SEA;
+
+            double wClamped = Math.Max(100.0, widthMm);
+            double hClamped = Math.Max(100.0, heightMm);
+            double dClamped = Math.Max(100.0, diaMm > 10.0 ? diaMm : widthMm);
+            double planW = isRound ? dClamped : wClamped;
+            double planH = isRound ? dClamped : hClamped;
+
+            try
+            {
+                using (DocumentLock dl = doc.LockDocument())
+                {
+                    DuctBlockLibraryService.EnsureDuctLayers(db);
+                    DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+                    if (!isRound && useSquareVanes)
+                    {
+                        string sqBlk;
+                        string sqPath = DuctBlockLibraryService.EnsureSquareElbow90Dwg(planW, 100.0, out sqBlk);
+                        DuctBlockLibraryService.EnsureBlockLoaded(db, sqPath, sqBlk);
+                    }
+
+                    // Kiểm tra điểm đầu có bắt dính ống gió chính hiện hữu không:
+                    // - Cuối ống gió vuông thẳng (|dir . uMain| > 0.72) + nhánh Tròn/Flex -> Đầu nối Vuông→Tròn (RECT2ROUND)
+                    // - Rẽ nhánh ngang từ thân ống chính -> Gót giày BKVN 45° (SHOETAP_R2C / SHOETAP_RECT / SADDLE45_ROUND)
+                    MainDuctSnapInfo snappedMain = TryFindNearbyMainDuct(db, new Point3d(pts3d[0].X, pts3d[0].Y, 0.0));
+                    List<Point3d> workPts = new List<Point3d>(pts3d);
+                    Point3d shoeEdgePt = Point3d.Origin;
+                    double shoeRot = 0.0;
+                    double shoeScaleY = 1.0;
+                    bool placeShoeTap = false;
+                    bool placeRect2Round = false;
+                    Point3d r2rStartPt = Point3d.Origin;
+                    double r2rRot = 0.0;
+                    double r2rLen = 260.0;
+                    Duct3DBlockSpec shoeSpec = null;
+
+                    if (snappedMain != null && workPts.Count >= 2)
+                    {
+                        Vector3d firstHoriz = new Vector3d(workPts[1].X - workPts[0].X, workPts[1].Y - workPts[0].Y, 0.0);
+                        if (firstHoriz.Length > 60.0)
+                        {
+                            Vector3d uMain = snappedMain.MainDir;
+                            double alignDot = firstHoriz.GetNormal().DotProduct(uMain);
+                            if (!snappedMain.IsMainRound && isRound && Math.Abs(alignDot) > 0.72)
+                            {
+                                // Cuối ống gió vuông thẳng -> chèn Đầu nối Vuông → Tròn (RECT2ROUND)
+                                Vector3d r2rDir = alignDot >= 0.0 ? uMain : -uMain;
+                                r2rStartPt = new Point3d(workPts[0].X, workPts[0].Y, 0.0);
+                                r2rRot = Math.Atan2(r2rDir.Y, r2rDir.X);
+                                r2rLen = Math.Max(220.0, Math.Min(400.0, snappedMain.MainW * 0.55));
+                                Point3d r2rOutPt = r2rStartPt + r2rDir * r2rLen;
+                                placeRect2Round = true;
+                                workPts[0] = new Point3d(r2rOutPt.X, r2rOutPt.Y, workPts[0].Z);
+                            }
+                            else
+                            {
+                                // Rẽ nhánh từ thân ống chính -> Gót giày BKVN 45°
+                                shoeSpec = ResolveMatchingShoeTapSpec(snappedMain.IsMainRound, isRound, snappedMain.MainW, planW, snappedMain.MainH);
+                                Vector3d uLeft = new Vector3d(-uMain.Y, uMain.X, 0.0);
+                                double sideDot = firstHoriz.DotProduct(uLeft);
+                                double sideSign = sideDot >= 0.0 ? 1.0 : -1.0;
+                                Vector3d branchNormal = uLeft * sideSign;
+
+                                shoeEdgePt = snappedMain.OnAxisPt + branchNormal * (snappedMain.MainW * 0.5);
+                                double neckLen = shoeSpec != null ? shoeSpec.L : (0.7 * planW);
+                                Point3d shoeOutPt = shoeEdgePt + branchNormal * neckLen;
+
+                                shoeRot = snappedMain.MainRot;
+                                shoeScaleY = shoeSpec != null ? (sideSign >= 0.0 ? 1.0 : -1.0) : (sideSign * (planW / 1000.0));
+                                placeShoeTap = true;
+
+                                workPts[0] = new Point3d(shoeOutPt.X, shoeOutPt.Y, workPts[0].Z);
+                                if (shoeSpec != null)
+                                {
+                                    string spPath = Duct3DBlockLibraryService.EnsureSingleSpecDwg(shoeSpec);
+                                    DuctBlockLibraryService.EnsureBlockLoaded(db, spPath, shoeSpec.BlockName);
+                                }
+                            }
+                        }
+                    }
+
+                    string sysLayer = SmacnaStandards.GetSystemLayerName(sysType);
+
+                    if (isFlex)
+                    {
+                        Point3d origin2d = new Point3d(workPts[0].X, workPts[0].Y, 0.0);
+                        List<Point2d> localPts = new List<Point2d>(workPts.Count);
+                        double minZ = workPts[0].Z;
+                        for (int i = 0; i < workPts.Count; i++)
+                        {
+                            if (workPts[i].Z < minZ) minZ = workPts[i].Z;
+                            localPts.Add(new Point2d(workPts[i].X - origin2d.X, workPts[i].Y - origin2d.Y));
+                        }
+
+                        string flexBlkName;
+                        double totalLenMm;
+                        string flexPath = DuctBlockLibraryService.EnsurePolylineFlexDwg(localPts, dClamped, out flexBlkName, out totalLenMm);
+                        ObjectId btrId = DuctBlockLibraryService.EnsureBlockLoaded(db, flexPath, flexBlkName);
+                        if (btrId.IsNull)
+                        {
+                            message = "Không nạp được Block ống gió mềm.";
+                            return false;
+                        }
+
+                        using (Transaction tr = db.TransactionManager.StartTransaction())
+                        {
+                            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                            if (placeRect2Round && bt.Has(DuctBlockLibraryService.BlkRect2Round))
+                            {
+                                BlockReference brR2R = new BlockReference(r2rStartPt, bt[DuctBlockLibraryService.BlkRect2Round]);
+                                brR2R.Rotation = r2rRot;
+                                brR2R.ScaleFactors = new Scale3d(r2rLen / 1000.0, snappedMain.MainW / 1000.0, 1.0);
+                                brR2R.Layer = sysLayer;
+                                ms.AppendEntity(brR2R);
+                                tr.AddNewlyCreatedDBObject(brR2R, true);
+
+                                DuctMetadata r2rMeta = new DuctMetadata
+                                {
+                                    PartType = "RECT2ROUND",
+                                    SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                    Shape = "RECT",
+                                    W1 = snappedMain.MainW,
+                                    H1 = snappedMain.MainH,
+                                    W2 = dClamped,
+                                    H2 = dClamped,
+                                    LengthMm = r2rLen,
+                                    Flange = "TDC",
+                                    BopMm = snappedMain.BopMm
+                                };
+                                DuctMetadata.AttachToEntity(tr, db, brR2R, r2rMeta);
+                            }
+                            else if (placeShoeTap)
+                            {
+                                string shoeBlkName = shoeSpec != null ? shoeSpec.BlockName : DuctBlockLibraryService.BlkRectShoeTap;
+                                if (bt.Has(shoeBlkName))
+                                {
+                                    BlockReference brShoe = new BlockReference(shoeEdgePt, bt[shoeBlkName]);
+                                    brShoe.Rotation = shoeRot;
+                                    brShoe.ScaleFactors = shoeSpec != null
+                                        ? new Scale3d(1.0, shoeScaleY, 1.0)
+                                        : new Scale3d(dClamped / 1000.0, shoeScaleY, 1.0);
+                                    brShoe.Layer = sysLayer;
+                                    ms.AppendEntity(brShoe);
+                                    tr.AddNewlyCreatedDBObject(brShoe, true);
+
+                                    DuctMetadata shoeMeta = new DuctMetadata
+                                    {
+                                        PartType = shoeSpec != null ? shoeSpec.Kind : "SHOETAP",
+                                        SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                        Shape = snappedMain.IsMainRound ? "ROUND" : "RECT",
+                                        W1 = dClamped,
+                                        H1 = dClamped,
+                                        W2 = snappedMain.MainW,
+                                        H2 = snappedMain.MainH,
+                                        LengthMm = shoeSpec != null ? shoeSpec.L : (0.7 * dClamped),
+                                        AngleDeg = 45.0,
+                                        Flange = "C",
+                                        BopMm = workPts[0].Z
+                                    };
+                                    DuctMetadata.AttachToEntity(tr, db, brShoe, shoeMeta);
+                                }
+                            }
+
+                            BlockReference br = new BlockReference(origin2d, btrId);
+                            br.Rotation = 0.0;
+                            br.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                            br.Layer = sysLayer;
+                            ms.AppendEntity(br);
+                            tr.AddNewlyCreatedDBObject(br, true);
+
+                            DuctMetadata meta = new DuctMetadata
+                            {
+                                PartType = "FLEX",
+                                SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                Shape = "ROUND",
+                                W1 = dClamped,
+                                H1 = dClamped,
+                                LengthMm = totalLenMm,
+                                Flange = "Spiral",
+                                BopMm = minZ
+                            };
+                            DuctMetadata.AttachToEntity(tr, db, br, meta);
+                            AttachFlexCurvePathXData(tr, db, br, workPts, dClamped);
+                            tr.Commit();
+                        }
+
+                        doc.Editor.UpdateScreen();
+                        string connTxt = placeRect2Round ? " + Đầu nối Vuông→Tròn" : (placeShoeTap ? " + Gót giày 45°" : "");
+                        message = string.Format("Đã dựng Ống mềm Flex Ø{0:0} ({1}){2}.",
+                            dClamped, SmacnaStandards.GetSystemCode(sysType), connTxt);
+                        return true;
+                    }
+
+                    // Ống gió Vuông / Tròn: 1 đoạn thẳng = 1 Block liền (NoSplitSegments = true), không tự chèn Text
+                    DuctDesignConfig cfg = new DuctDesignConfig
+                    {
+                        SystemType = sysType,
+                        Shape = isRound ? DuctShape.Round : DuctShape.Rectangular,
+                        WidthMm = wClamped,
+                        HeightMm = hClamped,
+                        DiameterMm = dClamped,
+                        FlangeType = isRound ? DuctFlangeType.Spiral : DuctFlangeType.TDC,
+                        SegmentLengthMm = 1110.0,
+                        NoSplitSegments = true,
+                        Justification = DuctJustification.Center,
+                        ElbowStyle = useSquareVanes ? DuctElbowStyle.SquareVanes : DuctElbowStyle.RadiusStandard,
+                        BranchStyle = DuctBranchStyle.ShoeTap45,
+                        BopElevationMm = workPts[0].Z,
+                        HasInsulation = false,
+                        DrawLabel = false,
+                        DrawCenterline = false,
+                        ShowBopInLabel = false
+                    };
+
+                    List<ObjectId> createdIds = new List<ObjectId>();
+                    int segCount = 0;
+                    int riserCount = 0;
+                    int elbowCount = 0;
+                    int vElbowCount = 0;
+
+                    using (Transaction tr = db.TransactionManager.StartTransaction())
+                    {
+                        BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                        BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                        if (placeRect2Round && bt.Has(DuctBlockLibraryService.BlkRect2Round))
+                        {
+                            BlockReference brR2R = new BlockReference(r2rStartPt, bt[DuctBlockLibraryService.BlkRect2Round]);
+                            brR2R.Rotation = r2rRot;
+                            brR2R.ScaleFactors = new Scale3d(r2rLen / 1000.0, snappedMain.MainW / 1000.0, 1.0);
+                            brR2R.Layer = sysLayer;
+                            ms.AppendEntity(brR2R);
+                            tr.AddNewlyCreatedDBObject(brR2R, true);
+
+                            DuctMetadata r2rMeta = new DuctMetadata
+                            {
+                                PartType = "RECT2ROUND",
+                                SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                Shape = "RECT",
+                                W1 = snappedMain.MainW,
+                                H1 = snappedMain.MainH,
+                                W2 = planW,
+                                H2 = planW,
+                                LengthMm = r2rLen,
+                                Flange = "TDC",
+                                BopMm = snappedMain.BopMm
+                            };
+                            DuctMetadata.AttachToEntity(tr, db, brR2R, r2rMeta);
+                        }
+                        else if (placeShoeTap)
+                        {
+                            string shoeBlkName = shoeSpec != null ? shoeSpec.BlockName : DuctBlockLibraryService.BlkRectShoeTap;
+                            if (bt.Has(shoeBlkName))
+                            {
+                                BlockReference brShoe = new BlockReference(shoeEdgePt, bt[shoeBlkName]);
+                                brShoe.Rotation = shoeRot;
+                                brShoe.ScaleFactors = shoeSpec != null
+                                    ? new Scale3d(1.0, shoeScaleY, 1.0)
+                                    : new Scale3d(planW / 1000.0, shoeScaleY, 1.0);
+                                brShoe.Layer = sysLayer;
+                                ms.AppendEntity(brShoe);
+                                tr.AddNewlyCreatedDBObject(brShoe, true);
+
+                                DuctMetadata shoeMeta = new DuctMetadata
+                                {
+                                    PartType = shoeSpec != null ? shoeSpec.Kind : "SHOETAP",
+                                    SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                    Shape = snappedMain.IsMainRound ? "ROUND" : "RECT",
+                                    W1 = planW,
+                                    H1 = planH,
+                                    W2 = snappedMain.MainW,
+                                    H2 = snappedMain.MainH,
+                                    LengthMm = shoeSpec != null ? shoeSpec.L : (0.7 * planW),
+                                    AngleDeg = 45.0,
+                                    Flange = cfg.FlangeType.ToString(),
+                                    BopMm = workPts[0].Z
+                                };
+                                DuctMetadata.AttachToEntity(tr, db, brShoe, shoeMeta);
+                            }
+                        }
+
+                        // Phân loại từng đoạn: 0=Ngang, 1=Đứng, 2=Nghiêng 3D
+                        int nSeg = workPts.Count - 1;
+                        int[] segType = new int[nSeg];
+                        Vector3d[] dirs3d = new Vector3d[nSeg];
+                        Vector3d[] hDirs = new Vector3d[nSeg];
+                        double[] trimStart3d = new double[nSeg];
+                        double[] trimEnd3d = new double[nSeg];
+
+                        for (int i = 0; i < nSeg; i++)
+                        {
+                            Vector3d dv = workPts[i + 1] - workPts[i];
+                            double hLen = Math.Sqrt(dv.X * dv.X + dv.Y * dv.Y);
+                            double dz = Math.Abs(dv.Z);
+                            double len3 = dv.Length;
+                            if (len3 < 30.0)
+                            {
+                                segType[i] = -1;
+                                dirs3d[i] = new Vector3d(0.0, 0.0, 0.0);
+                                hDirs[i] = new Vector3d(0.0, 0.0, 0.0);
+                            }
+                            else if (dz >= 40.0 && hLen < 60.0)
+                            {
+                                segType[i] = 1; // Trục đứng
+                                dirs3d[i] = new Vector3d(0.0, 0.0, dv.Z >= 0.0 ? 1.0 : -1.0);
+                                hDirs[i] = new Vector3d(0.0, 0.0, 0.0);
+                            }
+                            else if (dz >= 40.0 && hLen >= 60.0)
+                            {
+                                segType[i] = 2; // Ống nghiêng 3D
+                                dirs3d[i] = dv / len3;
+                                hDirs[i] = new Vector3d(dv.X / hLen, dv.Y / hLen, 0.0);
+                            }
+                            else
+                            {
+                                segType[i] = 0; // Ống ngang
+                                dirs3d[i] = new Vector3d(dv.X / hLen, dv.Y / hLen, 0.0);
+                                hDirs[i] = dirs3d[i];
+                            }
+                        }
+
+                        // Chèn Co ngang (90°/45°) và Co đứng / Co lơi đứng 45° tại các đỉnh giao nhau
+                        double rInVert = Math.Max(80.0, planH * 0.35);
+                        double rMidVert = rInVert + planH * 0.5;
+
+                        for (int i = 0; i < nSeg - 1; i++)
+                        {
+                            if (segType[i] < 0 || segType[i + 1] < 0) continue;
+
+                            if (segType[i] == 0 && segType[i + 1] == 0)
+                            {
+                                // Chuyển hướng ngang: Co 90° (bo tròn / vuông có lá) hoặc Co lơi 45°
+                                double dot = Math.Max(-1.0, Math.Min(1.0, hDirs[i].DotProduct(hDirs[i + 1])));
+                                double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
+                                if (turnDeg >= 22.0 && turnDeg <= 125.0)
+                                {
+                                    bool is45 = turnDeg < 67.5;
+                                    double sb = GetElbowSetbackMm(cfg, is45);
+                                    trimEnd3d[i] = sb;
+                                    trimStart3d[i + 1] = sb;
+                                    cfg.BopElevationMm = workPts[i + 1].Z;
+                                    Point3d v2d = new Point3d(workPts[i + 1].X, workPts[i + 1].Y, 0.0);
+                                    InsertElbowFitting(tr, db, v2d, hDirs[i], hDirs[i + 1], cfg, is45, createdIds);
+                                    elbowCount++;
+                                }
+                            }
+                            else
+                            {
+                                // Chuyển hướng đứng hoặc nghiêng (Ngang<->Đứng, Ngang<->Nghiêng, Đứng<->Nghiêng)
+                                double dot3 = Math.Max(-1.0, Math.Min(1.0, dirs3d[i].DotProduct(dirs3d[i + 1])));
+                                double turnRad = Math.Acos(dot3);
+                                double turnDeg = turnRad * 180.0 / Math.PI;
+                                if (turnDeg >= 15.0 && turnDeg <= 125.0)
+                                {
+                                    bool isV45 = turnDeg < 67.5;
+                                    double vSb = rMidVert * Math.Tan(turnRad * 0.5);
+                                    trimEnd3d[i] = vSb;
+                                    trimStart3d[i + 1] = vSb;
+
+                                    if (bt.Has(DuctBlockLibraryService.BlkRiserShaft))
+                                    {
+                                        Point3d vPt = workPts[i + 1];
+                                        BlockReference brV = new BlockReference(new Point3d(vPt.X, vPt.Y, 0.0), bt[DuctBlockLibraryService.BlkRiserShaft]);
+                                        Vector3d refH = hDirs[i].Length > 0.5 ? hDirs[i] : (hDirs[i + 1].Length > 0.5 ? hDirs[i + 1] : Vector3d.XAxis);
+                                        brV.Rotation = Math.Atan2(refH.Y, refH.X);
+                                        brV.ScaleFactors = new Scale3d(Math.Max(0.1, vSb / 500.0), planW / 1000.0, 1.0);
+                                        brV.Layer = sysLayer;
+                                        ms.AppendEntity(brV);
+                                        tr.AddNewlyCreatedDBObject(brV, true);
+
+                                        DuctMetadata vMeta = new DuctMetadata
+                                        {
+                                            PartType = isV45 ? "VERT_ELBOW45" : "VERT_ELBOW90",
+                                            SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                            Shape = isRound ? "ROUND" : "RECT",
+                                            W1 = planW,
+                                            H1 = planH,
+                                            W2 = planW,
+                                            H2 = planH,
+                                            LengthMm = vSb,
+                                            AngleDeg = turnDeg,
+                                            Flange = cfg.FlangeType.ToString(),
+                                            BopMm = vPt.Z
+                                        };
+                                        DuctMetadata.AttachToEntity(tr, db, brV, vMeta);
+                                        string slopePayload = string.Format(CultureInfo.InvariantCulture,
+                                            "{0:0.####}|{1:0.####}|{2:0.####}|{3:0.####}|{4:0.####}|{5:0.####}|{6:0.##}|{7}",
+                                            dirs3d[i].X, dirs3d[i].Y, dirs3d[i].Z,
+                                            dirs3d[i + 1].X, dirs3d[i + 1].Y, dirs3d[i + 1].Z,
+                                            rInVert, useSquareVanes && !isV45 ? "SQ" : "RAD");
+                                        AttachSlopeZData(tr, db, brV, slopePayload);
+                                        vElbowCount++;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dựng từng đoạn thẳng ngang / đứng / nghiêng 3D sau khi đã trừ setback chuẩn
+                        for (int i = 0; i < nSeg; i++)
+                        {
+                            if (segType[i] < 0) continue;
+                            Point3d p1 = workPts[i] + dirs3d[i] * trimStart3d[i];
+                            Point3d p2 = workPts[i + 1] - dirs3d[i] * trimEnd3d[i];
+                            if ((p2 - p1).DotProduct(dirs3d[i]) < 25.0) continue;
+
+                            if (segType[i] == 1)
+                            {
+                                double dz = Math.Abs(p2.Z - p1.Z);
+                                double zMin = Math.Min(p1.Z, p2.Z);
+                                if (bt.Has(DuctBlockLibraryService.BlkRiserShaft))
+                                {
+                                    // Căn hướng xoay trục đứng trùng hướng ống ngang liền kề để khớp mặt W x H 100%!
+                                    Vector3d refH = (i > 0 && hDirs[i - 1].Length > 0.5)
+                                        ? hDirs[i - 1]
+                                        : ((i + 1 < nSeg && hDirs[i + 1].Length > 0.5) ? hDirs[i + 1] : Vector3d.XAxis);
+                                    double rRot = Math.Atan2(refH.Y, refH.X);
+
+                                    BlockReference brR = new BlockReference(new Point3d(p1.X, p1.Y, 0.0), bt[DuctBlockLibraryService.BlkRiserShaft]);
+                                    brR.Rotation = rRot;
+                                    brR.ScaleFactors = new Scale3d(planH / 1000.0, planW / 1000.0, 1.0);
+                                    brR.Layer = sysLayer;
+                                    ms.AppendEntity(brR);
+                                    tr.AddNewlyCreatedDBObject(brR, true);
+
+                                    DuctMetadata rMeta = new DuctMetadata
+                                    {
+                                        PartType = "RISER",
+                                        SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                        Shape = isRound ? "ROUND" : "RECT",
+                                        W1 = planH,
+                                        H1 = planW,
+                                        W2 = planH,
+                                        H2 = planW,
+                                        LengthMm = dz,
+                                        Flange = cfg.FlangeType.ToString(),
+                                        BopMm = zMin
+                                    };
+                                    DuctMetadata.AttachToEntity(tr, db, brR, rMeta);
+                                    riserCount++;
+                                }
+                            }
+                            else if (segType[i] == 2)
+                            {
+                                // Đoạn ống nghiêng 3D (SLOPED): lưu Z1|Z2 vào XData NTT_HVAC_SLOPE_Z
+                                Point3d a2d = new Point3d(p1.X, p1.Y, 0.0);
+                                Point3d b2d = new Point3d(p2.X, p2.Y, 0.0);
+                                double hLen = a2d.DistanceTo(b2d);
+                                if (hLen >= 25.0)
+                                {
+                                    string blkStraight = isRound
+                                        ? DuctBlockLibraryService.BlkRoundStraight
+                                        : (cfg.FlangeType == DuctFlangeType.TDC ? DuctBlockLibraryService.BlkRectStraightTdc : DuctBlockLibraryService.BlkRectStraightC);
+                                    if (bt.Has(blkStraight))
+                                    {
+                                        BlockReference brSl = new BlockReference(a2d, bt[blkStraight]);
+                                        brSl.Rotation = Math.Atan2(b2d.Y - a2d.Y, b2d.X - a2d.X);
+                                        brSl.ScaleFactors = new Scale3d(hLen / 1000.0, planW / 1000.0, 1.0);
+                                        brSl.Layer = sysLayer;
+                                        ms.AppendEntity(brSl);
+                                        tr.AddNewlyCreatedDBObject(brSl, true);
+
+                                        DuctMetadata slMeta = new DuctMetadata
+                                        {
+                                            PartType = "SLOPED",
+                                            SystemCode = SmacnaStandards.GetSystemCode(sysType),
+                                            Shape = isRound ? "ROUND" : "RECT",
+                                            W1 = planW,
+                                            H1 = planH,
+                                            W2 = planW,
+                                            H2 = planH,
+                                            LengthMm = hLen,
+                                            Flange = cfg.FlangeType.ToString(),
+                                            BopMm = p1.Z
+                                        };
+                                        DuctMetadata.AttachToEntity(tr, db, brSl, slMeta);
+                                        AttachSlopeZData(tr, db, brSl, string.Format(CultureInfo.InvariantCulture, "{0:0.##}|{1:0.##}", p1.Z, p2.Z));
+                                        segCount++;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                Point3d a2d = new Point3d(p1.X, p1.Y, 0.0);
+                                Point3d b2d = new Point3d(p2.X, p2.Y, 0.0);
+                                cfg.BopElevationMm = p1.Z;
+                                InsertStraightDuctRun(tr, db, a2d, b2d, cfg, createdIds);
+                                segCount++;
+                            }
+                        }
+
+                        tr.Commit();
+                    }
+
+                    doc.Editor.UpdateScreen();
+                    string connInfo = placeRect2Round ? ", + Đầu nối Vuông→Tròn" : (placeShoeTap ? ", + Gót giày 45°" : "");
+                    message = string.Format("Đã dựng Ống gió {0} {1} ({2} đoạn, {3} co ngang, {4} co đứng/lơi, {5} trục đứng{6}).",
+                        SmacnaStandards.GetSystemCode(sysType),
+                        isRound ? ("Ø" + dClamped.ToString("0")) : (wClamped.ToString("0") + "x" + hClamped.ToString("0")),
+                        segCount, elbowCount, vElbowCount, riserCount, connInfo);
+                    return true;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                message = "Lỗi dựng ống gió 3D: " + ex.Message;
+                return false;
             }
         }
 

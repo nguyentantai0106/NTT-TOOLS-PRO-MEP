@@ -35,9 +35,198 @@ namespace TaiAiAddin.Services
 
         public static List<Lod300Part> BuildPartsByBlockName(string blockName)
         {
+            if (string.IsNullOrEmpty(blockName)) return null;
+            string up = blockName.ToUpperInvariant();
+            if (up.StartsWith("NTT-3D-CANVAS-"))
+            {
+                return BuildFcuCanvasParts(up);
+            }
+            if (up.StartsWith("NTT-3D-SPLENUM-"))
+            {
+                return BuildFcuSupplyPlenumParts(up);
+            }
+            if (up.StartsWith("NTT-3D-PLENUM-"))
+            {
+                return BuildFcuPlenumParts(up);
+            }
             Duct3DBlockSpec spec = FindSpecByBlockName(blockName);
             if (spec == null) return null;
             return BuildParts(spec);
+        }
+
+        private static List<Lod300Part> BuildFcuCanvasParts(string bUpper)
+        {
+            // Format: NTT-3D-CANVAS-{W}X{H}-L{L}
+            double wMm = 800.0, hMm = 200.0, lMm = 150.0;
+            try
+            {
+                string[] tok = bUpper.Split('-');
+                for (int i = 0; i < tok.Length; i++)
+                {
+                    if (tok[i].Contains("X"))
+                    {
+                        string[] wh = tok[i].Split('X');
+                        double tw, th;
+                        if (wh.Length >= 2 &&
+                            double.TryParse(wh[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tw) &&
+                            double.TryParse(wh[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out th))
+                        {
+                            wMm = tw; hMm = th;
+                        }
+                    }
+                    else if (tok[i].StartsWith("L") && tok[i].Length > 1)
+                    {
+                        double tl;
+                        if (double.TryParse(tok[i].Substring(1), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tl))
+                            lMm = tl;
+                    }
+                }
+            }
+            catch { }
+
+            double w = Math.Max(0.10, wMm / 1000.0);
+            double h = Math.Max(0.08, hMm / 1000.0);
+            double l = Math.Max(0.08, lMm / 1000.0);
+            double flThk = 0.022;
+            double flExt = 0.025;
+
+            List<Lod300Part> parts = new List<Lod300Part>();
+            // 2 khung bích TDC đầu vào & đầu ra
+            AddBox(parts, flThk * 0.5, 0.0, h * 0.5, flThk, w + flExt * 2.0, h + flExt * 2.0, ColFlange);
+            AddBox(parts, l - flThk * 0.5, 0.0, h * 0.5, flThk, w + flExt * 2.0, h + flExt * 2.0, ColFlange);
+            // Thân vải bạt chống cháy xám đen + 2 nếp gấp gân giữa
+            double midL = Math.Max(0.03, l - flThk * 2.0);
+            AddBox(parts, l * 0.5, 0.0, h * 0.5, midL, Math.Max(0.04, w - 0.016), Math.Max(0.04, h - 0.016), "#334155");
+            AddBox(parts, l * 0.38, 0.0, h * 0.5, 0.014, w + 0.006, h + 0.006, "#1E293B");
+            AddBox(parts, l * 0.62, 0.0, h * 0.5, 0.014, w + 0.006, h + 0.006, "#1E293B");
+            return parts;
+        }
+
+        private static List<Lod300Part> BuildFcuSupplyPlenumParts(string bUpper)
+        {
+            // Format: NTT-3D-SPLENUM-{W}X{H}-D{D}-O{OW}X{OH}
+            double wMm = 1100.0, hMm = 250.0, dMm = 320.0, owMm = 500.0, ohMm = 250.0;
+            try
+            {
+                string[] tok = bUpper.Split('-');
+                for (int i = 0; i < tok.Length; i++)
+                {
+                    if (tok[i].StartsWith("O") && tok[i].Contains("X"))
+                    {
+                        string[] owh = tok[i].Substring(1).Split('X');
+                        double tow, toh;
+                        if (owh.Length >= 2 &&
+                            double.TryParse(owh[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tow) &&
+                            double.TryParse(owh[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out toh))
+                        {
+                            owMm = tow; ohMm = toh;
+                        }
+                    }
+                    else if (tok[i].Contains("X"))
+                    {
+                        string[] wh = tok[i].Split('X');
+                        double tw, th;
+                        if (wh.Length >= 2 &&
+                            double.TryParse(wh[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tw) &&
+                            double.TryParse(wh[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out th))
+                        {
+                            wMm = tw; hMm = th;
+                        }
+                    }
+                    else if (tok[i].StartsWith("D") && tok[i].Length > 1)
+                    {
+                        double td;
+                        if (double.TryParse(tok[i].Substring(1), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out td))
+                            dMm = td;
+                    }
+                }
+            }
+            catch { }
+
+            double w = Math.Max(0.25, wMm / 1000.0);
+            double h = Math.Max(0.14, hMm / 1000.0);
+            double dep = Math.Max(0.18, dMm / 1000.0);
+            double ow = Math.Max(0.15, Math.Min(w, owMm / 1000.0));
+            double oh = Math.Max(0.12, Math.Min(h, ohMm / 1000.0));
+            double collarL = 0.045;
+            double bodyDep = Math.Max(0.14, dep - collarL);
+            double yShift = 0.0;
+            if (bUpper.EndsWith("-L")) yShift = 0.5 * (w - ow);
+            else if (bUpper.EndsWith("-R")) yShift = -0.5 * (w - ow);
+
+            List<Lod300Part> parts = new List<Lod300Part>();
+            AddBox(parts, bodyDep * 0.5, 0.0, h * 0.5, bodyDep, w, h, ColGalv);
+            AddBox(parts, 0.012, 0.0, h * 0.5, 0.024, w + 0.045, h + 0.045, ColFlange);
+            AddBox(parts, bodyDep + collarL * 0.5, yShift, h * 0.5, collarL, ow, oh, ColGalv);
+            AddBox(parts, dep - 0.011, yShift, h * 0.5, 0.022, ow + 0.045, oh + 0.045, ColFlange);
+            return parts;
+        }
+
+        private static List<Lod300Part> BuildFcuPlenumParts(string bUpper)
+        {
+            // Format: NTT-3D-PLENUM-{W}X{H}-D{D}-FA{FA}
+            double wMm = 900.0, hMm = 220.0, dMm = 300.0, faMm = 150.0;
+            try
+            {
+                string[] tok = bUpper.Split('-');
+                for (int i = 0; i < tok.Length; i++)
+                {
+                    if (tok[i].Contains("X"))
+                    {
+                        string[] wh = tok[i].Split('X');
+                        double tw, th;
+                        if (wh.Length >= 2 &&
+                            double.TryParse(wh[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tw) &&
+                            double.TryParse(wh[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out th))
+                        {
+                            wMm = tw; hMm = th;
+                        }
+                    }
+                    else if (tok[i].StartsWith("D") && tok[i].Length > 1)
+                    {
+                        double td;
+                        if (double.TryParse(tok[i].Substring(1), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out td))
+                            dMm = td;
+                    }
+                    else if (tok[i].StartsWith("FA") && tok[i].Length > 2)
+                    {
+                        double tfa;
+                        if (double.TryParse(tok[i].Substring(2), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out tfa))
+                            faMm = tfa;
+                    }
+                }
+            }
+            catch { }
+
+            bool isCompact = bUpper.Contains("COMPACT");
+            double w = Math.Max(0.25, wMm / 1000.0);
+            double h = Math.Max(0.12, hMm / 1000.0);
+            double dep = Math.Max(0.16, dMm / 1000.0);
+            double fa = (!isCompact && faMm > 10.0) ? Math.Min(faMm / 1000.0, h - 0.02) : 0.0;
+            double rearW = Math.Max(0.20, w * 0.55);
+            double rearH = Math.Max(0.12, h * 0.78);
+            double rearL = 0.060;
+
+            List<Lod300Part> parts = new List<Lod300Part>();
+            // Thân hộp Plenum hồi (tôn -> Studio tự tô màu cam hệ RA) + Bích TDC nối cổ FCU
+            AddBox(parts, dep * 0.5, 0.0, h * 0.5, dep, w, h, ColGalv);
+            AddBox(parts, 0.012, 0.0, h * 0.5, 0.024, w + 0.04, h + 0.04, ColFlange);
+            // Miệng hồi đáy tối màu
+            AddBox(parts, dep * 0.5, 0.0, -0.003, dep * 0.65, w * 0.72, 0.006, "#1E293B");
+            if (!isCompact)
+            {
+                // Cổ nối hồi phía sau + lòng miệng gió
+                AddBox(parts, dep + rearL * 0.5, 0.0, h * 0.5, rearL, rearW, rearH, ColGalv);
+                AddBox(parts, dep + rearL + 0.004, 0.0, h * 0.5, 0.008, rearW + 0.036, rearH + 0.036, ColFlange);
+                AddBox(parts, dep + rearL + 0.008, 0.0, h * 0.5, 0.004, rearW - 0.02, rearH - 0.02, "#0F172A");
+                // Cổ gió tươi Ø150 bên hông +Y (= phía -X của FCU, né hộp điện) màu xanh lá FAD
+                if (fa > 0.02)
+                {
+                    AddCyl(parts, dep * 0.5, w * 0.5, h * 0.5, dep * 0.5, w * 0.5 + 0.070, h * 0.5, fa * 0.5, "#00E676", 16);
+                    AddCyl(parts, dep * 0.5, w * 0.5 + 0.056, h * 0.5, dep * 0.5, w * 0.5 + 0.068, h * 0.5, fa * 0.54, ColFlange, 16);
+                }
+            }
+            return parts;
         }
 
         public static List<Lod300Part> BuildParts(Duct3DBlockSpec s)

@@ -16,6 +16,41 @@ namespace TaiAiAddin.Models
         HotDipGalvanized = 2 // Mạ kẽm nhúng nóng (HDG)
     }
 
+    public enum CableTrayZOffsetKind
+    {
+        Z45, // Phụ kiện chữ Z góc 45° (vát 45° liền khối)
+        Z90  // Phụ kiện chữ Z góc 90° (2 co đứng 90° + đoạn đứng)
+    }
+
+    public class CableTrayXDataInfo
+    {
+        public string HandleHex { get; set; }
+        public CableTrayType Type { get; set; }
+        public double WidthMm { get; set; }
+        public double HeightMm { get; set; }
+        public double Z1Mm { get; set; }
+        public double Z2Mm { get; set; }
+        public string FittingKind { get; set; }
+        public string BlockName { get; set; }
+        public double StartX { get; set; }
+        public double StartY { get; set; }
+        public double EndX { get; set; }
+        public double EndY { get; set; }
+        public bool HasXData { get; set; }
+        public CableTrayParams RawParams { get; set; }
+    }
+
+    public class CableTrayZOffsetDialogResult
+    {
+        public bool Confirmed { get; set; }
+        public bool RequestRescan { get; set; }
+        public CableTrayZOffsetKind Kind { get; set; }
+        public double Z1Mm { get; set; }
+        public double Z2Mm { get; set; }
+        public bool AutoTrimSegments { get; set; }
+        public bool AddTextAnnotation { get; set; }
+    }
+
     public class CableTrayParams
     {
         public CableTrayType Type { get; set; }

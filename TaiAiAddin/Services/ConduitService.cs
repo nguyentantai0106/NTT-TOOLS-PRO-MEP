@@ -1470,9 +1470,14 @@ namespace TaiAiAddin.Services
             double rot = Math.Atan2(inwardDir.Y, inwardDir.X);
             Point3d socketMouthPt = tmcHit.OuterEdgePt + tmcHit.OutwardDir * (lFlange + lSock);
 
-            // Đồng bộ cao độ kết nối vào đúng vị trí H/2 của thành máng (VD: máng EL +3.20m, H=100 -> ống & đầu nối ở EL +3.25m)
+            // Đồng bộ cao độ kết nối:
+            // - Với thành Máng cáp TMC (MainHeight > 10mm): nâng tâm đầu nối lên đúng giữa thành H/2 (VD EL +3.20m, H=100 -> +3.25m).
+            // - Với Hộp vuông PullBox (MainHeight <= 10mm): giữ nguyên đúng cốt tâm hộp/ống (KHÔNG cộng thừa +50mm gây tụt ống!).
             ConduitParams connParamsAtMid = p.Clone();
-            connParamsAtMid.ElevationText = ComputeTrayMidHeightElevationText(tmcHit.ElevationText, tmcHit.MainHeight);
+            if (tmcHit.MainHeight > 10.0)
+                connParamsAtMid.ElevationText = ComputeTrayMidHeightElevationText(tmcHit.ElevationText, tmcHit.MainHeight);
+            else if (!string.IsNullOrEmpty(tmcHit.ElevationText))
+                connParamsAtMid.ElevationText = tmcHit.ElevationText;
 
             using (DocumentLock docLock = doc.LockDocument())
             {
@@ -7228,6 +7233,301 @@ namespace TaiAiAddin.Services
             }
 
             ed.WriteMessage(string.Format("\n[BOQ ỐNG ĐIỆN] Đã xuất bảng thống kê gồm {0} hạng mục thành công!\n", sorted.Count));
+        }
+
+        private static string FormatElevMeters(double zMm)
+        {
+            double m = zMm / 1000.0;
+            return (m >= 0.0 ? "+" : "") + m.ToString("0.00", CultureInfo.InvariantCulture) + "m";
+        }
+
+        private static void InsertSlopedZOffsetExact(
+            Document doc,
+            Point3d p1,
+            Point3d p2,
+            ConduitParams p)
+        {
+            int d = ConduitParams.NormalizeDiameterForMaterial(p.DiameterMm, p.Material);
+            double r = d / 2.0;
+            double ri = Math.Max(1.0, r - 1.8);
+            Point3d startWcs = new Point3d(p1.X, p1.Y, 0.0);
+            Point3d endWcs = new Point3d(p2.X, p2.Y, 0.0);
+            Vector3d dv = endWcs - startWcs;
+            double planLen = dv.Length;
+            if (planLen < 20.0) return;
+            Vector3d uDir = dv / planLen;
+            double absDz = Math.Abs(p2.Z - p1.Z);
+            double trueLenMm = Math.Sqrt(planLen * planLen + absDz * absDz);
+
+            string lay = GetPipeLayer(p);
+            string runId = Guid.NewGuid().ToString("N").Substring(0, 8);
+            string blkName = string.Format("NTT_DaZ_D{0}_{1}", d, runId);
+            double rot = Math.Atan2(uDir.Y, uDir.X);
+
+            using (DocumentLock docLock = doc.LockDocument())
+            using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                EnsureAllConduitLayers(doc.Database, tr);
+                BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                bt.UpgradeOpen();
+                BlockTableRecord btr = new BlockTableRecord();
+                btr.Name = blkName;
+                btr.Origin = Point3d.Origin;
+                ObjectId btrId = bt.Add(btr);
+                tr.AddNewlyCreatedDBObject(btr, true);
+
+                Line[] lines = new Line[]
+                {
+                    new Line(new Point3d(0, r, 0), new Point3d(planLen, r, 0)),
+                    new Line(new Point3d(0, -r, 0), new Point3d(planLen, -r, 0)),
+                    new Line(new Point3d(0, ri, 0), new Point3d(planLen, ri, 0)),
+                    new Line(new Point3d(0, -ri, 0), new Point3d(planLen, -ri, 0)),
+                    new Line(new Point3d(0, 0, 0), new Point3d(planLen, 0, 0)),
+                    new Line(new Point3d(planLen * 0.22, -r, 0), new Point3d(planLen * 0.32, r, 0)),
+                    new Line(new Point3d(planLen * 0.68, -r, 0), new Point3d(planLen * 0.78, r, 0)),
+                    new Line(new Point3d(planLen * 0.27, -r * 0.7, 0), new Point3d(planLen * 0.73, r * 0.7, 0))
+                };
+                string[] lays = new string[] { lay, lay, LayerConduitCenter, LayerConduitCenter, LayerConduitCenter, lay, lay, LayerConduitFit };
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    lines[i].Layer = lays[i];
+                    lines[i].Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                    btr.AppendEntity(lines[i]);
+                    tr.AddNewlyCreatedDBObject(lines[i], true);
+                }
+
+                BlockReference br = new BlockReference(startWcs, btrId);
+                br.Rotation = rot;
+                br.Layer = lay;
+                br.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                ms.AppendEntity(br);
+                tr.AddNewlyCreatedDBObject(br, true);
+
+                string dazExtra = string.Format("Z_OFFSET|Z1:{0}|Z2:{1}", FormatElevMeters(p1.Z), FormatElevMeters(p2.Z));
+                StampConduitXData(doc.Database, tr, br, p, trueLenMm, dazExtra);
+                tr.Commit();
+            }
+        }
+
+        private static bool TryInsertConduitBranchBox3(Document doc, Point3d wcs2d, Vector3d branchDir, ConduitParams p, List<ObjectId> createdIds)
+        {
+            Database db = doc.Database;
+            bool nearExistingConduit = false;
+            double mainRot = Math.Atan2(branchDir.Y, branchDir.X) + Math.PI * 0.5;
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in ms)
+                {
+                    Entity ent = tr.GetObject(id, OpenMode.ForRead, false) as Entity;
+                    if (ent == null || ent.IsErased) continue;
+                    string lu = (ent.Layer ?? "").ToUpperInvariant();
+                    if (!lu.Contains("MEP_ELEC_CONDUIT") && !lu.Contains("MEP_ELEC_FLEX") && !lu.Contains("MEP_ELEC_STEEL")) continue;
+                    try
+                    {
+                        Extents3d ext = ent.GeometricExtents;
+                        if (wcs2d.X >= ext.MinPoint.X - 60.0 && wcs2d.X <= ext.MaxPoint.X + 60.0 &&
+                            wcs2d.Y >= ext.MinPoint.Y - 60.0 && wcs2d.Y <= ext.MaxPoint.Y + 60.0)
+                        {
+                            nearExistingConduit = true;
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+                tr.Commit();
+            }
+
+            if (!nearExistingConduit) return false;
+            int d = ConduitParams.NormalizeDiameterForMaterial(p.DiameterMm, p.Material);
+            string boxBlk = GetRoundBoxBlockName(p.IsSteel, "3", d);
+            ObjectId boxBtrId = EnsureConduitBlockImported(db, boxBlk);
+            if (boxBtrId.IsNull) return false;
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                EnsureAllConduitLayers(db, tr);
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                BlockReference br = new BlockReference(wcs2d, boxBtrId);
+                br.Rotation = mainRot;
+                br.Layer = GetFitLayer(p);
+                br.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                ObjectId oid = ms.AppendEntity(br);
+                tr.AddNewlyCreatedDBObject(br, true);
+                StampConduitXData(db, tr, br, p, 0.0, "BOX3");
+                if (createdIds != null) createdIds.Add(oid);
+                tr.Commit();
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Dựng tuyến Ống Điện 3D (uPVC cứng / Ruột gà uPVC / Ống thép EMT-IMC / Ruột gà lõi thép FMC)
+        /// trực tiếp từ BIM 3D MEP STUDIO xuống AutoCAD (100% Block thư viện chuẩn SINO-VANLOCK / EMT-FMC,
+        /// tự chèn Đầu nối ren thành TMC hoặc Box chia ngã 3, không tự chèn Text nhãn).
+        /// </summary>
+        public static bool RouteConduit3DFromStudio(
+            List<Point3d> pts3d,
+            string conduitType,
+            int diamMm,
+            out string message)
+        {
+            message = "";
+            if (pts3d == null || pts3d.Count < 2)
+            {
+                message = "Cần ít nhất 2 điểm để vẽ ống điện 3D.";
+                return false;
+            }
+
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null)
+            {
+                message = "Không có bản vẽ AutoCAD nào đang mở.";
+                return false;
+            }
+
+            string tUp = (conduitType ?? "PvcRigid").Trim().ToUpperInvariant();
+            ConduitMaterial mat = (tUp == "STEELEMT" || tUp == "STEELIMC" || tUp == "STEELFMC")
+                ? ConduitMaterial.SteelEmt
+                : ConduitMaterial.Pvc;
+            ConduitKind kind = (tUp == "PVCFLEX" || tUp == "STEELFMC" || tUp == "FLEX")
+                ? ConduitKind.Flex
+                : ConduitKind.Rigid;
+
+            ConduitParams p = new ConduitParams
+            {
+                Material = mat,
+                Kind = kind,
+                DiameterMm = ConduitParams.NormalizeDiameterForMaterial(diamMm > 0 ? diamMm : 20, mat),
+                JunctionMode = ConduitJunctionMode.ElbowAndTee,
+                ClampKind = mat == ConduitMaterial.Pvc ? ConduitClampKind.ClipC_V280 : ConduitClampKind.Omega,
+                ElevationText = FormatElevMeters(pts3d[0].Z),
+                ClampSpacingM = 1.2,
+                StickLengthM = 2.92,
+                InsertCouplings = false,
+                InsertClamps = true,
+                AddAnnotations = false,
+                FlexBendFactor = 3.0,
+                FlexSmoothSpline = (kind == ConduitKind.Flex)
+            };
+
+            try
+            {
+                List<Point3d> workPts = new List<Point3d>(pts3d);
+                List<ObjectId> createdIds = new List<ObjectId>();
+                bool placedTmcConn = false;
+                bool placedBranchBox = false;
+                int horizRuns = 0;
+                int vertRuns = 0;
+                int slopeRuns = 0;
+
+                using (DocumentLock dl = doc.LockDocument())
+                {
+                    Point3d p0_2d = new Point3d(workPts[0].X, workPts[0].Y, 0.0);
+                    List<CachedSquareBox> sqBoxes = ScanAllSquareBoxes(doc.Database, false);
+                    DetectedBoxPortHit boxHit = FindBestSquareBoxPortHit(sqBoxes, p0_2d, p.DiameterMm);
+                    DetectedTmcEdgeHit tmcHit = (boxHit == null) ? TryDetectTmcEdgeAtPoint(doc.Database, p0_2d) : null;
+                    if (boxHit != null)
+                    {
+                        boxHit.ElevationText = p.ElevationText;
+                        Point3d sockPt = InsertSquareBoxPortConnector(doc, boxHit, p, createdIds);
+                        workPts[0] = new Point3d(sockPt.X, sockPt.Y, workPts[0].Z);
+                        placedTmcConn = true;
+                    }
+                    else if (tmcHit != null)
+                    {
+                        Point3d sockPt = InsertTmcEdgeConnector(doc, tmcHit, p, createdIds);
+                        workPts[0] = new Point3d(sockPt.X, sockPt.Y, workPts[0].Z);
+                        placedTmcConn = true;
+                    }
+                    else if (workPts.Count >= 2)
+                    {
+                        Vector3d d0 = new Vector3d(workPts[1].X - workPts[0].X, workPts[1].Y - workPts[0].Y, 0.0);
+                        if (d0.Length > 30.0)
+                            placedBranchBox = TryInsertConduitBranchBox3(doc, p0_2d, d0.GetNormal(), p, createdIds);
+                    }
+
+                    List<Point3d> curHoriz = new List<Point3d>();
+                    double curHorizZ = workPts[0].Z;
+                    curHoriz.Add(new Point3d(workPts[0].X, workPts[0].Y, 0.0));
+
+                    for (int i = 0; i < workPts.Count - 1; i++)
+                    {
+                        Point3d a = workPts[i];
+                        Point3d b = workPts[i + 1];
+                        double dx = b.X - a.X;
+                        double dy = b.Y - a.Y;
+                        double hLen = Math.Sqrt(dx * dx + dy * dy);
+                        double dz = Math.Abs(b.Z - a.Z);
+
+                        if (dz < 40.0)
+                        {
+                            if (hLen >= 15.0)
+                                curHoriz.Add(new Point3d(b.X, b.Y, 0.0));
+                        }
+                        else
+                        {
+                            // Đẩy đoạn ngang trước đó nếu có >= 2 điểm
+                            if (curHoriz.Count >= 2)
+                            {
+                                p.ElevationText = FormatElevMeters(curHorizZ);
+                                DrawConduitAlongPoints(doc, curHoriz, p, createdIds, true, true);
+                                horizRuns++;
+                            }
+
+                            if (hLen < 60.0)
+                            {
+                                // Trục đứng 90° (Lên / Xuống)
+                                Vector3d refDir = Vector3d.XAxis;
+                                if (curHoriz.Count >= 2)
+                                {
+                                    Vector3d lastV = curHoriz[curHoriz.Count - 1] - curHoriz[curHoriz.Count - 2];
+                                    if (lastV.Length > 1.0) refDir = lastV.GetNormal();
+                                }
+                                p.ElevationText = FormatElevMeters(b.Z);
+                                InsertElevationDropSymbol(doc, new Point3d(a.X, a.Y, 0.0), refDir, p, FormatElevMeters(a.Z), FormatElevMeters(b.Z), dz, b.Z > a.Z);
+                                vertRuns++;
+                            }
+                            else
+                            {
+                                // Đoạn Đá Z / Ống nghiêng 3D (hoặc Ruột gà uốn 3D)
+                                p.ElevationText = FormatElevMeters(b.Z);
+                                InsertSlopedZOffsetExact(doc, a, b, p);
+                                slopeRuns++;
+                            }
+
+                            curHoriz = new List<Point3d>();
+                            curHorizZ = b.Z;
+                            curHoriz.Add(new Point3d(b.X, b.Y, 0.0));
+                        }
+                    }
+
+                    if (curHoriz.Count >= 2)
+                    {
+                        p.ElevationText = FormatElevMeters(curHorizZ);
+                        DrawConduitAlongPoints(doc, curHoriz, p, createdIds, true, true);
+                        horizRuns++;
+                    }
+                }
+
+                doc.Editor.UpdateScreen();
+                string dispName = p.IsSteel
+                    ? (p.Kind == ConduitKind.Flex ? "Ruột gà lõi thép FMC" : "Ống thép EMT/IMC")
+                    : (p.Kind == ConduitKind.Flex ? "Ruột gà uPVC" : "Ống cứng uPVC");
+                string extra = placedTmcConn ? " + Đầu nối ren thành TMC" : (placedBranchBox ? " + Box chia ngã 3" : "");
+                message = string.Format("Đã dựng {0} Ø{1} ({2} tuyến ngang, {3} trục đứng, {4} đoạn đá Z{5}).",
+                    dispName, p.DiameterMm, horizRuns, vertRuns, slopeRuns, extra);
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                message = "Lỗi dựng ống điện 3D: " + ex.Message;
+                return false;
+            }
         }
 
         #endregion

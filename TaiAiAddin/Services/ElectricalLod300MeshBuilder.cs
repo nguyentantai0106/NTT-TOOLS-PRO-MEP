@@ -332,6 +332,42 @@ namespace TaiAiAddin.Services
                 return;
             }
 
+            // C2. TỦ ĐIỀU KHIỂN ĐẶT SÀN CHUYÊN DỤNG (TD.TAHK Tăng áp Hút khói / TD.PAU): Chân đế 100mm + Tấm đi cáp đỉnh + 2 cửa chớp hông + 2/3 cánh cửa + Đồng hồ & đèn báo pha
+            if (bUp.Contains("TAHK") || bUp.Contains("TD.PAU") || bUp.Contains("-PAU-"))
+            {
+                bool isTahk = bUp.Contains("TAHK");
+                string accentHex = isTahk ? "#DC2626" : "#0284C7";
+                string bodyHex = isTahk ? "#E2E8F0" : "#CBD5E1";
+                string doorHex = isTahk ? "#F1F5F9" : "#E2E8F0";
+                double plinth = 0.10;
+                double bodyH = Math.Max(0.40, h - plinth);
+                double hw = w * 0.5, hd = d * 0.5;
+
+                AddPartBox(parts, 0, 0, plinth * 0.5, w - 0.02, d - 0.02, plinth, "#1E293B", false);
+                AddPartBox(parts, 0, 0, plinth + bodyH * 0.5, w, d, bodyH, bodyHex, false);
+                AddPartBox(parts, 0, 0, h + 0.012, w * 0.72, d * 0.54, 0.024, "#475569", false);
+                AddPartBox(parts, 0, -hd - 0.008, h - 0.055, w - 0.02, 0.012, 0.065, accentHex, false);
+
+                int nDoors = w > 1.35 ? 3 : 2;
+                double doorW = (w - 0.04) / nDoors;
+                for (int i = 0; i < nDoors; i++)
+                {
+                    double dx = -(w - 0.04) * 0.5 + doorW * (i + 0.5);
+                    AddPartBox(parts, dx, -hd - 0.006, plinth + (bodyH - 0.10) * 0.5, doorW - 0.014, 0.012, bodyH - 0.14, doorHex, false);
+                    AddPartBox(parts, dx + doorW * 0.36, -hd - 0.018, plinth + bodyH * 0.48, 0.024, 0.020, 0.11, "#1E293B", false);
+                    AddPartBox(parts, dx - doorW * 0.16, -hd - 0.015, h - 0.28, 0.085, 0.010, 0.085, "#0F172A", false);
+                    AddPartBox(parts, dx + doorW * 0.08, -hd - 0.015, h - 0.28, 0.024, 0.012, 0.024, "#EF4444", true);
+                    AddPartBox(parts, dx + doorW * 0.16, -hd - 0.015, h - 0.28, 0.024, 0.012, 0.024, "#FACC15", true);
+                    AddPartBox(parts, dx + doorW * 0.24, -hd - 0.015, h - 0.28, 0.024, 0.012, 0.024, "#22C55E", true);
+                    AddPartBox(parts, dx - doorW * 0.18, -hd - 0.015, h - 0.44, 0.026, 0.012, 0.026, "#22C55E", false);
+                    AddPartBox(parts, dx - doorW * 0.06, -hd - 0.015, h - 0.44, 0.026, 0.012, 0.026, "#EF4444", false);
+                    AddPartBox(parts, dx + doorW * 0.06, -hd - 0.015, h - 0.44, 0.030, 0.012, 0.030, "#1E293B", false);
+                }
+                AddPartBox(parts, hw + 0.006, 0, h - 0.42, 0.010, d * 0.56, 0.22, "#334155", false);
+                AddPartBox(parts, hw + 0.006, 0, plinth + 0.34, 0.010, d * 0.56, 0.22, "#334155", false);
+                return;
+            }
+
             // D. CÁC DÒNG TỦ ĐIỆN CHUẨN (MSB, RMU, ATS, CAP, MCC, PCCC, FACP, EMDB, UPS, BATT, PV, DDC, MD, IP65, DB...)
             double plinthH2 = isFloor ? 0.10 : 0.0;
             double bodyH2 = Math.Max(0.30, h - plinthH2);
@@ -1039,45 +1075,97 @@ namespace TaiAiAddin.Services
                 return;
             }
 
-            // 6. GIẤU TRẦN NỐI ỐNG GIÓ LOD 400 (FXSQ / FXMQ / FXDQ)
-            double dw = Math.Max(0.85, Math.Min(1.65, w > 0.5 ? w : 1.10));
-            double dd = Math.Max(0.65, Math.Min(1.10, dep > 0.4 ? Math.Min(dep, 0.90) : 0.72));
-            double dh = Math.Max(0.245, h > 0.18 ? h : 0.30);
+            // 6. GIẤU TRẦN NỐI ỐNG GIÓ LOD 400 CHUẨN CATALOG (FXDQ / FXSQ-FBA / FXMQ / FCU NƯỚC LẠNH)
+            double dw = Math.Max(0.55, Math.Min(2.40, w > 0.45 ? w : 1.10));
+            double dd = Math.Max(0.45, Math.Min(1.50, dep > 0.40 ? dep : 0.76));
+            double dh = Math.Max(0.18, h > 0.16 ? h : 0.245);
             double dhw = dw * 0.5, dhd = dd * 0.5;
-            // Thân máy tôn kẽm sáng bóng + 2 gân tăng cứng trên nắp + nắp bảo trì đáy
-            AddPartBox(parts, 0, 0, dh * 0.5, dw, dd, dh, "#CBD5E1", false);
-            AddPartBox(parts, 0, -dd * 0.22, dh + 0.005, dw - 0.06, 0.028, 0.010, "#E2E8F0", false);
-            AddPartBox(parts, 0,  dd * 0.22, dh + 0.005, dw - 0.06, 0.028, 0.010, "#E2E8F0", false);
-            AddPartBox(parts, 0, 0, -0.004, dw * 0.76, dd * 0.72, 0.008, "#94A3B8", false);
-            // Cổ bích gió CẤP mặt trước (-Y): cổ tôn + khung bích gấp mép 4 cạnh + miệng đen sâu
-            double supW = dw * 0.80, supH = dh * 0.66;
-            AddPartBox(parts, 0, -dhd - 0.035, dh * 0.48, supW, 0.070, supH, "#E2E8F0", false);
-            AddPartBox(parts, 0, -dhd - 0.072, dh * 0.48, supW + 0.045, 0.010, supH + 0.045, "#94A3B8", false); // Bích gấp mép
-            AddPartBox(parts, 0, -dhd - 0.078, dh * 0.48, supW - 0.025, 0.006, supH - 0.025, "#0F172A", false); // Lòng miệng gió
-            // Cổ bích gió HỒI mặt sau (+Y) + khung tấm lọc bụi đen
-            double retDw = dw * 0.84, retDh = dh * 0.76;
-            AddPartBox(parts, 0, dhd + 0.035, dh * 0.50, retDw, 0.070, retDh, "#E2E8F0", false);
-            AddPartBox(parts, 0, dhd + 0.072, dh * 0.50, retDw + 0.045, 0.010, retDh + 0.045, "#94A3B8", false);
-            AddPartBox(parts, 0, dhd + 0.078, dh * 0.50, retDw - 0.025, 0.006, retDh - 0.025, "#1E293B", false);
-            // Hộp điều khiển điện tôn sáng + tem cảnh báo vàng bên hông phải (+X)
-            AddPartBox(parts, dhw + 0.045, -0.08, dh * 0.50, 0.09, 0.30, dh * 0.76, "#F1F5F9", false);
-            AddPartBox(parts, dhw + 0.092, -0.08, dh * 0.55, 0.004, 0.09, 0.06, "#F59E0B", false);
-            // 2 ống đồng Gas/Lỏng bọc bảo ôn đen + rắc-co đồng + ống thoát nước ngưng PVC trắng có co
-            AddPartCyl(parts, dhw, 0.14, dh * 0.42, dhw + 0.10, 0.14, dh * 0.42, 0.016, 8, "#1E293B", false);
-            AddPartCyl(parts, dhw + 0.10, 0.14, dh * 0.42, dhw + 0.14, 0.14, dh * 0.42, 0.011, 8, "#D97706", false);
-            AddPartCyl(parts, dhw, 0.21, dh * 0.42, dhw + 0.10, 0.21, dh * 0.42, 0.012, 8, "#1E293B", false);
-            AddPartCyl(parts, dhw + 0.10, 0.21, dh * 0.42, dhw + 0.14, 0.21, dh * 0.42, 0.008, 8, "#F59E0B", false);
-            AddPartCyl(parts, dhw, -0.26, dh * 0.28, dhw + 0.12, -0.26, dh * 0.28, 0.014, 8, "#F8FAFC", false); // PVC nước ngưng
-            AddPartCyl(parts, dhw + 0.12, -0.26, dh * 0.28, dhw + 0.12, -0.26, dh * 0.28 - 0.06, 0.014, 8, "#F8FAFC", false);
-            // 4 tai treo chữ L thép đậm + 4 ty ren M10 treo trần
-            double trx = dhw + 0.022, try_ = dhd * 0.76;
+            bool isChilledFcu = bUp.Contains("FCU") && !bUp.Contains("VRV") && !bUp.Contains("FX") && !bUp.Contains("FBA");
+
+            // 6.1. Thân máy 2 khoang tôn mạ kẽm (khoang quạt trước -Y + khoang coil sau +Y) + gờ ghép thân ở giữa
+            AddPartBox(parts, 0, -dhd * 0.48, dh * 0.5, dw, dd * 0.50, dh, "#CBD5E1", false);
+            AddPartBox(parts, 0,  dhd * 0.48, dh * 0.5, dw, dd * 0.50, dh, "#DCE4EE", false);
+            AddPartBox(parts, 0, 0, dh * 0.5, dw + 0.008, 0.016, dh + 0.008, "#94A3B8", false);
+
+            // 6.2. 3..5 gân dập nổi khoang trước & 2 gân khoang sau (khớp 100% mặt bằng 2D) + Máng thoát nước ngưng đáy
+            int nRibs = dw > 1.15 ? 5 : 3;
+            for (int r = 0; r < nRibs; r++)
+            {
+                double rx = -dhw * 0.72 + (nRibs > 1 ? r * (dw * 0.72 / (nRibs - 1)) : 0.0);
+                AddPartBox(parts, rx, -dhd * 0.46, dh + 0.005, 0.036, dd * 0.34, 0.010, "#94A3B8", false);
+            }
+            AddPartBox(parts, -dhw * 0.42, dhd * 0.46, dh + 0.005, 0.032, dd * 0.30, 0.010, "#94A3B8", false);
+            AddPartBox(parts,  dhw * 0.42, dhd * 0.46, dh + 0.005, 0.032, dd * 0.30, 0.010, "#94A3B8", false);
+            AddPartBox(parts, 0, 0, -0.008, dw * 0.96, dd * 0.92, 0.016, "#64748B", false);
+
+            // 6.3. Miệng gió CẤP mặt trước (-Y) — lệch nhẹ về -X né hộp điện + Khung bích gấp 4 cạnh + 2..3 hốc quạt ly tâm lồng sóc
+            double supW = dw * 0.78;
+            double supH = dh * 0.72;
+            double supOffX = -dw * 0.05;
+            double supZ = dh * 0.50;
+            AddPartBox(parts, supOffX, -dhd - 0.018, supZ, supW, 0.036, supH, "#E2E8F0", false);
+            AddPartBox(parts, supOffX, -dhd - 0.038, supZ + supH * 0.5 + 0.012, supW + 0.048, 0.008, 0.024, "#94A3B8", false);
+            AddPartBox(parts, supOffX, -dhd - 0.038, supZ - supH * 0.5 - 0.012, supW + 0.048, 0.008, 0.024, "#94A3B8", false);
+            AddPartBox(parts, supOffX - supW * 0.5 - 0.012, -dhd - 0.038, supZ, 0.024, 0.008, supH, "#94A3B8", false);
+            AddPartBox(parts, supOffX + supW * 0.5 + 0.012, -dhd - 0.038, supZ, 0.024, 0.008, supH, "#94A3B8", false);
+            AddPartBox(parts, supOffX, -dhd - 0.034, supZ, supW - 0.016, 0.008, supH - 0.016, "#0F172A", false);
+            int nFans = dw > 1.15 ? 3 : 2;
+            double fanW = (supW - 0.08) / nFans;
+            for (int f = 0; f < nFans; f++)
+            {
+                double fx = supOffX - (supW - 0.08) * 0.5 + fanW * (f + 0.5);
+                AddPartBox(parts, fx, -dhd - 0.028, supZ, fanW * 0.78, 0.014, supH * 0.74, "#1E293B", false);
+                AddPartBox(parts, fx, -dhd - 0.032, supZ, fanW * 0.08, 0.008, supH * 0.74, "#475569", false);
+            }
+
+            // 6.4. Miệng gió HỒI mặt sau (+Y) — Khung bích gấp mép + Phin lọc bụi lưới rãnh đen
+            double retDw = dw * 0.86;
+            double retDh = dh * 0.80;
+            AddPartBox(parts, 0, dhd + 0.016, dh * 0.50, retDw, 0.032, retDh, "#E2E8F0", false);
+            AddPartBox(parts, 0, dhd + 0.034, dh * 0.50, retDw + 0.044, 0.008, retDh + 0.044, "#94A3B8", false);
+            AddPartBox(parts, 0, dhd + 0.039, dh * 0.50, retDw - 0.024, 0.006, retDh - 0.024, "#1E293B", false);
+            for (double rx = -retDw * 0.42; rx <= retDw * 0.42; rx += 0.14)
+                AddPartBox(parts, rx, dhd + 0.043, dh * 0.50, 0.008, 0.005, retDh - 0.03, "#475569", false);
+            AddPartBox(parts, 0, dhd + 0.043, dh * 0.50, retDw - 0.03, 0.005, 0.010, "#475569", false);
+
+            // 6.5. Hộp điều khiển điện tôn sáng bên hông phải (+X) + Nắp bản lề + Tem cảnh báo vàng & đỏ
+            double ebD = Math.Min(0.32, dd * 0.44);
+            double ebH = dh * 0.82;
+            AddPartBox(parts, dhw + 0.042, -dhd * 0.34, dh * 0.50, 0.084, ebD, ebH, "#F1F5F9", false);
+            AddPartBox(parts, dhw + 0.086, -dhd * 0.34, dh * 0.50, 0.006, ebD - 0.016, ebH - 0.016, "#CBD5E1", false);
+            AddPartBox(parts, dhw + 0.090, -dhd * 0.34, dh * 0.56, 0.004, 0.085, 0.055, "#F59E0B", false);
+            AddPartBox(parts, dhw + 0.090, -dhd * 0.24, dh * 0.38, 0.004, 0.035, 0.020, "#EF4444", false);
+
+            // 6.6. Cụm ống kết nối hông (+X): FCU nước lạnh (Chilled Water + Van 2 ngả Motor cam + Y-lọc) hoặc VRV (2 ống đồng rắc-co + PVC xả ngưng)
+            if (isChilledFcu)
+            {
+                AddPartCyl(parts, dhw, 0.10, dh * 0.62, dhw + 0.22, 0.10, dh * 0.62, 0.018, 10, "#0284C7", false);
+                AddPartCyl(parts, dhw, 0.10, dh * 0.36, dhw + 0.22, 0.10, dh * 0.36, 0.018, 10, "#38BDF8", false);
+                AddPartBox(parts, dhw + 0.14, 0.10, dh * 0.72, 0.065, 0.055, 0.075, "#F97316", false);
+                AddPartCyl(parts, dhw + 0.11, 0.10, dh * 0.36, dhw + 0.15, 0.10, dh * 0.27, 0.015, 8, "#D97706", false);
+                AddPartCyl(parts, dhw, 0.22, dh * 0.22, dhw + 0.16, 0.22, dh * 0.22, 0.015, 8, "#F8FAFC", false);
+            }
+            else
+            {
+                AddPartCyl(parts, dhw, 0.10, dh * 0.56, dhw + 0.12, 0.10, dh * 0.56, 0.017, 10, "#1E293B", false);
+                AddPartCyl(parts, dhw + 0.12, 0.10, dh * 0.56, dhw + 0.165, 0.10, dh * 0.56, 0.013, 8, "#D97706", false);
+                AddPartCyl(parts, dhw, 0.17, dh * 0.42, dhw + 0.12, 0.17, dh * 0.42, 0.013, 10, "#1E293B", false);
+                AddPartCyl(parts, dhw + 0.12, 0.17, dh * 0.42, dhw + 0.165, 0.17, dh * 0.42, 0.010, 8, "#F59E0B", false);
+                AddPartCyl(parts, dhw, 0.25, dh * 0.24, dhw + 0.15, 0.25, dh * 0.24, 0.015, 8, "#F8FAFC", false);
+                AddPartCyl(parts, dhw + 0.15, 0.25, dh * 0.24, dhw + 0.15, 0.25, dh * 0.24 - 0.06, 0.015, 8, "#E2E8F0", false);
+            }
+
+            // 6.7. 4 Tai treo chữ U thép dày + Đai ốc kép trên/dưới + 4 Ty ren M10 treo trần
+            double trx = dhw + 0.024, try_ = dhd * 0.74;
             double[] ds = new double[] { -1.0, 1.0 };
             for (int ix = 0; ix < 2; ix++)
             for (int iy = 0; iy < 2; iy++)
             {
                 double bx = ds[ix] * trx, by = ds[iy] * try_;
-                AddPartBox(parts, bx, by, dh - 0.025, 0.055, 0.050, 0.045, "#475569", false); // Tai treo L
-                AddPartCyl(parts, bx, by, dh - 0.02, bx, by, dh + rodLen, 0.006, 8, "#64748B", false); // Ty ren
+                AddPartBox(parts, bx, by, dh - 0.024, 0.056, 0.048, 0.048, "#475569", false);
+                AddPartBox(parts, bx, by, dh + 0.008, 0.028, 0.028, 0.014, "#334155", false);
+                AddPartBox(parts, bx, by, dh - 0.056, 0.028, 0.028, 0.014, "#334155", false);
+                AddPartCyl(parts, bx, by, dh - 0.06, bx, by, dh + rodLen, 0.006, 8, "#64748B", false);
             }
         }
 

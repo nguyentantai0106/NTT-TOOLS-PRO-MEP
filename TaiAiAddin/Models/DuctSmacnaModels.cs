@@ -67,6 +67,9 @@ namespace TaiAiAddin.Models
         public bool DrawLabel { get; set; }
         public bool ShowBopInLabel { get; set; }
         public double AirflowCmh { get; set; }
+        public bool AutoInsertFcuCanvas { get; set; }
+        public bool AutoInsertFcuPlenum { get; set; }
+        public bool NoSplitSegments { get; set; }
 
         public DuctDesignConfig()
         {
@@ -87,6 +90,9 @@ namespace TaiAiAddin.Models
             DrawLabel = true;
             ShowBopInLabel = false;
             AirflowCmh = 0.0;
+            AutoInsertFcuCanvas = true;
+            AutoInsertFcuPlenum = true;
+            NoSplitSegments = true;
         }
 
         public DuctDesignConfig Clone()

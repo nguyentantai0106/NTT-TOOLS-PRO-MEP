@@ -2902,6 +2902,11 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <!-- Tùy chọn Không chia đoạn (ống liền) -->
+                                <CheckBox x:Name="chkSmacnaNoSplit" Content="Không chia đoạn (ống liền — phím [L] trong VOG)"
+                                          IsChecked="True" Foreground="#E2E8F0" FontSize="10" Margin="0,0,0,5"
+                                          Checked="ChkSmacnaNoSplit_Changed" Unchecked="ChkSmacnaNoSplit_Changed" Cursor="Hand"/>
+
                                 <!-- Nút chính VOG -->
                                 <Button x:Name="btnSmacnaVog" Content="🚀 Vẽ Ống Gió Live Jig (VOG)"
                                         Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnSmacnaVog_Click" Margin="0,0,0,3"/>
@@ -5405,6 +5410,13 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
+
+                            <!-- Nút quét 2 đoạn máng khác cao độ -> mở bảng XDATA LOD 400 chèn phụ kiện chữ Z -->
+                            <Button x:Name="btnConnectTmcZ" Content="⚡ Nối Z 2 Đoạn Máng Khác Cao Độ (XDATA • Z45°/Z90°)"
+                                    Style="{StaticResource FluidConfigButtonStyle}"
+                                    Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
+                                    Click="BtnConnectTmcZ_Click" Margin="0,0,0,6"
+                                    ToolTip="Quét 2 đoạn máng thẳng hàng khác cao độ -> mở bảng XDATA LOD 400 chọn chèn phụ kiện chữ Z 45° hoặc 90° (Lệnh NTTTMCZ)"/>
 
                             <!-- Nút xuất bảng bóc tách khối lượng -->
                             <Button x:Name="btnDrawTmcBOMTable" Content="📋 Xuất Bảng Bóc Tách Khối Lượng Vào CAD"

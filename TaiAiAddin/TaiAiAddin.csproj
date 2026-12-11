@@ -307,6 +307,12 @@
 
     </Compile>
 
+    <Compile Include="Views\CableTrayZOffsetDialog.xaml.cs">
+
+      <DependentUpon>CableTrayZOffsetDialog.xaml</DependentUpon>
+
+    </Compile>
+
     <Compile Include="Views\QuickBatchBlockDialog.xaml.cs">
 
       <DependentUpon>QuickBatchBlockDialog.xaml</DependentUpon>
@@ -334,6 +340,12 @@
     <Compile Include="Views\DuctParametricTeeDialog.xaml.cs">
 
       <DependentUpon>DuctParametricTeeDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\FcuDuctConnectionDialog.xaml.cs">
+
+      <DependentUpon>FcuDuctConnectionDialog.xaml</DependentUpon>
 
     </Compile>
 
@@ -395,6 +407,14 @@
 
     </Page>
 
+    <Page Include="Views\CableTrayZOffsetDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
     <Page Include="Views\QuickBatchBlockDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
@@ -420,6 +440,14 @@
     </Page>
 
     <Page Include="Views\DuctParametricTeeDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\FcuDuctConnectionDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 

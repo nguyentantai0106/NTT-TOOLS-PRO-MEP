@@ -1493,9 +1493,24 @@ namespace TaiAiAddin.Views
                 cfg.HeightMm = val;
             if (txtSmacnaD != null && double.TryParse(txtSmacnaD.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
                 cfg.DiameterMm = val;
+            if (chkSmacnaNoSplit != null)
+                cfg.NoSplitSegments = (chkSmacnaNoSplit.IsChecked == true);
 
             cfg.FlangeType = SmacnaStandards.GetRecommendedFlange(Math.Max(cfg.WidthMm, cfg.HeightMm), cfg.Shape);
             DuctDrawingService.ActiveConfig = cfg;
+        }
+
+        private void ChkSmacnaNoSplit_Changed(object sender, RoutedEventArgs e)
+        {
+            if (DuctDrawingService.ActiveConfig == null) DuctDrawingService.ActiveConfig = new DuctDesignConfig();
+            bool noSplit = (chkSmacnaNoSplit != null && chkSmacnaNoSplit.IsChecked == true);
+            DuctDrawingService.ActiveConfig.NoSplitSegments = noSplit;
+            if (txtStatus != null)
+            {
+                txtStatus.Text = noSplit
+                    ? "✓ Chế độ vẽ ống gió: KHÔNG CHIA ĐOẠN (ống liền)."
+                    : "✓ Chế độ vẽ ống gió: CHIA ĐỐT SMACNA (1180mm).";
+            }
         }
 
         private void BtnSmacnaQuickSys_Click(object sender, RoutedEventArgs e)

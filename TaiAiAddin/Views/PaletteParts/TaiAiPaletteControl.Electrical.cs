@@ -470,6 +470,29 @@ namespace TaiAiAddin.Views
         {
             BtnDrawTrunking_Click(sender, e);
         }
+
+        private void BtnConnectTmcZ_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null)
+            {
+                MessageBox.Show("Không tìm thấy bản vẽ nào đang mở!", "Thông báo", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                CableTrayParams p = GetCableTrayParamsFromUi();
+                CableTrayService.PublishActiveParams(p);
+                if (txtStatus != null)
+                    txtStatus.Text = "⚡ NTTTMCZ: Quét chọn 2 đoạn máng thẳng hàng khác cao độ để mở bảng XDATA LOD 400...";
+                Application.MainWindow.Focus();
+                CableTrayService.ConnectTwoTraysWithZOffset(doc, p);
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi NTTTMCZ: " + ex.Message;
+            }
+        }
         #endregion
 
         private void BtnRouteTmcAlongPl_Click(object sender, RoutedEventArgs e)

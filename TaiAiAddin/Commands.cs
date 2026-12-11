@@ -2280,6 +2280,20 @@ namespace TaiAiAddin
             }
         }
 
+        /// <summary>
+        /// LỆNH QUÉT 2 ĐOẠN MÁNG KHÁC CAO ĐỘ & HIỆN BẢNG XDATA LOD 400 CHÈN PHỤ KIỆN CHỮ Z (45° / 90°)
+        /// </summary>
+        [CommandMethod("NTTTMCZ")]
+        [CommandMethod("NTT_TMC_Z")]
+        [CommandMethod("NTTCOZ")]
+        public void ConnectTwoTraysWithZOffsetCommand()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            CableTrayParams p = CableTrayService.ConsumeActiveParams() ?? _lastTmcParams ?? new CableTrayParams();
+            CableTrayService.ConnectTwoTraysWithZOffset(doc, p);
+        }
+
         #region XỬ LÝ MẶT BẰNG (TIỀN XỬ LÝ 7 BƯỚC)
 
         private static System.Windows.Window _activeLayoutDialog = null;
