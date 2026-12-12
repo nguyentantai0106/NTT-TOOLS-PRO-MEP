@@ -274,11 +274,24 @@ Khi người dùng yêu cầu vẽ tuyến máng cáp giảm cấp:
 
 ---
 
-## 6. Bảng Kiểm Tra Tuân Thủ Trước Khi Xuất Code (Pre-Delivery Checklist)
+## 6. Quy Trình Scan Hình Ảnh & Đồng Bộ 2D + 3D Bắt Buộc Cho Mọi Phụ Kiện MEP
 
-Trước khi gửi bất kỳ đoạn mã hoặc file LISP/C# nào cho người dùng, AI phải tự kiểm tra 4 tiêu chí sau:
+> [!IMPORTANT]
+> Mỗi lần tạo mới, nâng cấp, chỉnh sửa hoặc chạy sinh bất kỳ **phụ kiện MEP** nào (Co 90°/45°, Tê, Chữ Thập, Côn thu, Chữ Z, Trục đứng, Tê mổ đáy, Bộ chia gas, Phụ kiện ống gió/ống điện/nước...), AI **BẮT BUỘC** đi đủ 4 bước sau:
+> 1. **Scan ảnh mẫu & tọa độ gốc DWG:** Phân tích chi tiết hình ảnh mẫu thực tế / trích xuất tọa độ gốc từ `.dwg` thư viện (đường biên, góc vát, nẹp/thành, bậc thang/lỗ đục, mặt bích, gốc `(0,0)` và hướng từng miệng nối).
+> 2. **Xuất & tự scan ảnh xem trước 2D + 3D (PNG):** Dựng ảnh xem trước 2D mặt bằng + 3D Isometric (bao gồm cả trường hợp nhánh lệch cỡ), tự dùng `read_file` kiểm tra trực quan 0 lỗi rồi mới gửi kỹ sư duyệt.
+> 3. **Đồng bộ trọn gói 2D CAD + BIM 3D Studio:** Chỉ viết code sau khi kỹ sư duyệt ảnh xem trước; bắt buộc cập nhật song song **2D CAD** (`*Service.cs`) và **BIM 3D Studio** (`Mep3DExtractorService.cs` + `Mep3DWebExportService.cs` / `ElectricalLod300MeshBuilder.cs`) trong cùng một lượt.
+> 4. **Scan ảnh kết quả sau khi chạy:** Đối chiếu hình ảnh 2D & 3D thực tế từng miệng nối, cao độ `EL`, hướng xoay, vật liệu/màu sắc và độ khít `0.00mm`.
+
+---
+
+## 7. Bảng Kiểm Tra Tuân Thủ Trước Khi Xuất Code (Pre-Delivery Checklist)
+
+Trước khi gửi bất kỳ đoạn mã hoặc file LISP/C# nào cho người dùng, AI phải tự kiểm tra 6 tiêu chí sau:
 
 - [ ] **1. Không có lệnh tạo block nặc danh:** Không chứa `entmake` cho `BLOCK`, không chứa `new BlockTableRecord()` để vẽ nét mới rồi lưu thành block.
 - [ ] **2. 100% Block có nguồn gốc DWG rõ ràng:** Mọi block đều map đúng tên file trong bảng tra cứu tại Mục 2.
 - [ ] **3. Không vẽ hình học chay thay thế:** Không vẽ Line/Polyline để làm co rẽ hay côn thu. Toàn bộ hình dáng hiển thị đều đến từ Block Thư Viện.
 - [ ] **4. Quản lý lỗi mượt mà:** Nếu file DWG thư viện bị thiếu, mã nguồn phải thông báo đường dẫn file cụ thể cho người dùng thay vì tự tiện vẽ tạm bằng nét Line.
+- [ ] **5. Đã scan hình ảnh & duyệt ảnh xem trước 2D + 3D:** Mọi phụ kiện tạo/sửa đều đã scan ảnh mẫu/tọa độ gốc DWG, xuất & tự scan ảnh xem trước PNG và được kỹ sư xác nhận trước khi code.
+- [ ] **6. Đã đồng bộ trọn gói 2D CAD + BIM 3D Studio:** Không chỉ dựng 2D mà đã cập nhật đầy đủ bóc tách & dựng lưới 3D (`Mep3DExtractorService` + `Mep3DWebExportService`) khớp 100% 2D.

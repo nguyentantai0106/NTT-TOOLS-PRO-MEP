@@ -98,10 +98,11 @@ Khi phỏng vấn thu thập thông tin đạt ngưỡng $\ge 85\%$, AI đối c
 > 2. **Tuyệt đối không được tự tạo block mới** (`entmake "BLOCK"`, `new BlockTableRecord()` tự tạo từ nét vẽ rỗng, block nặc danh `*U...`).
 > 3. **Tuyệt đối không vẽ các nét rời rạc (`LINE`, `LWPOLYLINE`, `ARC`)** để mô phỏng hay vẽ thay thế cho phụ kiện hoặc thân máng/thiết bị.
 > 4. **Cơ chế nạp chuẩn:** Kiểm tra `BlockTable` -> Nếu chưa có thì nạp trực tiếp cấu trúc từ file DWG thư viện (`Database.Insert` / `(command "-INSERT" ...)`) -> Chèn `BlockReference` -> Điều chỉnh `DynamicBlockReferenceProperty` (`Distance1`, `Width`, `Height`, v.v.).
-> 5. **BẮT BUỘC SCAN ẢNH MẪU & XUẤT ẢNH XEM TRƯỚC ĐỂ DUYỆT TRƯỚC KHI TẠO/SỬA BLOCK:** Mỗi lần tạo mới hoặc chỉnh sửa hình học bất kỳ Block CAD/3D nào, AI **CẤM** viết code sinh Block ngay. Bắt buộc phải:
->    - Phân tích (scan) chi tiết từng đường nét, cung cong, góc cắt, mặt bích, tỷ lệ từ ảnh mẫu thực tế (nếu kỹ sư chưa gửi ảnh mẫu thì chủ động yêu cầu hoặc vẽ bản đối chiếu).
->    - Xuất **ảnh xem trước hình học 2D + 3D (PNG)** mô phỏng chính xác Block dự kiến dựng để kỹ sư kiểm tra trực quan.
->    - **Chỉ khi kỹ sư xác nhận duyệt ảnh xem trước đạt yêu cầu**, AI mới được phép viết code C#/JS sinh Block và biên dịch.
+> 5. **BẮT BUỘC BƯỚC SCAN HÌNH ẢNH & ĐỒNG BỘ 2D + 3D MỖI LẦN TẠO / SỬA / CHẠY PHỤ KIỆN MEP:** Mỗi lần tạo mới, nâng cấp, chỉnh sửa hoặc chạy sinh bất kỳ **phụ kiện MEP** nào (Co 90°/45°, Tê, Chữ Thập, Côn thu, Chữ Z, Trục đứng, Tê mổ đáy, Bộ chia gas, Phụ kiện ống gió/ống điện/nước...), AI **CẤM** viết code sinh Block/phụ kiện ngay và **BẮT BUỘC** thực hiện đủ 4 bước sau:
+>    - **Bước 1 — Scan hình ảnh mẫu & tọa độ gốc DWG:** Phân tích (scan) chi tiết hình ảnh mẫu thực tế hoặc trích xuất hình học gốc từ file `.dwg` thư viện (đường biên, cung cong, góc vát, độ dày nẹp/thành, mặt bích, bậc thang/lỗ đục, tâm `(0,0)` và hướng các miệng nối; nếu chưa có ảnh mẫu thì chủ động yêu cầu hoặc dựng đối chiếu).
+>    - **Bước 2 — Xuất & tự scan ảnh xem trước 2D + 3D (PNG):** Dựng ảnh xem trước hình học **2D mặt bằng + 3D Isometric** cho cả trường hợp đều cỡ lẫn lệch cỡ giữa các nhánh; AI tự dùng `read_file` scan trực quan ảnh vừa xuất để kiểm tra 0 lỗi hở/lệch/chồng nét trước khi trình kỹ sư duyệt.
+>    - **Bước 3 — Đồng bộ trọn gói 2D CAD + BIM 3D Studio trong cùng 1 lần triển khai:** Chỉ khi kỹ sư xác nhận duyệt ảnh xem trước mới được viết code; bắt buộc cập nhật đồng thời **2D CAD** (`*Service.cs`) **VÀ BIM 3D Studio** (`Mep3DExtractorService.cs` + `Mep3DWebExportService.cs` / `ElectricalLod300MeshBuilder.cs`), không để tình trạng 2D chạy rồi nhưng 3D chưa cập nhật.
+>    - **Bước 4 — Scan ảnh kết quả sau khi chạy:** Sau khi chạy/chèn phụ kiện hoặc khi kỹ sư gửi ảnh kiểm tra 2D/3D, bắt buộc scan đối chiếu từng miệng nối, cao độ `EL`, hướng xoay, vật liệu/màu sắc và độ khít `0.00mm` giữa 2D và 3D.
 > 6. **Xem chi tiết tại Skill:** `cad-strict-block-enforcement`.
 
 ---

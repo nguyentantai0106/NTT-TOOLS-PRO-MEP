@@ -15,8 +15,10 @@ namespace TaiAiAddin.Views
         private readonly CableTrayXDataInfo _seg2;
         private readonly double _lateralOffsetMm;
         private readonly double _gapDistanceMm;
+        private readonly bool _isBranchMode;
 
         private CableTrayZOffsetKind _selectedKind = CableTrayZOffsetKind.Z45;
+        private bool _useOldElevation = false;
         private bool _isLod400View = true;
         private bool _autoTrimSegments = true;
         private bool _isInitializing = true;
@@ -27,15 +29,32 @@ namespace TaiAiAddin.Views
             CableTrayXDataInfo seg1,
             CableTrayXDataInfo seg2,
             double lateralOffsetMm,
-            double gapDistanceMm)
+            double gapDistanceMm,
+            bool isBranchMode = false,
+            string existingTargetLabel = null)
         {
             InitializeComponent();
             _seg1 = seg1 ?? new CableTrayXDataInfo { WidthMm = 300, HeightMm = 100, Z1Mm = 3000, Type = CableTrayType.Trunking };
             _seg2 = seg2 ?? new CableTrayXDataInfo { WidthMm = 300, HeightMm = 100, Z1Mm = 2500, Type = CableTrayType.Trunking };
             _lateralOffsetMm = lateralOffsetMm;
             _gapDistanceMm = gapDistanceMm;
+            _isBranchMode = isBranchMode;
+            _useOldElevation = isBranchMode; // Mặc định chọn sẵn Hút & Dùng Cao Độ Cũ (Enter ăn ngay EL cũ)
 
             Result = new CableTrayZOffsetDialogResult { Confirmed = false };
+
+            if (_isBranchMode)
+            {
+                this.Title = "NTT TOOLS — Bảng XDATA Hút Cao Độ & Chuyển Cao Độ Nhánh";
+                if (txtHeaderTitle != null) txtHeaderTitle.Text = "⚡ HÚT CAO ĐỘ & CHUYỂN CAO ĐỘ NHÁNH (XDATA)";
+                if (txtXDataHeading != null) txtXDataHeading.Text = "Dữ liệu XDATA đọc từ máng hiện hữu & nhánh đang vẽ:";
+                if (txtOptionHeading != null) txtOptionHeading.Text = "Chọn sử dụng cao độ cũ (đồng mức) hay chèn phụ kiện chuyển cao độ:";
+                if (txtSeg1Title != null) txtSeg1Title.Text = !string.IsNullOrEmpty(existingTargetLabel) ? existingTargetLabel : "Máng hiện hữu (Cũ)";
+                if (txtSeg2Title != null) txtSeg2Title.Text = "Nhánh đang vẽ (Mới)";
+                if (cardUseOld != null) cardUseOld.Visibility = Visibility.Visible;
+                if (gridTrimRow != null) gridTrimRow.Visibility = Visibility.Collapsed;
+                if (btnRescan != null) btnRescan.Content = "↗ Đi vượt qua (Không nối)";
+            }
 
             string t1 = GetTypeDisplayName(_seg1.Type);
             string t2 = GetTypeDisplayName(_seg2.Type);
@@ -104,7 +123,9 @@ namespace TaiAiAddin.Views
 
             string dirStr = Math.Abs(dz) < 1.0 ? "Bằng cao độ" : (dz < 0 ? "Hạ cao độ" : "Nâng cao độ");
             txtDeltaZ.Text = string.Format("ΔZ = {0}{1:F0} mm ({2})", dz > 0 ? "+" : "", dz, dirStr);
-            txtJoinLength.Text = string.Format("Khoảng nối L = {0:F0} mm", reqLen);
+            txtJoinLength.Text = _useOldElevation
+                ? "Đấu nối phẳng đồng mức • L = 0 mm"
+                : string.Format("Khoảng nối L = {0:F0} mm", reqLen);
 
             // Cập nhật tên Block NTT
             bool isLadder = (_seg1.Type == CableTrayType.Ladder);
@@ -115,25 +136,55 @@ namespace TaiAiAddin.Views
 
             txtSubZ45.Text = blk45 + " • Vát 45° liền khối có nắp & lỗ bulông";
             txtSubZ90.Text = blk90 + " • 2 Co đứng 90° vát góc 45° + đoạn đứng";
+            if (txtSubUseOld != null)
+            {
+                txtSubUseOld.Text = string.Format("Hút EL {0}{1:0.00}m từ máng hiện hữu • Đấu nối Tê/Chữ Thập phẳng 0mm (ELMODE=OLD)",
+                    z1 >= 0 ? "+" : "", z1 / 1000.0);
+            }
 
             // Highlight card đang chọn
-            bool is45 = (_selectedKind == CableTrayZOffsetKind.Z45);
+            bool is45 = (!_useOldElevation && _selectedKind == CableTrayZOffsetKind.Z45);
+            bool is90 = (!_useOldElevation && _selectedKind == CableTrayZOffsetKind.Z90);
+            if (_isBranchMode && cardUseOld != null)
+            {
+                ApplyCardSelected(cardUseOld, badgeUseOld, txtBadgeUseOld, _useOldElevation);
+            }
             ApplyCardSelected(cardZ45, badgeZ45, txtBadgeZ45, is45);
-            ApplyCardSelected(cardZ90, badgeZ90, txtBadgeZ90, !is45);
+            ApplyCardSelected(cardZ90, badgeZ90, txtBadgeZ90, is90);
 
-            txtSelectedTitle.Text = is45 ? "Phụ kiện Chữ Z Góc 45°" : "Phụ kiện Chữ Z Góc 90°";
-            txtSelectedBlock.Text = "Block: " + GetNttBlockName(dz);
-            btnInsert.Content = is45
-                ? "⚡ Chèn Phụ Kiện Z 45° Vào CAD [Enter]"
-                : "⚡ Chèn Phụ Kiện Z 90° Vào CAD [Enter]";
+            if (_useOldElevation)
+            {
+                txtSelectedTitle.Text = "Hút & Dùng Cao Độ Cũ (Đồng mức)";
+                txtSelectedBlock.Text = string.Format("Đồng bộ EL = {0}{1:0.00}m • Đấu nối Tê / Chữ Thập phẳng",
+                    z1 >= 0 ? "+" : "", z1 / 1000.0);
+                btnInsert.Content = string.Format("💧 Hút EL Cũ ({0}{1:0.00}m) & Đấu Nối Phẳng [Enter]",
+                    z1 >= 0 ? "+" : "", z1 / 1000.0);
+            }
+            else
+            {
+                txtSelectedTitle.Text = is45 ? "Phụ kiện Chữ Z Góc 45°" : "Phụ kiện Chữ Z Góc 90°";
+                txtSelectedBlock.Text = "Block: " + GetNttBlockName(dz);
+                if (_isBranchMode)
+                {
+                    btnInsert.Content = is45
+                        ? string.Format("⚡ Đấu Nối & Chèn Chữ Z 45° ({0:0.00}m → {1:0.00}m) [Enter]", z1 / 1000.0, z2 / 1000.0)
+                        : string.Format("⚡ Đấu Nối & Chèn Chữ Z 90° ({0:0.00}m → {1:0.00}m) [Enter]", z1 / 1000.0, z2 / 1000.0);
+                }
+                else
+                {
+                    btnInsert.Content = is45
+                        ? "⚡ Chèn Phụ Kiện Z 45° Vào CAD [Enter]"
+                        : "⚡ Chèn Phụ Kiện Z 90° Vào CAD [Enter]";
+                }
+            }
 
             // Cảnh báo biên
-            if (absDz < 10.0)
+            if (!_useOldElevation && absDz < 10.0)
             {
                 bdWarning.Visibility = Visibility.Visible;
                 txtWarning.Text = "⚠ Cao độ Z1 và Z2 đang bằng nhau (ΔZ < 10mm). Hãy nhập cao độ khác nhau trước khi chèn phụ kiện chữ Z.";
             }
-            else if (_lateralOffsetMm > maxAllowOffset)
+            else if (!_isBranchMode && _lateralOffsetMm > maxAllowOffset)
             {
                 bdWarning.Visibility = Visibility.Visible;
                 txtWarning.Text = string.Format("⚠ Hai đoạn máng lệch tim {0:F0}mm (> W/2). Phụ kiện Z sẽ căn theo tim đoạn 1.", _lateralOffsetMm);
@@ -188,6 +239,12 @@ namespace TaiAiAddin.Views
             double ch = previewCanvas.ActualHeight;
             if (cw < 80 || ch < 60) return;
 
+            if (_useOldElevation)
+            {
+                DrawFlatSameLevelPreview(cw, ch, z1);
+                return;
+            }
+
             if (!_isLod400View)
             {
                 Draw2DPlanPreview(cw, ch, z1, z2, dz, reqLen);
@@ -195,6 +252,42 @@ namespace TaiAiAddin.Views
             }
 
             DrawLod400ElevationPreview(cw, ch, z1, z2, dz, reqLen);
+        }
+
+        private void DrawFlatSameLevelPreview(double cw, double ch, double z1)
+        {
+            double midY = ch * 0.48;
+            double h = Math.Min(28.0, ch * 0.18);
+            double xPad = 16.0;
+            double xMid = cw * 0.46;
+
+            if (!_isLod400View)
+            {
+                double trayH = Math.Min(54.0, ch * 0.34);
+                AddLine(xPad, midY, cw - xPad, midY, "#334155", 1.0, new DoubleCollection { 5, 3 });
+                AddRect(xPad, midY - trayH / 2.0, xMid - xPad, trayH, "#1E293B", "#FF9100", 1.6);
+                AddRect(xMid, midY - trayH / 2.0, cw - xPad - xMid, trayH, "#1A00E5FF", "#00E5FF", 1.8);
+                AddLabel(cw / 2.0, midY - trayH / 2.0 - 22, "ĐẤU NỐI PHẲNG ĐỒNG MỨC (TÊ / CHỮ THẬP)", "#00E5FF", 10.5, true);
+                AddLabel(cw / 2.0, midY + trayH / 2.0 + 8, string.Format("Đồng bộ EL = {0}{1:0.00}m • Khít 0.00mm", z1 >= 0 ? "+" : "", z1 / 1000.0), "#00E676", 10.5, true);
+                return;
+            }
+
+            LinearGradientBrush steelH = CreateMetallicBrush(false, false);
+            LinearGradientBrush fitMetal = CreateMetallicBrush(false, true);
+            LinearGradientBrush lidMetal = new LinearGradientBrush(
+                (Color)ColorConverter.ConvertFromString("#FFFFFF"),
+                (Color)ColorConverter.ConvertFromString("#94A3B8"), 90.0);
+
+            AddLine(xPad, midY + h, cw - xPad, midY + h, "#253045", 0.9, new DoubleCollection { 3, 3 });
+            AddRectBrush(xPad, midY, xMid - xPad, h, steelH, "#334155", 1.2);
+            AddRectBrush(xPad, midY - 3, xMid - xPad, 4, lidMetal, "#475569", 0.8);
+            AddRectBrush(xMid, midY, cw - xPad - xMid, h, fitMetal, "#0E7490", 1.3);
+            AddRectBrush(xMid, midY - 3, cw - xPad - xMid, 4, lidMetal, "#0E7490", 0.8);
+            AddLine(xMid, midY - 4, xMid, midY + h + 2, "#00E5FF", 1.6, null);
+
+            AddLabel(xPad + (xMid - xPad) / 2.0, midY - 22, string.Format("Máng cũ: +{0:F0}", z1), "#CBD5E1", 10.5, false);
+            AddLabel(xMid + (cw - xPad - xMid) / 2.0, midY - 22, string.Format("Nhánh mới: +{0:F0}", z1), "#00E5FF", 10.5, true);
+            AddLabel(cw / 2.0, ch - 24, string.Format("ĐỒNG MỨC Z1 = {0}{1:0.00}m  |  ΔZ = 0 mm", z1 >= 0 ? "+" : "", z1 / 1000.0), "#00E676", 10.5, true);
         }
 
         private void Draw2DPlanPreview(double cw, double ch, double z1, double z2, double dz, double reqLen)
@@ -492,14 +585,22 @@ namespace TaiAiAddin.Views
             previewCanvas.Children.Add(tb);
         }
 
+        private void CardUseOld_Click(object sender, MouseButtonEventArgs e)
+        {
+            _useOldElevation = true;
+            RefreshUiAndPreview();
+        }
+
         private void CardZ45_Click(object sender, MouseButtonEventArgs e)
         {
+            _useOldElevation = false;
             _selectedKind = CableTrayZOffsetKind.Z45;
             RefreshUiAndPreview();
         }
 
         private void CardZ90_Click(object sender, MouseButtonEventArgs e)
         {
+            _useOldElevation = false;
             _selectedKind = CableTrayZOffsetKind.Z90;
             RefreshUiAndPreview();
         }
@@ -543,7 +644,7 @@ namespace TaiAiAddin.Views
             Result = new CableTrayZOffsetDialogResult
             {
                 Confirmed = false,
-                RequestRescan = true
+                RequestRescan = !_isBranchMode
             };
             DialogResult = false;
             Close();
@@ -558,7 +659,7 @@ namespace TaiAiAddin.Views
         {
             double z1 = ParseElevation(txtZ1, _seg1.Z1Mm);
             double z2 = ParseElevation(txtZ2, _seg2.Z1Mm);
-            if (Math.Abs(z2 - z1) < 10.0)
+            if (!_useOldElevation && Math.Abs(z2 - z1) < 10.0)
             {
                 MessageBox.Show("Cao độ Z1 và Z2 đang bằng nhau (ΔZ < 10mm). Vui lòng nhập chênh lệch cao độ trước khi chèn phụ kiện chữ Z!",
                     "NTT TOOLS — Cảnh báo XDATA", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -569,6 +670,7 @@ namespace TaiAiAddin.Views
             {
                 Confirmed = true,
                 RequestRescan = false,
+                UseOldElevation = _useOldElevation,
                 Kind = _selectedKind,
                 Z1Mm = z1,
                 Z2Mm = z2,

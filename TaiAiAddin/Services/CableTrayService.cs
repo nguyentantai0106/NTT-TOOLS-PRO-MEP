@@ -195,8 +195,16 @@ namespace TaiAiAddin.Services
                 EnsureRegApp(db, tr, RegAppTmcData);
                 string matCode = p.MaterialCode;
                 string colHex = string.IsNullOrEmpty(p.StdColorHex) ? "#CBD5E1" : p.StdColorHex.Replace("|", "");
+                string extraTokens = "";
+                if (!string.IsNullOrEmpty(p.SourceElevationText))
+                    extraTokens += "|ELOLD=" + p.SourceElevationText.Trim().Replace("|", "/");
+                if (!string.IsNullOrEmpty(p.TargetElevationText))
+                    extraTokens += "|ELNEW=" + p.TargetElevationText.Trim().Replace("|", "/");
+                if (!string.IsNullOrEmpty(p.ElevationTransitionMode))
+                    extraTokens += "|ELMODE=" + p.ElevationTransitionMode.Trim().Replace("|", "");
+
                 string payload = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "TMC|{0}|{1:0.###}|{2:0.###}|{3:0.###}|{4:0.###}|{5}|{6}|{7}|{8:0.###}|MAT={9}|COL={10}",
+                    "TMC|{0}|{1:0.###}|{2:0.###}|{3:0.###}|{4:0.###}|{5}|{6}|{7}|{8:0.###}|MAT={9}|COL={10}{11}",
                     (int)p.Type,
                     p.WidthMm,
                     p.HeightMm,
@@ -207,7 +215,8 @@ namespace TaiAiAddin.Services
                     (p.ElevationText ?? "").Replace("|", "/"),
                     p.StandardLengthM > 0.0 ? p.StandardLengthM : 2.5,
                     matCode,
-                    colHex);
+                    colHex,
+                    extraTokens);
                 using (ResultBuffer rb = new ResultBuffer(
                     new TypedValue((int)DxfCode.ExtendedDataRegAppName, RegAppTmcData),
                     new TypedValue((int)DxfCode.ExtendedDataAsciiString, payload)))
@@ -263,6 +272,18 @@ namespace TaiAiAddin.Services
                                         {
                                             string ch = tok.Substring(4).Trim();
                                             if (!string.IsNullOrEmpty(ch)) p.StdColorHex = ch;
+                                        }
+                                        else if (tok.StartsWith("ELOLD=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            p.SourceElevationText = tok.Substring(6).Trim();
+                                        }
+                                        else if (tok.StartsWith("ELNEW=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            p.TargetElevationText = tok.Substring(6).Trim();
+                                        }
+                                        else if (tok.StartsWith("ELMODE=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            p.ElevationTransitionMode = tok.Substring(7).Trim().ToUpperInvariant();
                                         }
                                     }
                                     parsed = p;
@@ -2836,6 +2857,1234 @@ namespace TaiAiAddin.Services
             return true;
         }
 
+        // =========================================================================
+        // ĐỘNG CƠ CHỮ THẬP (CROSS) 4 MIỆNG ĐỘC LẬP (W_L x W_R x W_T x W_B)
+        // - Clone trực tiếp từ NTT Cross ladder.dwg / NTT Cross cable tray.dwg (Scale 1:1)
+        // - Cơ chế 1: Tự nâng cấp Block Tê hiện có -> Chữ Thập khi rẽ/đâm từ phía đối diện (tự hút tâm Tê & gọt khít thân kề)
+        // - Cơ chế 2: Tự cắt & chèn Chữ Thập khi vẽ tuyến đi xuyên cắt ngang tuyến chính (cùng cao độ EL)
+        // =========================================================================
+
+        private class DetectedExistingTeeHit
+        {
+            public ObjectId TeeBlockId;
+            public Point3d Center;
+            public Vector3d BranchDir;   // Hướng nhánh Tê cũ (+X cục bộ của Block Tê)
+            public Vector3d MainDir;     // Hướng trục chính (+Y cục bộ của Block Tê)
+            public double MainWidth;
+            public double BranchWidth;
+            public CableTrayType SysType;
+            public bool IsLadder;
+            public CableTrayParams TeeParams;
+            public Color EntityColor;
+            public string EntityLayer;
+        }
+
+        private static bool TryParseSizedTeeBlockName(string upperName, out CableTrayType teeType, out double wMain, out double wBranch)
+        {
+            teeType = CableTrayType.Tray;
+            wMain = 0.0;
+            wBranch = 0.0;
+            if (string.IsNullOrEmpty(upperName)) return false;
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                upperName, @"^NTT_TEE_(TRAY|TRUNKING|LADDER)_(\d+)X(\d+)$");
+            if (!m.Success) return false;
+            string tag = m.Groups[1].Value;
+            teeType = tag == "LADDER" ? CableTrayType.Ladder
+                : (tag == "TRUNKING" ? CableTrayType.Trunking : CableTrayType.Tray);
+            double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out wMain);
+            double.TryParse(m.Groups[3].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out wBranch);
+            return wMain > 1.0 && wBranch > 1.0;
+        }
+
+        private static bool IsHorizontalTeeBlockName(string upperName)
+        {
+            if (string.IsNullOrEmpty(upperName)) return false;
+            if (!upperName.Contains("TEE")) return false;
+            if (upperName.Contains("VERTICAL") || upperName.Contains("VTEE") || upperName.Contains("MODAY") || upperName.Contains("CROSS"))
+                return false;
+            return true;
+        }
+
+        private static DetectedExistingTeeHit TryDetectExistingTeeAtPoint(
+            Database db,
+            Point3d wcsPt,
+            CableTrayParams branchParams,
+            HashSet<ObjectId> excludeIds = null)
+        {
+            if (db == null) return null;
+            Point3d pt2d = new Point3d(wcsPt.X, wcsPt.Y, 0.0);
+            DetectedExistingTeeHit best = null;
+            double bestScore = double.MaxValue;
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+                foreach (ObjectId id in btr)
+                {
+                    if (!id.IsValid || id.IsErased) continue;
+                    if (excludeIds != null && excludeIds.Contains(id)) continue;
+                    try
+                    {
+                        BlockReference bref = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                        if (bref == null || bref.IsErased) continue;
+
+                        string upperName = GetEffectiveBlockName(bref, tr).ToUpperInvariant();
+                        if (!IsHorizontalTeeBlockName(upperName)) continue;
+
+                        CableTrayType teeType = upperName.Contains("LADDER")
+                            ? CableTrayType.Ladder
+                            : (upperName.Contains("TRUNKING") ? CableTrayType.Trunking : CableTrayType.Tray);
+                        double wMain = 0.0;
+                        double wBranch = 0.0;
+                        CableTrayType parsedType;
+                        if (TryParseSizedTeeBlockName(upperName, out parsedType, out wMain, out wBranch))
+                        {
+                            teeType = parsedType;
+                        }
+                        else
+                        {
+                            if (bref.IsDynamicBlock)
+                            {
+                                foreach (DynamicBlockReferenceProperty prop in bref.DynamicBlockReferencePropertyCollection)
+                                {
+                                    if (prop.Value == null) continue;
+                                    string pn = (prop.PropertyName ?? "").Trim();
+                                    double val;
+                                    if (!double.TryParse(prop.Value.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) || val <= 1.0)
+                                        continue;
+                                    if (pn.Equals("Width1", StringComparison.OrdinalIgnoreCase) || pn.Equals("Width", StringComparison.OrdinalIgnoreCase))
+                                        wMain = val;
+                                    else if (pn.Equals("Width2", StringComparison.OrdinalIgnoreCase) || pn.Equals("Distance2", StringComparison.OrdinalIgnoreCase))
+                                        wBranch = val;
+                                }
+                            }
+                        }
+
+                        CableTrayParams xdataParams;
+                        if (!TryReadTmcXData(bref, out xdataParams) || xdataParams == null)
+                        {
+                            xdataParams = new CableTrayParams
+                            {
+                                Type = teeType,
+                                WidthMm = wMain > 1.0 ? wMain : (branchParams != null ? branchParams.WidthMm : 300.0),
+                                HeightMm = branchParams != null ? branchParams.HeightMm : 100.0,
+                                ThicknessMm = branchParams != null ? branchParams.ThicknessMm : 1.5,
+                                SupportSpacingM = branchParams != null ? branchParams.SupportSpacingM : 1.5,
+                                InsertSupports = branchParams == null || branchParams.InsertSupports,
+                                AddAnnotations = branchParams == null || branchParams.AddAnnotations,
+                                ElevationText = branchParams != null ? branchParams.ElevationText : "+3.20m",
+                                StandardLengthM = branchParams != null ? branchParams.StandardLengthM : 2.5,
+                                TextHeightMm = branchParams != null ? branchParams.TextHeightMm : 200.0,
+                                Material = branchParams != null ? branchParams.Material : CableTrayMaterial.PowderCoatedStd,
+                                StdColorHex = branchParams != null ? branchParams.StdColorHex : "#CBD5E1"
+                            };
+                        }
+
+                        if (wMain <= 1.0) wMain = xdataParams.WidthMm > 1.0 ? xdataParams.WidthMm : 300.0;
+                        if (wBranch <= 1.0) wBranch = wMain;
+
+                        Point3d center = new Point3d(bref.Position.X, bref.Position.Y, 0.0);
+                        Vector3d branchDir = new Vector3d(Math.Cos(bref.Rotation), Math.Sin(bref.Rotation), 0.0).GetNormal();
+                        Vector3d mainDir = new Vector3d(-branchDir.Y, branchDir.X, 0.0).GetNormal();
+
+                        Vector3d rel = pt2d - center;
+                        double dAlongMain = rel.DotProduct(mainDir);
+                        double dAlongBranch = rel.DotProduct(branchDir);
+                        double halfTrunkSpan = wBranch / 2.0 + 150.0;
+                        double halfMainW = wMain / 2.0;
+
+                        // Tự hút tâm Tê khi bấm trong phạm vi thân Tê (A3)
+                        if (Math.Abs(dAlongMain) > halfTrunkSpan + 80.0) continue;
+                        double edgeTol = Math.Max(140.0, wMain * 0.45);
+                        if (dAlongBranch < -(halfMainW + edgeTol) || dAlongBranch > (halfMainW + 80.0)) continue;
+
+                        Point3d oppEdgePt = center - branchDir * halfMainW;
+                        double score = pt2d.DistanceTo(oppEdgePt);
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            best = new DetectedExistingTeeHit
+                            {
+                                TeeBlockId = bref.ObjectId,
+                                Center = center,
+                                BranchDir = branchDir,
+                                MainDir = mainDir,
+                                MainWidth = wMain,
+                                BranchWidth = wBranch,
+                                SysType = teeType,
+                                IsLadder = (teeType == CableTrayType.Ladder),
+                                TeeParams = xdataParams,
+                                EntityColor = bref.Color,
+                                EntityLayer = bref.Layer
+                            };
+                        }
+                    }
+                    catch { }
+                }
+                tr.Commit();
+            }
+            return best;
+        }
+
+        private static string GetSizedCrossBlockName(CableTrayType type, double wL, double wR, double wT, double wB)
+        {
+            int iL = (int)Math.Round(Math.Max(50.0, wL));
+            int iR = (int)Math.Round(Math.Max(50.0, wR));
+            int iT = (int)Math.Round(Math.Max(50.0, wT));
+            int iB = (int)Math.Round(Math.Max(50.0, wB));
+            string sysTag = type == CableTrayType.Ladder ? "Ladder"
+                : (type == CableTrayType.Trunking ? "Trunking" : "Tray");
+            return string.Format("NTT_Cross_{0}_{1}x{2}x{3}x{4}", sysTag, iL, iR, iT, iB);
+        }
+
+        private static Point2d StretchCrossPoint2d(Point2d pt, bool isLadder, double wL, double wR, double wT, double wB)
+        {
+            double hL = wL / 2.0;
+            double hR = wR / 2.0;
+            double hT = wT / 2.0;
+            double hB = wB / 2.0;
+            double xAbs = Math.Max(hT, hB) + 150.0;
+            double yAbs = Math.Max(hL, hR) + 150.0;
+
+            double ax = Math.Abs(pt.X);
+            double ay = Math.Abs(pt.Y);
+            double sx = (pt.X > 1e-6) ? 1.0 : ((pt.X < -1e-6) ? -1.0 : 0.0);
+            double sy = (pt.Y > 1e-6) ? 1.0 : ((pt.Y < -1e-6) ? -1.0 : 0.0);
+
+            if (sx == 0.0 && sy == 0.0) return pt;
+
+            // Điểm nằm đúng trên trục đối xứng (VD: DBPoint đầu miệng nối tại ±300,0 hoặc 0,±300)
+            if (sx == 0.0)
+            {
+                double nyAxis = (Math.Abs(ay - 300.0) < 1.5) ? yAbs : ay;
+                return new Point2d(0.0, sy * nyAxis);
+            }
+            if (sy == 0.0)
+            {
+                double nxAxis = (Math.Abs(ax - 300.0) < 1.5) ? xAbs : ax;
+                return new Point2d(sx * nxAxis, 0.0);
+            }
+
+            double hh = (sx > 0.0) ? hR : hL;
+            double hv = (sy > 0.0) ? hT : hB;
+            double nx = ax;
+            double ny = ay;
+
+            if (isLadder)
+            {
+                double fh = 20.0 * (((sx > 0.0) ? wR : wL) / 300.0);
+                double fv = 20.0 * (((sy > 0.0) ? wT : wB) / 300.0);
+                double favg = 0.5 * (fh + fv);
+                double sqrt2 = 1.41421356237;
+
+                if (Math.Abs(ax - 300.0) < 1.5) nx = xAbs;
+                else if (Math.Abs(ax - 248.0) < 1.5) nx = xAbs - 52.0;
+                else if (Math.Abs(ax - 228.0) < 1.5) nx = xAbs - 72.0;
+                else if (Math.Abs(ax - 200.0) < 1.5) nx = hv + 50.0;
+                else if (Math.Abs(ax - 191.716) < 2.0) nx = hv + 50.0 + fh - sqrt2 * favg;
+                else if (Math.Abs(ax - 150.0) < 1.5) nx = hv;
+                else if (Math.Abs(ax - 130.0) < 1.5) nx = hv - fv;
+                else if (ax < 25.0) nx = ax;
+                else nx = ax + (hv - 150.0);
+
+                if (Math.Abs(ay - 300.0) < 1.5) ny = yAbs;
+                else if (Math.Abs(ay - 248.0) < 1.5) ny = yAbs - 52.0;
+                else if (Math.Abs(ay - 228.0) < 1.5) ny = yAbs - 72.0;
+                else if (Math.Abs(ay - 200.0) < 1.5) ny = hh + 50.0;
+                else if (Math.Abs(ay - 191.716) < 2.0) ny = hh + 50.0 + fv - sqrt2 * favg;
+                else if (Math.Abs(ay - 150.0) < 1.5) ny = hh;
+                else if (Math.Abs(ay - 130.0) < 1.5) ny = hh - fh;
+                else if (ay < 25.0) ny = ay;
+                else ny = ay + (hh - 150.0);
+            }
+            else
+            {
+                const double d45 = 4.1421356237; // 10 * (sqrt(2) - 1) cho nẹp 10mm Khay/Máng
+                if (Math.Abs(ax - 300.0) < 1.5) nx = xAbs;
+                else if (Math.Abs(ax - 295.0) < 1.5) nx = xAbs - 5.0;
+                else if (Math.Abs(ax - 200.0) < 1.5) nx = hv + 50.0;
+                else if (Math.Abs(ax - 195.858) < 2.0) nx = hv + 50.0 - d45;
+                else if (Math.Abs(ax - 150.0) < 1.5) nx = hv;
+                else if (Math.Abs(ax - 145.0) < 1.5) nx = hv - 5.0;
+                else if (Math.Abs(ax - 140.0) < 1.5) nx = hv - 10.0;
+                else nx = ax + (hv - 150.0);
+
+                if (Math.Abs(ay - 300.0) < 1.5) ny = yAbs;
+                else if (Math.Abs(ay - 295.0) < 1.5) ny = yAbs - 5.0;
+                else if (Math.Abs(ay - 200.0) < 1.5) ny = hh + 50.0;
+                else if (Math.Abs(ay - 195.858) < 2.0) ny = hh + 50.0 - d45;
+                else if (Math.Abs(ay - 150.0) < 1.5) ny = hh;
+                else if (Math.Abs(ay - 145.0) < 1.5) ny = hh - 5.0;
+                else if (Math.Abs(ay - 140.0) < 1.5) ny = hh - 10.0;
+                else ny = ay + (hh - 150.0);
+            }
+
+            return new Point2d(sx * nx, sy * ny);
+        }
+
+        private static Point3d StretchCrossPoint3d(Point3d pt, bool isLadder, double wL, double wR, double wT, double wB)
+        {
+            Point2d p2 = StretchCrossPoint2d(new Point2d(pt.X, pt.Y), isLadder, wL, wR, wT, wB);
+            return new Point3d(p2.X, p2.Y, pt.Z);
+        }
+
+        /// <summary>
+        /// Clone Block Chữ Thập gốc từ thư viện DWG (NTT Cross cable tray.dwg / NTT Cross ladder.dwg)
+        /// sang định danh 4 miệng độc lập (NTT_Cross_{Tray|Trunking|Ladder}_{wL}x{wR}x{wT}x{wB}, Scale 1:1)
+        /// và tự co dãn hình học chuẩn xác giữ nguyên góc vát 45° 50mm, cổ nối >= 100mm và độ dày nẹp/thành thang.
+        /// </summary>
+        private static ObjectId EnsureSizedCrossBlockDefinition(Database targetDb, CableTrayType type, double wL, double wR, double wT, double wB)
+        {
+            if (targetDb == null) return ObjectId.Null;
+
+            double cwL = Math.Max(50.0, wL);
+            double cwR = Math.Max(50.0, wR);
+            double cwT = Math.Max(50.0, wT);
+            double cwB = Math.Max(50.0, wB);
+            string sizedName = GetSizedCrossBlockName(type, cwL, cwR, cwT, cwB);
+
+            ObjectId reuseExistingId = ObjectId.Null;
+            using (Transaction trCheck = targetDb.TransactionManager.StartTransaction())
+            {
+                BlockTable btCheck = (BlockTable)trCheck.GetObject(targetDb.BlockTableId, OpenMode.ForRead);
+                if (btCheck.Has(sizedName))
+                {
+                    ObjectId existingId = btCheck[sizedName];
+                    if (existingId.IsValid && !existingId.IsErased)
+                    {
+                        BlockTableRecord existingBtr = trCheck.GetObject(existingId, OpenMode.ForRead, false) as BlockTableRecord;
+                        int entCount = 0;
+                        if (existingBtr != null && !existingBtr.IsErased)
+                        {
+                            foreach (ObjectId eid in existingBtr)
+                            {
+                                if (eid.IsValid && !eid.IsErased) entCount++;
+                                if (entCount > 2) break;
+                            }
+                        }
+                        if (entCount > 2)
+                        {
+                            trCheck.Commit();
+                            return existingId;
+                        }
+                        if (existingBtr != null && !existingBtr.IsErased)
+                        {
+                            reuseExistingId = existingId;
+                        }
+                    }
+                }
+                trCheck.Commit();
+            }
+
+            bool isLadder = (type == CableTrayType.Ladder);
+            string crossFile = isLadder ? "NTT Cross ladder.dwg" : "NTT Cross cable tray.dwg";
+            string importBlockName = !reuseExistingId.IsNull
+                ? ("__TMP_CROSS_" + Guid.NewGuid().ToString("N"))
+                : sizedName;
+
+            ObjectId importedBtrId = EnsureBlockImported(targetDb, importBlockName, crossFile, true);
+            if (importedBtrId.IsNull) return ObjectId.Null;
+
+            ObjectId newBtrId = importedBtrId;
+            if (!reuseExistingId.IsNull && reuseExistingId != importedBtrId)
+            {
+                using (Transaction trCopy = targetDb.TransactionManager.StartTransaction())
+                {
+                    BlockTableRecord destBtr = trCopy.GetObject(reuseExistingId, OpenMode.ForWrite, false) as BlockTableRecord;
+                    BlockTableRecord srcBtr = trCopy.GetObject(importedBtrId, OpenMode.ForRead, false) as BlockTableRecord;
+                    if (destBtr != null && !destBtr.IsErased && srcBtr != null && !srcBtr.IsErased)
+                    {
+                        List<ObjectId> oldChildIds = new List<ObjectId>();
+                        foreach (ObjectId oldEid in destBtr)
+                            if (oldEid.IsValid && !oldEid.IsErased) oldChildIds.Add(oldEid);
+                        for (int k = 0; k < oldChildIds.Count; k++)
+                        {
+                            try
+                            {
+                                DBObject oldChild = trCopy.GetObject(oldChildIds[k], OpenMode.ForWrite, false);
+                                if (oldChild != null && !oldChild.IsErased) oldChild.Erase(true);
+                            }
+                            catch { }
+                        }
+                        foreach (ObjectId srcEid in srcBtr)
+                        {
+                            if (!srcEid.IsValid || srcEid.IsErased) continue;
+                            Entity srcEnt = trCopy.GetObject(srcEid, OpenMode.ForRead, false) as Entity;
+                            if (srcEnt == null || srcEnt.IsErased) continue;
+                            Entity cloneEnt = srcEnt.Clone() as Entity;
+                            if (cloneEnt == null) continue;
+                            destBtr.AppendEntity(cloneEnt);
+                            trCopy.AddNewlyCreatedDBObject(cloneEnt, true);
+                        }
+                        try
+                        {
+                            srcBtr.UpgradeOpen();
+                            srcBtr.Erase(true);
+                        }
+                        catch { }
+                        newBtrId = reuseExistingId;
+                    }
+                    trCopy.Commit();
+                }
+            }
+
+            using (Transaction tr = targetDb.TransactionManager.StartTransaction())
+            {
+                BlockTableRecord btr = (BlockTableRecord)tr.GetObject(newBtrId, OpenMode.ForWrite);
+
+                // Gỡ bỏ dữ liệu Dynamic Block cũ (nếu có) để hình học 4 miệng cố định chuẩn xác Scale 1:1
+                try
+                {
+                    if (!btr.ExtensionDictionary.IsNull)
+                    {
+                        DBDictionary extDict = tr.GetObject(btr.ExtensionDictionary, OpenMode.ForWrite) as DBDictionary;
+                        if (extDict != null && extDict.Contains("ACAD_ENHANCEDBLOCK"))
+                        {
+                            extDict.Remove("ACAD_ENHANCEDBLOCK");
+                        }
+                    }
+                }
+                catch { }
+
+                foreach (ObjectId entId in btr)
+                {
+                    if (!entId.IsValid || entId.IsErased) continue;
+                    Entity ent = tr.GetObject(entId, OpenMode.ForWrite) as Entity;
+                    if (ent == null) continue;
+
+                    if (ent is Polyline)
+                    {
+                        Polyline pl = (Polyline)ent;
+                        int nVerts = pl.NumberOfVertices;
+                        for (int i = 0; i < nVerts; i++)
+                        {
+                            Point2d oldPt = pl.GetPoint2dAt(i);
+                            pl.SetPointAt(i, StretchCrossPoint2d(oldPt, isLadder, cwL, cwR, cwT, cwB));
+                        }
+                    }
+                    else if (ent is Line)
+                    {
+                        Line ln = (Line)ent;
+                        ln.StartPoint = StretchCrossPoint3d(ln.StartPoint, isLadder, cwL, cwR, cwT, cwB);
+                        ln.EndPoint = StretchCrossPoint3d(ln.EndPoint, isLadder, cwL, cwR, cwT, cwB);
+                    }
+                    else if (ent is DBPoint)
+                    {
+                        DBPoint ptEnt = (DBPoint)ent;
+                        ptEnt.Position = StretchCrossPoint3d(ptEnt.Position, isLadder, cwL, cwR, cwT, cwB);
+                    }
+                    else if (ent is Arc)
+                    {
+                        Arc arc = (Arc)ent;
+                        arc.Center = StretchCrossPoint3d(arc.Center, isLadder, cwL, cwR, cwT, cwB);
+                    }
+                    else if (ent is Circle)
+                    {
+                        Circle cir = (Circle)ent;
+                        cir.Center = StretchCrossPoint3d(cir.Center, isLadder, cwL, cwR, cwT, cwB);
+                    }
+                }
+
+                tr.Commit();
+            }
+
+            return newBtrId;
+        }
+
+        private static void EraseMainTraySegmentAndAuxiliaries(BlockTableRecord btr, Transaction tr, DetectedMainTrayHit seg)
+        {
+            if (btr == null || tr == null || seg == null) return;
+            List<ObjectId> toErase = new List<ObjectId>();
+            if (seg.MainBlockId.IsValid && !seg.MainBlockId.IsErased) toErase.Add(seg.MainBlockId);
+
+            foreach (ObjectId id in btr)
+            {
+                if (!id.IsValid || id.IsErased || id == seg.MainBlockId) continue;
+                Entity ent = tr.GetObject(id, OpenMode.ForRead, false) as Entity;
+                if (ent == null || ent.IsErased) continue;
+
+                if (ent is Line && string.Equals(ent.Layer, LayerElecTmcCenterline, StringComparison.OrdinalIgnoreCase))
+                {
+                    Line ln = (Line)ent;
+                    Point3d p1 = new Point3d(ln.StartPoint.X, ln.StartPoint.Y, 0.0);
+                    Point3d p2 = new Point3d(ln.EndPoint.X, ln.EndPoint.Y, 0.0);
+                    bool matchFwd = p1.DistanceTo(seg.MainStart) < 15.0 && p2.DistanceTo(seg.MainEnd) < 15.0;
+                    bool matchRev = p2.DistanceTo(seg.MainStart) < 15.0 && p1.DistanceTo(seg.MainEnd) < 15.0;
+                    if (matchFwd || matchRev) toErase.Add(id);
+                }
+                else if (ent is MText && string.Equals(ent.Layer, LayerElecTmcText, StringComparison.OrdinalIgnoreCase))
+                {
+                    MText mt = (MText)ent;
+                    Point3d mtPt = new Point3d(mt.Location.X, mt.Location.Y, 0.0);
+                    Vector3d relMt = mtPt - seg.MainStart;
+                    double mtAlong = relMt.DotProduct(seg.MainDir);
+                    double mtPerp = Math.Abs(relMt.DotProduct(seg.MainNormal));
+                    double mtCos = Math.Abs(Math.Cos(mt.Rotation) * seg.MainDir.X + Math.Sin(mt.Rotation) * seg.MainDir.Y);
+                    if (mtCos > 0.90 && mtPerp <= (seg.MainWidth * 0.5 + 450.0) && mtAlong >= -50.0 && mtAlong <= seg.MainLength + 50.0)
+                    {
+                        toErase.Add(id);
+                    }
+                }
+                else if (ent is BlockReference && string.Equals(ent.Layer, LayerElecTmcSupport, StringComparison.OrdinalIgnoreCase))
+                {
+                    BlockReference supBr = (BlockReference)ent;
+                    Point3d supPt = new Point3d(supBr.Position.X, supBr.Position.Y, 0.0);
+                    Vector3d relSup = supPt - seg.MainStart;
+                    double sAlong = relSup.DotProduct(seg.MainDir);
+                    double sPerp = Math.Abs(relSup.DotProduct(seg.MainNormal));
+                    if (sPerp < seg.MainWidth * 0.6 && sAlong >= -20.0 && sAlong <= seg.MainLength + 20.0)
+                    {
+                        toErase.Add(id);
+                    }
+                }
+            }
+
+            for (int k = 0; k < toErase.Count; k++)
+            {
+                ObjectId eid = toErase[k];
+                if (!eid.IsValid || eid.IsErased) continue;
+                try
+                {
+                    DBObject obj = tr.GetObject(eid, OpenMode.ForWrite, false);
+                    if (obj != null && !obj.IsErased) obj.Erase(true);
+                }
+                catch { }
+            }
+        }
+
+        private static DetectedMainTrayHit FindAdjacentStraightSegmentAtMouth(
+            BlockTableRecord btr,
+            Transaction tr,
+            Point3d mouthPt,
+            Vector3d outwardDir,
+            CableTrayParams fallbackParams,
+            ObjectId excludeId,
+            out Point3d farEndpoint)
+        {
+            farEndpoint = mouthPt;
+            DetectedMainTrayHit best = null;
+            double bestDist = 45.0;
+
+            foreach (ObjectId id in btr)
+            {
+                if (!id.IsValid || id.IsErased || id == excludeId) continue;
+                BlockReference bref = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                if (bref == null || bref.IsErased) continue;
+
+                DetectedMainTrayHit seg;
+                if (!TryExtractMainTraySegment(bref, tr, fallbackParams, out seg)) continue;
+
+                double colinear = Math.Abs(seg.MainDir.DotProduct(outwardDir));
+                if (colinear < 0.92) continue;
+
+                double dStart = seg.MainStart.DistanceTo(mouthPt);
+                double dEnd = seg.MainEnd.DistanceTo(mouthPt);
+                if (dStart < bestDist && (seg.MainEnd - mouthPt).DotProduct(outwardDir) > 10.0)
+                {
+                    bestDist = dStart;
+                    best = seg;
+                    farEndpoint = seg.MainEnd;
+                }
+                else if (dEnd < bestDist && (seg.MainStart - mouthPt).DotProduct(outwardDir) > 10.0)
+                {
+                    bestDist = dEnd;
+                    best = seg;
+                    farEndpoint = seg.MainStart;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Nâng cấp Block Tê hiện có thành Block Chữ Thập 4 miệng độc lập (W_L x W_R x W_T x W_B),
+        /// tự đo bề rộng thực tế của 3 nhánh xung quanh và tự gọt/nối lại các đoạn thân thẳng kề nếu kích thước miệng thay đổi.
+        /// </summary>
+        private static bool UpgradeTeeToCross(
+            Document doc,
+            DetectedExistingTeeHit teeHit,
+            CableTrayParams newBranchParams,
+            out Point3d newBranchMouthPt,
+            out string crossSizeSummary)
+        {
+            newBranchMouthPt = teeHit != null ? teeHit.Center : Point3d.Origin;
+            crossSizeSummary = "";
+            if (doc == null || teeHit == null || newBranchParams == null) return false;
+
+            Database db = doc.Database;
+            // Hệ trục cục bộ Chữ Thập:
+            // +Y = BranchDir (nhánh Tê cũ - Top), -Y = -BranchDir (nhánh mới - Bottom),
+            // +X = -MainDir (phải - Right), -X = +MainDir (trái - Left) => thuận quy tắc bàn tay phải 100%
+            Vector3d crossX = (-teeHit.MainDir).GetNormal();
+            Vector3d crossY = teeHit.BranchDir.GetNormal();
+            double rotCross = Math.Atan2(crossX.Y, crossX.X);
+
+            double oldHalfSpanX = teeHit.BranchWidth / 2.0 + 150.0;
+            double oldTopY = teeHit.MainWidth / 2.0 + 150.0;
+
+            Point3d oldLeftMouth = teeHit.Center - crossX * oldHalfSpanX;
+            Point3d oldRightMouth = teeHit.Center + crossX * oldHalfSpanX;
+            Point3d oldTopMouth = teeHit.Center + crossY * oldTopY;
+
+            // Quét 3 nhánh thẳng đang nối với Tê cũ để đọc kích thước thực tế từng miệng W_L, W_R, W_T
+            DetectedMainTrayHit leftSeg = null, rightSeg = null, topSeg = null;
+            Point3d leftFar = oldLeftMouth, rightFar = oldRightMouth, topFar = oldTopMouth;
+
+            using (Transaction trScan = db.TransactionManager.StartTransaction())
+            {
+                BlockTable btScan = (BlockTable)trScan.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord msScan = (BlockTableRecord)trScan.GetObject(btScan[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                leftSeg = FindAdjacentStraightSegmentAtMouth(msScan, trScan, oldLeftMouth, -crossX, teeHit.TeeParams, teeHit.TeeBlockId, out leftFar);
+                rightSeg = FindAdjacentStraightSegmentAtMouth(msScan, trScan, oldRightMouth, crossX, teeHit.TeeParams, teeHit.TeeBlockId, out rightFar);
+                topSeg = FindAdjacentStraightSegmentAtMouth(msScan, trScan, oldTopMouth, crossY, teeHit.TeeParams, teeHit.TeeBlockId, out topFar);
+                trScan.Commit();
+            }
+
+            double wL = (leftSeg != null && leftSeg.MainWidth > 1.0) ? leftSeg.MainWidth : teeHit.MainWidth;
+            double wR = (rightSeg != null && rightSeg.MainWidth > 1.0) ? rightSeg.MainWidth : teeHit.MainWidth;
+            double wT = (topSeg != null && topSeg.MainWidth > 1.0) ? topSeg.MainWidth : teeHit.BranchWidth;
+            double wB = Math.Max(50.0, newBranchParams.WidthMm);
+
+            double newHalfSpanX = Math.Max(wT, wB) / 2.0 + 150.0;
+            double newHalfSpanY = Math.Max(wL, wR) / 2.0 + 150.0;
+
+            Point3d newLeftMouth = teeHit.Center - crossX * newHalfSpanX;
+            Point3d newRightMouth = teeHit.Center + crossX * newHalfSpanX;
+            Point3d newTopMouth = teeHit.Center + crossY * newHalfSpanY;
+            newBranchMouthPt = teeHit.Center - crossY * newHalfSpanY;
+
+            bool useLadderCross = teeHit.IsLadder || (newBranchParams.Type == CableTrayType.Ladder);
+            CableTrayType crossSysType = useLadderCross
+                ? CableTrayType.Ladder
+                : (teeHit.TeeParams != null ? teeHit.TeeParams.Type : teeHit.SysType);
+
+            crossSizeSummary = string.Format("L{0:0}×R{1:0}×T{2:0}×B{3:0}mm", wL, wR, wT, wB);
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                ObjectId crossBlockId = EnsureSizedCrossBlockDefinition(db, crossSysType, wL, wR, wT, wB);
+                if (crossBlockId.IsNull) return false;
+
+                bool needSegLadder = (leftSeg != null && leftSeg.IsLadder) || (rightSeg != null && rightSeg.IsLadder) || (topSeg != null && topSeg.IsLadder);
+                bool needSegTray = (leftSeg != null && !leftSeg.IsLadder) || (rightSeg != null && !rightSeg.IsLadder) || (topSeg != null && !topSeg.IsLadder);
+                ObjectId ladderTplId = needSegLadder ? EnsureBlockImported(db, "NTT_Ladder", "NTT Ladder.dwg") : ObjectId.Null;
+                ObjectId trayTplId = needSegTray ? EnsureBlockImported(db, "NTT_Cable_Tray", "NTT Cable tray.dwg") : ObjectId.Null;
+                ObjectId supportBlockId = EnsureBlockImported(db, "NTT_GIADO", "NTT-GIADO.dwg");
+
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    EnsureLayer(db, tr, LayerElecTmc, 30);
+                    EnsureLayer(db, tr, LayerElecTmcSupport, 8);
+                    EnsureLayer(db, tr, LayerElecTmcCenterline, 8);
+                    EnsureLayer(db, tr, LayerElecTmcText, 7);
+
+                    BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                    // 1. Gọt hoặc nối khít lại 3 đoạn thân thẳng kề nếu kích thước miệng Chữ Thập thay đổi so với Tê cũ
+                    int dummySup = 0;
+                    if (leftSeg != null && Math.Abs(newHalfSpanX - oldHalfSpanX) > 1.0)
+                    {
+                        EraseMainTraySegmentAndAuxiliaries(btr, tr, leftSeg);
+                        double remain = (leftFar - teeHit.Center).DotProduct(-crossX) - newHalfSpanX;
+                        if (remain >= 15.0)
+                        {
+                            CableTrayParams lp = leftSeg.MainParams ?? teeHit.TeeParams;
+                            if (newBranchParams.TextHeightMm > 0.5) lp.TextHeightMm = newBranchParams.TextHeightMm;
+                            ObjectId segTpl = leftSeg.IsLadder ? ladderTplId : trayTplId;
+                            ObjectId supId = (lp != null && lp.InsertSupports) ? supportBlockId : ObjectId.Null;
+                            DrawSingleSegmentBlock(btr, tr, leftFar, newLeftMouth, lp, segTpl, leftSeg.IsLadder ? 300.0 : 500.0, 300.0, supId, ref dummySup, null);
+                        }
+                    }
+
+                    if (rightSeg != null && Math.Abs(newHalfSpanX - oldHalfSpanX) > 1.0)
+                    {
+                        EraseMainTraySegmentAndAuxiliaries(btr, tr, rightSeg);
+                        double remain = (rightFar - teeHit.Center).DotProduct(crossX) - newHalfSpanX;
+                        if (remain >= 15.0)
+                        {
+                            CableTrayParams rp = rightSeg.MainParams ?? teeHit.TeeParams;
+                            if (newBranchParams.TextHeightMm > 0.5) rp.TextHeightMm = newBranchParams.TextHeightMm;
+                            ObjectId segTpl = rightSeg.IsLadder ? ladderTplId : trayTplId;
+                            ObjectId supId = (rp != null && rp.InsertSupports) ? supportBlockId : ObjectId.Null;
+                            DrawSingleSegmentBlock(btr, tr, newRightMouth, rightFar, rp, segTpl, rightSeg.IsLadder ? 300.0 : 500.0, 300.0, supId, ref dummySup, null);
+                        }
+                    }
+
+                    if (topSeg != null && Math.Abs(newHalfSpanY - oldTopY) > 1.0)
+                    {
+                        EraseMainTraySegmentAndAuxiliaries(btr, tr, topSeg);
+                        double remain = (topFar - teeHit.Center).DotProduct(crossY) - newHalfSpanY;
+                        if (remain >= 15.0)
+                        {
+                            CableTrayParams tp = topSeg.MainParams ?? teeHit.TeeParams;
+                            if (newBranchParams.TextHeightMm > 0.5) tp.TextHeightMm = newBranchParams.TextHeightMm;
+                            ObjectId segTpl = topSeg.IsLadder ? ladderTplId : trayTplId;
+                            ObjectId supId = (tp != null && tp.InsertSupports) ? supportBlockId : ObjectId.Null;
+                            DrawSingleSegmentBlock(btr, tr, newTopMouth, topFar, tp, segTpl, topSeg.IsLadder ? 300.0 : 500.0, 300.0, supId, ref dummySup, null);
+                        }
+                    }
+
+                    // 2. Xóa Block Tê cũ & chèn Block Chữ Thập 4 miệng độc lập ngay đúng tâm Tê
+                    if (teeHit.TeeBlockId.IsValid && !teeHit.TeeBlockId.IsErased)
+                    {
+                        try
+                        {
+                            DBObject oldTeeObj = tr.GetObject(teeHit.TeeBlockId, OpenMode.ForWrite, false);
+                            if (oldTeeObj != null && !oldTeeObj.IsErased) oldTeeObj.Erase(true);
+                        }
+                        catch { }
+                    }
+
+                    BlockReference brefCross = new BlockReference(teeHit.Center, crossBlockId);
+                    brefCross.Layer = !string.IsNullOrEmpty(teeHit.EntityLayer) ? teeHit.EntityLayer : LayerElecTmc;
+                    brefCross.Color = teeHit.EntityColor != null ? teeHit.EntityColor : Color.FromColorIndex(ColorMethod.ByAci, 30);
+                    brefCross.Rotation = rotCross;
+                    brefCross.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+
+                    btr.AppendEntity(brefCross);
+                    tr.AddNewlyCreatedDBObject(brefCross, true);
+
+                    CableTrayParams stampP = teeHit.TeeParams ?? newBranchParams;
+                    AttachAttributesToBlockReference(brefCross, crossBlockId, tr, stampP, Math.Max(wL, wR));
+                    StampTmcXData(db, tr, brefCross, stampP);
+
+                    tr.Commit();
+                }
+            }
+
+            // Tự động gắn Nối giảm chiều cao H nếu nhánh mới khác chiều cao H với trục chính
+            double mainHMm = (teeHit.TeeParams != null && teeHit.TeeParams.HeightMm > 10.0) ? teeHit.TeeParams.HeightMm : newBranchParams.HeightMm;
+            if (Math.Abs(mainHMm - newBranchParams.HeightMm) >= 5.0)
+            {
+                if (teeHit.TeeParams != null && !string.IsNullOrEmpty(teeHit.TeeParams.ElevationText))
+                {
+                    newBranchParams.ElevationText = teeHit.TeeParams.ElevationText;
+                }
+                ObjectId hRedId = InsertTmcHeightReducerAtPoint(doc, newBranchMouthPt, -crossY, newBranchParams,
+                    wB, mainHMm, wB, newBranchParams.HeightMm);
+                if (!hRedId.IsNull)
+                {
+                    newBranchMouthPt = newBranchMouthPt + (-crossY) * 220.0;
+                }
+            }
+
+            return true;
+        }
+
+        private class CrossingMainTrayHit
+        {
+            public DetectedMainTrayHit MainHit;
+            public Point3d CrossCenter;
+            public double DistAlongSegment;
+            public double ProjectedAlongMain;
+        }
+
+        private static List<CrossingMainTrayHit> FindCrossingMainTraysAlongSegment(
+            Database db,
+            Point3d segA,
+            Point3d segB,
+            CableTrayParams drawParams,
+            HashSet<ObjectId> excludeIds)
+        {
+            List<CrossingMainTrayHit> hits = new List<CrossingMainTrayHit>();
+            if (db == null || drawParams == null) return hits;
+
+            Point3d a2 = new Point3d(segA.X, segA.Y, 0.0);
+            Point3d b2 = new Point3d(segB.X, segB.Y, 0.0);
+            Vector3d vSeg = b2 - a2;
+            double lenSeg = vSeg.Length;
+            if (lenSeg < 350.0) return hits;
+            Vector3d dSeg = vSeg.GetNormal();
+            string curElev = drawParams.ElevationText ?? "";
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+                foreach (ObjectId id in btr)
+                {
+                    if (!id.IsValid || id.IsErased) continue;
+                    if (excludeIds != null && excludeIds.Contains(id)) continue;
+                    try
+                    {
+                        BlockReference bref = tr.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                        if (bref == null || bref.IsErased) continue;
+
+                        DetectedMainTrayHit mainSeg;
+                        if (!TryExtractMainTraySegment(bref, tr, drawParams, out mainSeg)) continue;
+
+                        string mainElev = (mainSeg.MainParams != null) ? (mainSeg.MainParams.ElevationText ?? "") : "";
+                        if (!AreSameElevation(mainElev, curElev)) continue;
+
+                        // Kiểm tra giao gần vuông góc (70°..110°)
+                        double dot = Math.Abs(dSeg.DotProduct(mainSeg.MainDir));
+                        if (dot > 0.35) continue;
+
+                        // Giải giao điểm 2 đoạn thẳng 2D: a2 + t*dSeg = mainStart + u*mainDir
+                        double denom = dSeg.X * mainSeg.MainDir.Y - dSeg.Y * mainSeg.MainDir.X;
+                        if (Math.Abs(denom) < 1e-6) continue;
+
+                        double rx = mainSeg.MainStart.X - a2.X;
+                        double ry = mainSeg.MainStart.Y - a2.Y;
+                        double t = (rx * mainSeg.MainDir.Y - ry * mainSeg.MainDir.X) / denom;
+                        double u = (rx * dSeg.Y - ry * dSeg.X) / denom;
+
+                        double minMouthY = mainSeg.MainWidth / 2.0 + 155.0;
+                        double minMainMargin = 15.0;
+                        if (t > minMouthY && t < lenSeg - minMouthY &&
+                            u > minMainMargin && u < mainSeg.MainLength - minMainMargin)
+                        {
+                            Point3d interPt = a2 + dSeg * t;
+                            hits.Add(new CrossingMainTrayHit
+                            {
+                                MainHit = mainSeg,
+                                CrossCenter = interPt,
+                                DistAlongSegment = t,
+                                ProjectedAlongMain = u
+                            });
+                        }
+                    }
+                    catch { }
+                }
+                tr.Commit();
+            }
+
+            hits.Sort(delegate(CrossingMainTrayHit h1, CrossingMainTrayHit h2)
+            {
+                return h1.DistAlongSegment.CompareTo(h2.DistAlongSegment);
+            });
+            return hits;
+        }
+
+        private static bool InsertCrossingCrossAndSplitMainRun(
+            Document doc,
+            CrossingMainTrayHit crossHit,
+            CableTrayParams drawParams,
+            Vector3d drawDir,
+            out Point3d entryMouthPt,
+            out Point3d exitMouthPt)
+        {
+            entryMouthPt = crossHit != null ? crossHit.CrossCenter : Point3d.Origin;
+            exitMouthPt = entryMouthPt;
+            if (doc == null || crossHit == null || crossHit.MainHit == null || drawParams == null) return false;
+
+            Database db = doc.Database;
+            DetectedMainTrayHit hit = crossHit.MainHit;
+            double wMain = Math.Max(50.0, hit.MainWidth);
+            double wDraw = Math.Max(50.0, drawParams.WidthMm);
+
+            double halfTrunkCut = wDraw / 2.0 + 150.0;
+            double halfCrossBranch = wMain / 2.0 + 150.0;
+
+            // Hướng trục vuông góc với tuyến chính theo chiều tuyến đang vẽ
+            double signPerp = (drawDir.DotProduct(hit.MainNormal) >= 0.0) ? 1.0 : -1.0;
+            Vector3d perpDir = hit.MainNormal * signPerp;
+
+            entryMouthPt = crossHit.CrossCenter - perpDir * halfCrossBranch;
+            exitMouthPt = crossHit.CrossCenter + perpDir * halfCrossBranch;
+
+            bool useLadderCross = hit.IsLadder || (drawParams.Type == CableTrayType.Ladder);
+            CableTrayType crossSysType = useLadderCross
+                ? CableTrayType.Ladder
+                : (hit.MainParams != null ? hit.MainParams.Type : drawParams.Type);
+
+            string mainSegFile = hit.IsLadder ? "NTT Ladder.dwg" : "NTT Cable tray.dwg";
+            string mainSegName = hit.IsLadder ? "NTT_Ladder" : "NTT_Cable_Tray";
+            double mainBaseLen = hit.IsLadder ? 300.0 : 500.0;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            {
+                ObjectId crossBlockId = EnsureSizedCrossBlockDefinition(db, crossSysType, wMain, wMain, wDraw, wDraw);
+                if (crossBlockId.IsNull) return false;
+
+                ObjectId mainSegBlockId = EnsureBlockImported(db, mainSegName, mainSegFile);
+                ObjectId supportBlockId = (hit.MainParams != null && hit.MainParams.InsertSupports)
+                    ? EnsureBlockImported(db, "NTT_GIADO", "NTT-GIADO.dwg")
+                    : ObjectId.Null;
+
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    EnsureLayer(db, tr, LayerElecTmc, 30);
+                    EnsureLayer(db, tr, LayerElecTmcSupport, 8);
+                    EnsureLayer(db, tr, LayerElecTmcCenterline, 8);
+                    EnsureLayer(db, tr, LayerElecTmcText, 7);
+
+                    BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                    // 1. Xóa đoạn tuyến chính bị cắt ngang + phụ trợ
+                    EraseMainTraySegmentAndAuxiliaries(btr, tr, hit);
+
+                    // 2. Vẽ lại 2 nửa đoạn tuyến chính khít 2 miệng trái/phải Chữ Thập
+                    int dummySupCount = 0;
+                    double activeTextH = (drawParams.TextHeightMm > 0.5)
+                        ? drawParams.TextHeightMm
+                        : ((hit.MainParams != null && hit.MainParams.TextHeightMm > 0.5) ? hit.MainParams.TextHeightMm : 200.0);
+                    CableTrayParams srcMain = hit.MainParams;
+                    CableTrayParams splitMainParams = new CableTrayParams
+                    {
+                        Type = (srcMain != null) ? srcMain.Type : (hit.IsLadder ? CableTrayType.Ladder : drawParams.Type),
+                        WidthMm = wMain,
+                        HeightMm = (srcMain != null && srcMain.HeightMm > 0.0) ? srcMain.HeightMm : drawParams.HeightMm,
+                        ThicknessMm = (srcMain != null && srcMain.ThicknessMm > 0.0) ? srcMain.ThicknessMm : drawParams.ThicknessMm,
+                        SupportSpacingM = (srcMain != null && srcMain.SupportSpacingM > 0.0) ? srcMain.SupportSpacingM : drawParams.SupportSpacingM,
+                        InsertSupports = (srcMain != null) ? srcMain.InsertSupports : drawParams.InsertSupports,
+                        AddAnnotations = (srcMain != null) ? srcMain.AddAnnotations : drawParams.AddAnnotations,
+                        ElevationText = (srcMain != null && !string.IsNullOrEmpty(srcMain.ElevationText)) ? srcMain.ElevationText : drawParams.ElevationText,
+                        StandardLengthM = (srcMain != null && srcMain.StandardLengthM > 0.0) ? srcMain.StandardLengthM : drawParams.StandardLengthM,
+                        TextHeightMm = activeTextH,
+                        Material = (srcMain != null) ? srcMain.Material : drawParams.Material,
+                        StdColorHex = (srcMain != null && !string.IsNullOrEmpty(srcMain.StdColorHex)) ? srcMain.StdColorHex : drawParams.StdColorHex
+                    };
+
+                    double leftEndAlong = crossHit.ProjectedAlongMain - halfTrunkCut;
+                    if (leftEndAlong >= 15.0)
+                    {
+                        Point3d leftEndPt = hit.MainStart + hit.MainDir * leftEndAlong;
+                        DrawSingleSegmentBlock(btr, tr, hit.MainStart, leftEndPt, splitMainParams,
+                            mainSegBlockId, mainBaseLen, 300.0, supportBlockId, ref dummySupCount, null);
+                    }
+
+                    double rightStartAlong = crossHit.ProjectedAlongMain + halfTrunkCut;
+                    if (hit.MainLength - rightStartAlong >= 15.0)
+                    {
+                        Point3d rightStartPt = hit.MainStart + hit.MainDir * rightStartAlong;
+                        DrawSingleSegmentBlock(btr, tr, rightStartPt, hit.MainEnd, splitMainParams,
+                            mainSegBlockId, mainBaseLen, 300.0, supportBlockId, ref dummySupCount, null);
+                    }
+
+                    // 3. Chèn Block Chữ Thập tại giao điểm, xoay thẳng trục tuyến chính
+                    double rotCross = Math.Atan2(hit.MainDir.Y, hit.MainDir.X);
+                    BlockReference brefCross = new BlockReference(crossHit.CrossCenter, crossBlockId);
+                    brefCross.Layer = LayerElecTmc;
+                    brefCross.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
+                    brefCross.Rotation = rotCross;
+                    brefCross.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+
+                    btr.AppendEntity(brefCross);
+                    tr.AddNewlyCreatedDBObject(brefCross, true);
+
+                    AttachAttributesToBlockReference(brefCross, crossBlockId, tr, splitMainParams, wMain);
+                    StampTmcXData(db, tr, brefCross, splitMainParams);
+
+                    tr.Commit();
+                }
+            }
+
+            // Gắn nối giảm H ở 2 miệng vào/ra nếu chiều cao H tuyến đang vẽ khác tuyến chính
+            double mainHMm = (hit.MainParams != null && hit.MainParams.HeightMm > 10.0) ? hit.MainParams.HeightMm : drawParams.HeightMm;
+            if (Math.Abs(mainHMm - drawParams.HeightMm) >= 5.0)
+            {
+                ObjectId hInId = InsertTmcHeightReducerAtPoint(doc, entryMouthPt, -perpDir, drawParams, wDraw, mainHMm, wDraw, drawParams.HeightMm);
+                if (!hInId.IsNull) entryMouthPt = entryMouthPt - perpDir * 220.0;
+                ObjectId hOutId = InsertTmcHeightReducerAtPoint(doc, exitMouthPt, perpDir, drawParams, wDraw, mainHMm, wDraw, drawParams.HeightMm);
+                if (!hOutId.IsNull) exitMouthPt = exitMouthPt + perpDir * 220.0;
+            }
+
+            return true;
+        }
+
+        private enum TmcElevMismatchAction
+        {
+            SkipPassOver = 0,
+            UseOldElev = 1,
+            TransitionZ45 = 2,
+            TransitionZ90 = 3
+        }
+
+        private static CableTrayParams CloneTrayParamsWithElevation(CableTrayParams src, string elevText, string srcElev, string tgtElev, string modeTag)
+        {
+            CableTrayParams s = src ?? new CableTrayParams();
+            return new CableTrayParams
+            {
+                Type = s.Type,
+                WidthMm = s.WidthMm,
+                HeightMm = s.HeightMm,
+                ThicknessMm = s.ThicknessMm,
+                SupportSpacingM = s.SupportSpacingM,
+                BendRadiusMm = s.BendRadiusMm,
+                InsertSupports = s.InsertSupports,
+                AddAnnotations = s.AddAnnotations,
+                RungSpacingMm = s.RungSpacingMm,
+                ElevationText = elevText,
+                StandardLengthM = s.StandardLengthM,
+                TextHeightMm = s.TextHeightMm,
+                Material = s.Material,
+                StdColorHex = s.StdColorHex,
+                SourceElevationText = srcElev,
+                TargetElevationText = tgtElev,
+                ElevationTransitionMode = modeTag
+            };
+        }
+
+        /// <summary>
+        /// Hút cao độ thực tế (EL) của một Block TMC hiện hữu theo thứ tự ưu tiên:
+        /// XData NTT_TMC_DATA -> XData ZOffset/Riser/VerticalTee -> Attribute ELEV/EL -> MText nhãn TMC gần nhất.
+        /// Nếu Block hiện hữu chưa có XData NTT_TMC_DATA, tự động đóng dấu XData mới lên Block đó để các lần sau hút tức thì & đồng bộ BIM 3D.
+        /// </summary>
+        public static bool TrySampleAndEnsureTrayElevation(
+            Document doc,
+            ObjectId entId,
+            CableTrayParams fallbackParams,
+            out string sampledElevText,
+            out double sampledZMm,
+            out bool stampedNewXData)
+        {
+            sampledElevText = "";
+            sampledZMm = 3200.0;
+            stampedNewXData = false;
+            if (doc == null || entId.IsNull || !entId.IsValid || entId.IsErased) return false;
+
+            Database db = doc.Database;
+            bool foundElev = false;
+            bool hadTmcXData = false;
+
+            using (DocumentLock docLock = doc.LockDocument())
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                Entity ent = tr.GetObject(entId, OpenMode.ForRead, false) as Entity;
+                if (ent == null || ent.IsErased)
+                {
+                    tr.Commit();
+                    return false;
+                }
+
+                CableTrayParams xdParams;
+                if (TryReadTmcXData(ent, out xdParams) && xdParams != null)
+                {
+                    hadTmcXData = true;
+                    double zParsed;
+                    if (!string.IsNullOrEmpty(xdParams.ElevationText) && TryParseElevationMm(xdParams.ElevationText, out zParsed))
+                    {
+                        sampledZMm = zParsed;
+                        sampledElevText = FormatElevMeters(zParsed);
+                        foundElev = true;
+                    }
+                }
+
+                if (!foundElev)
+                {
+                    CableTrayZOffsetKind zk; double z1, z2, zLen;
+                    bool rUp;
+                    if (TryReadTmcZOffsetXData(ent, out zk, out z1, out z2, out zLen))
+                    {
+                        sampledZMm = z1;
+                        sampledElevText = FormatElevMeters(z1);
+                        foundElev = true;
+                    }
+                    else if (TryReadTmcRiserXData(ent, out rUp, out z1, out z2))
+                    {
+                        sampledZMm = z1;
+                        sampledElevText = FormatElevMeters(z1);
+                        foundElev = true;
+                    }
+                    else if (TryReadTmcVerticalTeeXData(ent, out z1, out z2))
+                    {
+                        sampledZMm = z1;
+                        sampledElevText = FormatElevMeters(z1);
+                        foundElev = true;
+                    }
+                }
+
+                BlockReference bref = ent as BlockReference;
+                if (!foundElev && bref != null)
+                {
+                    foreach (ObjectId attId in bref.AttributeCollection)
+                    {
+                        if (!attId.IsValid || attId.IsErased) continue;
+                        AttributeReference att = tr.GetObject(attId, OpenMode.ForRead, false) as AttributeReference;
+                        if (att == null) continue;
+                        string tag = (att.Tag ?? "").Trim().ToUpperInvariant();
+                        if (tag == "ELEV" || tag == "EL" || tag == "CAODO" || tag == "ELEVATION" || tag == "BOP" || tag == "COP")
+                        {
+                            double zAtt;
+                            if (!string.IsNullOrEmpty(att.TextString) && TryParseElevationMm(att.TextString, out zAtt))
+                            {
+                                sampledZMm = zAtt;
+                                sampledElevText = FormatElevMeters(zAtt);
+                                foundElev = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (!foundElev && bref != null && bref.OwnerId.IsValid)
+                {
+                    BlockTableRecord ownerBtr = tr.GetObject(bref.OwnerId, OpenMode.ForRead, false) as BlockTableRecord;
+                    if (ownerBtr != null)
+                    {
+                        Point3d bPos = new Point3d(bref.Position.X, bref.Position.Y, 0.0);
+                        double bestDist = 2000.0;
+                        foreach (ObjectId oid in ownerBtr)
+                        {
+                            if (!oid.IsValid || oid.IsErased) continue;
+                            MText mt = tr.GetObject(oid, OpenMode.ForRead, false) as MText;
+                            if (mt == null || !string.Equals(mt.Layer, LayerElecTmcText, StringComparison.OrdinalIgnoreCase)) continue;
+                            Point3d mPos = new Point3d(mt.Location.X, mt.Location.Y, 0.0);
+                            double d = bPos.DistanceTo(mPos);
+                            if (d >= bestDist) continue;
+                            string txt = mt.Text ?? mt.Contents ?? "";
+                            System.Text.RegularExpressions.Match mEl = System.Text.RegularExpressions.Regex.Match(
+                                txt, @"(?:EL|BOP|COP)\s*([+-]?\d+(?:[.,]\d+)?\s*(?:mm|m)?)",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            double zTxt;
+                            if (mEl.Success && TryParseElevationMm(mEl.Groups[1].Value, out zTxt))
+                            {
+                                bestDist = d;
+                                sampledZMm = zTxt;
+                                sampledElevText = FormatElevMeters(zTxt);
+                                foundElev = true;
+                            }
+                        }
+                    }
+                }
+
+                if (!foundElev)
+                {
+                    double zFb;
+                    if (fallbackParams != null && !string.IsNullOrEmpty(fallbackParams.ElevationText) &&
+                        TryParseElevationMm(fallbackParams.ElevationText, out zFb))
+                    {
+                        sampledZMm = zFb;
+                        sampledElevText = FormatElevMeters(zFb);
+                    }
+                    else
+                    {
+                        sampledZMm = 3200.0;
+                        sampledElevText = "+3.20m";
+                    }
+                }
+
+                // Nếu Block hiện hữu chưa từng có XData NTT_TMC_DATA -> tự đóng dấu XData ngay để các lần sau hút & dựng 3D tức thì
+                if (!hadTmcXData && bref != null)
+                {
+                    try
+                    {
+                        string bn = GetEffectiveBlockName(bref, tr).ToUpperInvariant();
+                        CableTrayType detectedType = bn.Contains("LADDER") ? CableTrayType.Ladder
+                            : (bn.Contains("TRUNKING") ? CableTrayType.Trunking
+                            : (bn.Contains("TRAY") ? CableTrayType.Tray
+                            : (fallbackParams != null ? fallbackParams.Type : CableTrayType.Tray)));
+                        double detectedW = fallbackParams != null ? fallbackParams.WidthMm : 300.0;
+                        CableTrayType pType; double pW, pL;
+                        if (TryParseSizedSegmentBlockName(bn, out pType, out pW, out pL))
+                        {
+                            detectedType = pType;
+                            detectedW = pW;
+                        }
+                        else
+                        {
+                            double tW, tB;
+                            if (TryParseSizedTeeBlockName(bn, out pType, out tW, out tB))
+                            {
+                                detectedType = pType;
+                                detectedW = tW;
+                            }
+                        }
+                        CableTrayParams stampP = CloneTrayParamsWithElevation(fallbackParams, sampledElevText, sampledElevText, null, "OLD");
+                        stampP.Type = detectedType;
+                        stampP.WidthMm = detectedW;
+                        bref.UpgradeOpen();
+                        StampTmcXData(db, tr, bref, stampP);
+                        stampedNewXData = true;
+                    }
+                    catch { }
+                }
+
+                tr.Commit();
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Cho phép kỹ sư chọn trực tiếp 1 Block TMC hiện hữu trên bản vẽ để hút cao độ EL vào ô Palette
+        /// (tự động gắn XData nếu Block cũ chưa có).
+        /// </summary>
+        public static bool PickElevationFromExistingTray(Document doc, CableTrayParams fallbackParams, out string sampledElevText, out bool stampedNewXData)
+        {
+            sampledElevText = "";
+            stampedNewXData = false;
+            if (doc == null) return false;
+            Editor ed = doc.Editor;
+
+            PromptEntityOptions peo = new PromptEntityOptions("\n[TMC HÚT CAO ĐỘ] Chọn 1 Block Thang Máng Cáp / Tê / Chữ Thập hiện hữu trên CAD để hút cao độ EL: ");
+            peo.SetRejectMessage("\nVui lòng chọn đúng Block Thang Máng Cáp!");
+            peo.AddAllowedClass(typeof(BlockReference), false);
+            peo.AllowNone = true;
+            PromptEntityResult per = ed.GetEntity(peo);
+            if (per.Status != PromptStatus.OK) return false;
+
+            double zMm;
+            if (!TrySampleAndEnsureTrayElevation(doc, per.ObjectId, fallbackParams, out sampledElevText, out zMm, out stampedNewXData))
+                return false;
+
+            ed.WriteMessage(string.Format("\n[TMC HÚT CAO ĐỘ] Đã hút cao độ EL {0}{1}!\n",
+                sampledElevText,
+                stampedNewXData ? " (và tự đóng dấu XData NTT_TMC_DATA cho máng hiện hữu)" : ""));
+            return true;
+        }
+
+        private static TmcElevMismatchAction ShowElevationMismatchXDataDialog(
+            string targetLabel,
+            CableTrayParams existingParams,
+            double existingWidthMm,
+            double existingZMm,
+            CableTrayParams newBranchParams,
+            double newBranchZMm,
+            out double chosenZOldMm,
+            out double chosenZNewMm,
+            out bool addZTextAnnotation)
+        {
+            chosenZOldMm = existingZMm;
+            chosenZNewMm = newBranchZMm;
+            addZTextAnnotation = false;
+
+            CableTrayParams exP = existingParams ?? newBranchParams ?? new CableTrayParams();
+            CableTrayParams brP = newBranchParams ?? new CableTrayParams();
+
+            CableTrayXDataInfo seg1 = new CableTrayXDataInfo
+            {
+                Type = exP.Type,
+                WidthMm = existingWidthMm > 10.0 ? existingWidthMm : exP.WidthMm,
+                HeightMm = exP.HeightMm > 10.0 ? exP.HeightMm : 100.0,
+                Z1Mm = existingZMm,
+                Z2Mm = existingZMm,
+                HasXData = true,
+                RawParams = exP
+            };
+            CableTrayXDataInfo seg2 = new CableTrayXDataInfo
+            {
+                Type = brP.Type,
+                WidthMm = brP.WidthMm > 10.0 ? brP.WidthMm : 300.0,
+                HeightMm = brP.HeightMm > 10.0 ? brP.HeightMm : 100.0,
+                Z1Mm = newBranchZMm,
+                Z2Mm = newBranchZMm,
+                HasXData = true,
+                RawParams = brP
+            };
+
+            CableTrayZOffsetDialog dlg = new CableTrayZOffsetDialog(seg1, seg2, 0.0, 0.0, true, targetLabel);
+            Application.ShowModalWindow(dlg);
+            if (dlg.Result == null || !dlg.Result.Confirmed)
+            {
+                return TmcElevMismatchAction.SkipPassOver;
+            }
+
+            chosenZOldMm = dlg.Result.Z1Mm;
+            chosenZNewMm = dlg.Result.Z2Mm;
+            addZTextAnnotation = dlg.Result.AddTextAnnotation;
+
+            if (dlg.Result.UseOldElevation) return TmcElevMismatchAction.UseOldElev;
+            return dlg.Result.Kind == CableTrayZOffsetKind.Z90
+                ? TmcElevMismatchAction.TransitionZ90
+                : TmcElevMismatchAction.TransitionZ45;
+        }
+
         public static bool DrawCableTrayManualWithJig(Document doc, CableTrayParams p)
         {
             return DrawCableTrayManualWithJigEx(doc, p) != null;
@@ -2879,27 +4128,153 @@ namespace TaiAiAddin.Services
             Point3d ucsStart = ppr1.Value;
             Point3d wcsStart = ucsStart.TransformBy(ed.CurrentUserCoordinateSystem);
 
-            // Kiểm tra người dùng có bấm vào mép đoạn TMC chính để tự động rẽ nhánh sinh Block Tê hay không
-            // BẮT BUỘC CÙNG CAO ĐỘ mới cho đấu nối Tê; khác cao độ tuyệt đối không nối!
-            DetectedMainTrayHit pendingTeeHit = TryDetectMainTrayAtPoint(doc.Database, wcsStart, p, null);
-            if (pendingTeeHit != null)
+            // Kiểm tra người dùng có bấm vào thân Block Tê hiện có (nâng cấp thành Chữ Thập)
+            // hoặc mép đoạn TMC chính (sinh Block Tê) hay không — Hỗ trợ hút cao độ cũ hoặc tự chèn phụ kiện chuyển cao độ Z45°/Z90°!
+            string originalElevText = p.ElevationText;
+            double originalWidthMm = p.WidthMm;
+            TmcElevMismatchAction startElevAction = TmcElevMismatchAction.SkipPassOver;
+            double startZOldMm = 3200.0;
+            double startZNewMm = 3200.0;
+            string startElevOldText = "";
+            string startElevNewText = p.ElevationText ?? "+3.20m";
+            bool startAddZText = false;
+
+            DetectedExistingTeeHit pendingCrossFromTee = TryDetectExistingTeeAtPoint(doc.Database, wcsStart, p, null);
+            DetectedMainTrayHit pendingTeeHit = null;
+            if (pendingCrossFromTee != null)
             {
-                string mainElev = (pendingTeeHit.MainParams != null) ? (pendingTeeHit.MainParams.ElevationText ?? "") : "";
-                string curElev = p.ElevationText ?? "";
-                if (!AreSameElevation(mainElev, curElev))
+                string teeElev;
+                double teeZMm;
+                bool stampedNew;
+                if (TrySampleAndEnsureTrayElevation(doc, pendingCrossFromTee.TeeBlockId, pendingCrossFromTee.TeeParams ?? p, out teeElev, out teeZMm, out stampedNew))
                 {
-                    ed.WriteMessage(string.Format(
-                        "\n[TMC CAO ĐỘ] Khác cao độ (Tuyến chính: EL {0} ≠ Tuyến đang vẽ: EL {1}) → Tuyệt đối không đấu nối Tê, cho phép vẽ vượt qua độc lập!\n",
-                        string.IsNullOrEmpty(mainElev) ? "Chưa rõ" : mainElev,
-                        string.IsNullOrEmpty(curElev) ? "Chưa rõ" : curElev));
-                    pendingTeeHit = null;
+                    if (pendingCrossFromTee.TeeParams != null) pendingCrossFromTee.TeeParams.ElevationText = teeElev;
                 }
                 else
                 {
-                    double squeezeW = Math.Min(pendingTeeHit.MainWidth, p.WidthMm);
+                    teeElev = (pendingCrossFromTee.TeeParams != null) ? (pendingCrossFromTee.TeeParams.ElevationText ?? "") : "";
+                    TryParseElevationMm(teeElev, out teeZMm);
+                }
+
+                string curElev = p.ElevationText ?? "+3.20m";
+                double curZMm = 3200.0;
+                TryParseElevationMm(curElev, out curZMm);
+
+                if (!AreSameElevation(teeElev, curElev))
+                {
+                    double chosenZ1, chosenZ2;
+                    bool addZTxt;
+                    TmcElevMismatchAction act = ShowElevationMismatchXDataDialog(
+                        "Tê hiện hữu (Cũ)", pendingCrossFromTee.TeeParams, pendingCrossFromTee.MainWidth, teeZMm,
+                        p, curZMm, out chosenZ1, out chosenZ2, out addZTxt);
+                    string chosenOldTxt = FormatElevMeters(chosenZ1);
+                    string chosenNewTxt = FormatElevMeters(chosenZ2);
+                    if (act == TmcElevMismatchAction.UseOldElev)
+                    {
+                        p.ElevationText = chosenOldTxt;
+                        p.SourceElevationText = chosenOldTxt;
+                        p.TargetElevationText = originalElevText;
+                        p.ElevationTransitionMode = "OLD";
+                        ed.WriteMessage(string.Format(
+                            "\n[TMC HÚT CAO ĐỘ] Đã hút EL {0} từ Tê hiện có → kéo hướng đối diện để nâng cấp Chữ Thập 4 miệng phẳng 0mm!\n",
+                            chosenOldTxt));
+                    }
+                    else if (act == TmcElevMismatchAction.TransitionZ45 || act == TmcElevMismatchAction.TransitionZ90)
+                    {
+                        startElevAction = act;
+                        startZOldMm = chosenZ1;
+                        startZNewMm = chosenZ2;
+                        startElevOldText = chosenOldTxt;
+                        startElevNewText = chosenNewTxt;
+                        startAddZText = addZTxt;
+                        ed.WriteMessage(string.Format(
+                            "\n[TMC CHUYỂN CAO ĐỘ] Đã chọn {0} ({1} → {2}) → kéo chuột hướng đối diện Tê để tự nâng cấp Chữ Thập & gắn {0}!\n",
+                            act == TmcElevMismatchAction.TransitionZ90 ? "Z90°" : "Z45°", chosenOldTxt, chosenNewTxt));
+                    }
+                    else
+                    {
+                        ed.WriteMessage(string.Format(
+                            "\n[TMC CAO ĐỘ] Đi vượt qua độc lập ở EL {0} (không đấu nối Tê EL {1}).\n",
+                            curElev, teeElev));
+                        pendingCrossFromTee = null;
+                    }
+                }
+                else
+                {
                     ed.WriteMessage(string.Format(
-                        "\n[TMC RẼ NHÁNH] Đã bắt mép đường chính W{0:F0}mm (Cùng cao độ EL {1}) → kéo chuột hướng rẽ ra để tự động sinh Tê W{0:F0}/W{2:F0}mm!\n",
-                        pendingTeeHit.MainWidth, curElev, squeezeW));
+                        "\n[TMC CHỮ THẬP] Đã bắt thân Tê hiện có (Trục W{0:F0} / Nhánh cũ W{1:F0}, EL {2}) → kéo chuột sang phía đối diện để tự động nâng cấp thành Chữ Thập 4 miệng!\n",
+                        pendingCrossFromTee.MainWidth, pendingCrossFromTee.BranchWidth, curElev));
+                }
+            }
+
+            if (pendingCrossFromTee == null)
+            {
+                pendingTeeHit = TryDetectMainTrayAtPoint(doc.Database, wcsStart, p, null);
+                if (pendingTeeHit != null)
+                {
+                    string mainElev;
+                    double mainZMm;
+                    bool stampedNew;
+                    if (TrySampleAndEnsureTrayElevation(doc, pendingTeeHit.MainBlockId, pendingTeeHit.MainParams ?? p, out mainElev, out mainZMm, out stampedNew))
+                    {
+                        if (pendingTeeHit.MainParams != null) pendingTeeHit.MainParams.ElevationText = mainElev;
+                    }
+                    else
+                    {
+                        mainElev = (pendingTeeHit.MainParams != null) ? (pendingTeeHit.MainParams.ElevationText ?? "") : "";
+                        TryParseElevationMm(mainElev, out mainZMm);
+                    }
+
+                    string curElev = p.ElevationText ?? "+3.20m";
+                    double curZMm = 3200.0;
+                    TryParseElevationMm(curElev, out curZMm);
+
+                    if (!AreSameElevation(mainElev, curElev))
+                    {
+                        double chosenZ1, chosenZ2;
+                        bool addZTxt;
+                        TmcElevMismatchAction act = ShowElevationMismatchXDataDialog(
+                            "Máng chính hiện hữu (Cũ)", pendingTeeHit.MainParams, pendingTeeHit.MainWidth, mainZMm,
+                            p, curZMm, out chosenZ1, out chosenZ2, out addZTxt);
+                        string chosenOldTxt = FormatElevMeters(chosenZ1);
+                        string chosenNewTxt = FormatElevMeters(chosenZ2);
+                        if (act == TmcElevMismatchAction.UseOldElev)
+                        {
+                            p.ElevationText = chosenOldTxt;
+                            p.SourceElevationText = chosenOldTxt;
+                            p.TargetElevationText = originalElevText;
+                            p.ElevationTransitionMode = "OLD";
+                            ed.WriteMessage(string.Format(
+                                "\n[TMC HÚT CAO ĐỘ] Đã hút EL {0} từ máng chính → kéo hướng rẽ ra để sinh Tê phẳng 0mm!\n",
+                                chosenOldTxt));
+                        }
+                        else if (act == TmcElevMismatchAction.TransitionZ45 || act == TmcElevMismatchAction.TransitionZ90)
+                        {
+                            startElevAction = act;
+                            startZOldMm = chosenZ1;
+                            startZNewMm = chosenZ2;
+                            startElevOldText = chosenOldTxt;
+                            startElevNewText = chosenNewTxt;
+                            startAddZText = addZTxt;
+                            ed.WriteMessage(string.Format(
+                                "\n[TMC CHUYỂN CAO ĐỘ] Đã chọn {0} ({1} → {2}) → kéo chuột hướng rẽ ra để tự sinh Tê & gắn {0}!\n",
+                                act == TmcElevMismatchAction.TransitionZ90 ? "Z90°" : "Z45°", chosenOldTxt, chosenNewTxt));
+                        }
+                        else
+                        {
+                            ed.WriteMessage(string.Format(
+                                "\n[TMC CAO ĐỘ] Đi vượt qua độc lập ở EL {0} (không đấu nối máng chính EL {1}).\n",
+                                curElev, mainElev));
+                            pendingTeeHit = null;
+                        }
+                    }
+                    else
+                    {
+                        double squeezeW = Math.Min(pendingTeeHit.MainWidth, p.WidthMm);
+                        ed.WriteMessage(string.Format(
+                            "\n[TMC RẼ NHÁNH] Đã bắt mép đường chính W{0:F0}mm (Cùng cao độ EL {1}) → kéo chuột hướng rẽ ra để tự động sinh Tê W{0:F0}/W{2:F0}mm!\n",
+                            pendingTeeHit.MainWidth, curElev, squeezeW));
+                    }
                 }
             }
 
@@ -2909,8 +4284,7 @@ namespace TaiAiAddin.Services
             List<ObjectId> routeEntities = new List<ObjectId>();
             CableTrayRouteResult lastRes = null;
             int insertedTees = 0;
-            string originalElevText = p.ElevationText;
-            double originalWidthMm = p.WidthMm;
+            int insertedCrosses = 0;
 
             // Pick liên tục các điểm bằng GetPoint + PointMonitor + TransientManager:
             // - Mở khóa 100% Zoom lăn chuột, Pan chuột giữa, OSNAP, Ortho (F8) và nhập khoảng cách trực tiếp!
@@ -3187,7 +4561,75 @@ namespace TaiAiAddin.Services
                     continue;
                 }
 
-                // A. Nếu cú click đầu tiên nằm trên mép máng chính cùng cao độ và kéo hướng rẽ ra -> Cắt thân chính & chèn Block Tê
+                // A0. Nếu cú click đầu tiên nằm trên thân Block Tê hiện có và kéo sang phía đối diện -> Nâng cấp Tê thành Chữ Thập 4 miệng
+                //     (+ tự chèn phụ kiện chuyển cao độ Z45°/Z90° ngay sau miệng Chữ Thập nếu người dùng chọn chuyển sang EL mới)
+                if (pendingCrossFromTee != null && pathPts.Count == 1)
+                {
+                    Vector3d dragVec = new Vector3d(nextWcs.X - pendingCrossFromTee.Center.X, nextWcs.Y - pendingCrossFromTee.Center.Y, 0.0);
+                    double dragLen = dragVec.Length;
+                    if (dragLen > 10.0)
+                    {
+                        Vector3d oppDir = (-pendingCrossFromTee.BranchDir).GetNormal();
+                        double projOpp = dragVec.DotProduct(oppDir);
+                        double perpRatio = Math.Abs(projOpp) / dragLen;
+                        if (projOpp > 10.0 && perpRatio >= 0.45)
+                        {
+                            bool needStartZ = (startElevAction == TmcElevMismatchAction.TransitionZ45 || startElevAction == TmcElevMismatchAction.TransitionZ90);
+                            string modeTag = needStartZ ? (startElevAction == TmcElevMismatchAction.TransitionZ90 ? "Z90" : "Z45") : p.ElevationTransitionMode;
+                            CableTrayParams connectP = needStartZ
+                                ? CloneTrayParamsWithElevation(p, startElevOldText, startElevOldText, startElevNewText, modeTag)
+                                : p;
+
+                            Point3d crossMouthPt;
+                            string crossSummary;
+                            if (UpgradeTeeToCross(doc, pendingCrossFromTee, connectP, out crossMouthPt, out crossSummary))
+                            {
+                                insertedCrosses++;
+                                Point3d branchOriginPt = crossMouthPt;
+
+                                if (needStartZ)
+                                {
+                                    CableTrayZOffsetKind zKind = (startElevAction == TmcElevMismatchAction.TransitionZ90)
+                                        ? CableTrayZOffsetKind.Z90
+                                        : CableTrayZOffsetKind.Z45;
+                                    CableTrayParams zParams = CloneTrayParamsWithElevation(p, startElevNewText, startElevOldText, startElevNewText, modeTag);
+                                    zParams.AddAnnotations = startAddZText;
+                                    Point3d zExitPt;
+                                    double zUsedLen;
+                                    ObjectId zId = InsertTmcZOffsetAtPoint(doc, crossMouthPt, oppDir, zParams, startZOldMm, startZNewMm, zKind, out zExitPt, out zUsedLen);
+                                    if (!zId.IsNull)
+                                    {
+                                        branchOriginPt = zExitPt;
+                                        p.ElevationText = startElevNewText;
+                                        p.SourceElevationText = startElevOldText;
+                                        p.TargetElevationText = startElevNewText;
+                                        p.ElevationTransitionMode = modeTag;
+                                        ed.WriteMessage(string.Format(
+                                            "\n[TMC CHUYỂN CAO ĐỘ] Đã gắn khít {0} (EL {1} → {2}, L={3:0}mm) ngay sau miệng Chữ Thập!\n",
+                                            zKind == CableTrayZOffsetKind.Z90 ? "Z90°" : "Z45°", startElevOldText, startElevNewText, zUsedLen));
+                                    }
+                                }
+
+                                if (perpRatio >= 0.85)
+                                {
+                                    double minMouthDist = branchOriginPt.DistanceTo(pendingCrossFromTee.Center);
+                                    double targetDist = Math.Max(minMouthDist + 120.0, projOpp);
+                                    nextWcs = pendingCrossFromTee.Center + oppDir * targetDist;
+                                }
+                                pathPts[0] = branchOriginPt;
+                                ed.WriteMessage(string.Format(
+                                    "\n[TMC CHỮ THẬP] Đã tự động nâng cấp Tê → Chữ Thập 4 miệng ({0}) khít 0mm!\n",
+                                    crossSummary));
+                                ed.UpdateScreen();
+                            }
+                        }
+                    }
+                    pendingCrossFromTee = null;
+                    startElevAction = TmcElevMismatchAction.SkipPassOver;
+                }
+
+                // A. Nếu cú click đầu tiên nằm trên mép máng chính và kéo hướng rẽ ra -> Cắt thân chính & chèn Block Tê
+                //    (+ tự chèn phụ kiện chuyển cao độ Z45°/Z90° ngay sau miệng Tê nếu người dùng chọn chuyển sang EL mới)
                 if (pendingTeeHit != null && pathPts.Count == 1)
                 {
                     Vector3d dragVec = new Vector3d(nextWcs.X - pendingTeeHit.TeeCenter.X, nextWcs.Y - pendingTeeHit.TeeCenter.Y, 0.0);
@@ -3201,18 +4643,49 @@ namespace TaiAiAddin.Services
                             double sideSign = (projNormal >= 0.0) ? 1.0 : -1.0;
                             Vector3d branchDir = pendingTeeHit.MainNormal * sideSign;
 
+                            bool needStartZ = (startElevAction == TmcElevMismatchAction.TransitionZ45 || startElevAction == TmcElevMismatchAction.TransitionZ90);
+                            string modeTag = needStartZ ? (startElevAction == TmcElevMismatchAction.TransitionZ90 ? "Z90" : "Z45") : p.ElevationTransitionMode;
+                            CableTrayParams connectP = needStartZ
+                                ? CloneTrayParamsWithElevation(p, startElevOldText, startElevOldText, startElevNewText, modeTag)
+                                : p;
+
                             Point3d branchMouthPt;
                             double actualBranchW;
-                            if (InsertBranchTeeAndSplitMainRun(doc, pendingTeeHit, branchDir, p, out branchMouthPt, out actualBranchW))
+                            if (InsertBranchTeeAndSplitMainRun(doc, pendingTeeHit, branchDir, connectP, out branchMouthPt, out actualBranchW))
                             {
                                 insertedTees++;
+                                Point3d branchOriginPt = branchMouthPt;
+
+                                if (needStartZ)
+                                {
+                                    CableTrayZOffsetKind zKind = (startElevAction == TmcElevMismatchAction.TransitionZ90)
+                                        ? CableTrayZOffsetKind.Z90
+                                        : CableTrayZOffsetKind.Z45;
+                                    CableTrayParams zParams = CloneTrayParamsWithElevation(p, startElevNewText, startElevOldText, startElevNewText, modeTag);
+                                    zParams.AddAnnotations = startAddZText;
+                                    Point3d zExitPt;
+                                    double zUsedLen;
+                                    ObjectId zId = InsertTmcZOffsetAtPoint(doc, branchMouthPt, branchDir, zParams, startZOldMm, startZNewMm, zKind, out zExitPt, out zUsedLen);
+                                    if (!zId.IsNull)
+                                    {
+                                        branchOriginPt = zExitPt;
+                                        p.ElevationText = startElevNewText;
+                                        p.SourceElevationText = startElevOldText;
+                                        p.TargetElevationText = startElevNewText;
+                                        p.ElevationTransitionMode = modeTag;
+                                        ed.WriteMessage(string.Format(
+                                            "\n[TMC CHUYỂN CAO ĐỘ] Đã gắn khít {0} (EL {1} → {2}, L={3:0}mm) ngay sau miệng Tê!\n",
+                                            zKind == CableTrayZOffsetKind.Z90 ? "Z90°" : "Z45°", startElevOldText, startElevNewText, zUsedLen));
+                                    }
+                                }
+
                                 if (perpRatio >= 0.88)
                                 {
-                                    double minMouthDist = pendingTeeHit.MainWidth / 2.0 + 150.0;
-                                    double targetDist = Math.Max(minMouthDist + 100.0, Math.Abs(projNormal));
+                                    double minMouthDist = branchOriginPt.DistanceTo(pendingTeeHit.TeeCenter);
+                                    double targetDist = Math.Max(minMouthDist + 120.0, Math.Abs(projNormal));
                                     nextWcs = pendingTeeHit.TeeCenter + branchDir * targetDist;
                                 }
-                                pathPts[0] = branchMouthPt;
+                                pathPts[0] = branchOriginPt;
                                 ed.WriteMessage(string.Format(
                                     "\n[TMC TÊ RẼ NHÁNH] Đã cắt thân chính W{0:F0}mm và chèn Block Tê (Chính W{0:F0} → Nhánh W{1:F0}mm)!\n",
                                     pendingTeeHit.MainWidth, actualBranchW));
@@ -3221,24 +4694,116 @@ namespace TaiAiAddin.Services
                         }
                     }
                     pendingTeeHit = null;
+                    startElevAction = TmcElevMismatchAction.SkipPassOver;
                 }
 
-                // B. Kiểm tra điểm đích nextWcs có đâm VÀO mép/thân một tuyến TMC hiện có khác (từ mọi hướng) hay không
+                // B. Kiểm tra điểm đích nextWcs có đâm VÀO phía đối diện của Block Tê hiện có (nâng cấp Chữ Thập)
+                //    hoặc đâm vào thân một tuyến TMC hiện có khác (sinh Tê) hay không (hỗ trợ cả hút EL cũ & chèn Z45°/Z90° ở cuối tuyến)
                 bool landedIntoExistingTrunk = false;
                 HashSet<ObjectId> excludeSelf = new HashSet<ObjectId>(routeEntities);
-                DetectedMainTrayHit endTeeHit = TryDetectMainTrayAtPoint(doc.Database, nextWcs, p, excludeSelf);
-                if (endTeeHit != null)
+
+                DetectedExistingTeeHit endCrossFromTee = TryDetectExistingTeeAtPoint(doc.Database, nextWcs, p, excludeSelf);
+                if (endCrossFromTee != null)
                 {
-                    string targetElev = (endTeeHit.MainParams != null) ? (endTeeHit.MainParams.ElevationText ?? "") : "";
-                    string curElev = p.ElevationText ?? "";
-                    if (!AreSameElevation(targetElev, curElev))
+                    Point3d prevPt = pathPts[pathPts.Count - 1];
+                    Vector3d fromTeeToPrev = new Vector3d(prevPt.X - endCrossFromTee.Center.X, prevPt.Y - endCrossFromTee.Center.Y, 0.0);
+                    double distToTee = fromTeeToPrev.Length;
+                    Vector3d oppDir = (-endCrossFromTee.BranchDir).GetNormal();
+                    double projOpp = fromTeeToPrev.DotProduct(oppDir);
+                    double perpRatio = (distToTee > 10.0) ? (Math.Abs(projOpp) / distToTee) : 0.0;
+
+                    if (projOpp > (endCrossFromTee.MainWidth / 2.0 + 160.0) && perpRatio >= 0.45)
                     {
-                        ed.WriteMessage(string.Format(
-                            "\n[TMC CAO ĐỘ] Khác cao độ (Tuyến đích: EL {0} ≠ Tuyến đang vẽ: EL {1}) → Tuyệt đối không đấu nối Tê, đi vượt qua độc lập!\n",
-                            string.IsNullOrEmpty(targetElev) ? "Chưa rõ" : targetElev,
-                            string.IsNullOrEmpty(curElev) ? "Chưa rõ" : curElev));
+                        string targetElev;
+                        double targetZMm;
+                        bool stampedEndNew;
+                        if (TrySampleAndEnsureTrayElevation(doc, endCrossFromTee.TeeBlockId, endCrossFromTee.TeeParams ?? p, out targetElev, out targetZMm, out stampedEndNew))
+                        {
+                            if (endCrossFromTee.TeeParams != null) endCrossFromTee.TeeParams.ElevationText = targetElev;
+                        }
+                        else
+                        {
+                            targetElev = (endCrossFromTee.TeeParams != null) ? (endCrossFromTee.TeeParams.ElevationText ?? "") : "";
+                            TryParseElevationMm(targetElev, out targetZMm);
+                        }
+
+                        string curElev = p.ElevationText ?? "+3.20m";
+                        double curZMm = 3200.0;
+                        TryParseElevationMm(curElev, out curZMm);
+
+                        double chosenEndZ1 = targetZMm;
+                        double chosenEndZ2 = curZMm;
+                        bool endAddZTxt = false;
+                        TmcElevMismatchAction endAct = AreSameElevation(targetElev, curElev)
+                            ? TmcElevMismatchAction.UseOldElev
+                            : ShowElevationMismatchXDataDialog(
+                                "Tê đích hiện hữu (Cũ)", endCrossFromTee.TeeParams, endCrossFromTee.MainWidth, targetZMm,
+                                p, curZMm, out chosenEndZ1, out chosenEndZ2, out endAddZTxt);
+                        string chosenEndOldTxt = FormatElevMeters(chosenEndZ1);
+                        string chosenEndNewTxt = FormatElevMeters(chosenEndZ2);
+
+                        if (endAct == TmcElevMismatchAction.SkipPassOver)
+                        {
+                            ed.WriteMessage(string.Format(
+                                "\n[TMC CAO ĐỘ] Đi vượt qua độc lập ở EL {0} (không đấu nối Tê đích EL {1}).\n",
+                                curElev, targetElev));
+                        }
+                        else
+                        {
+                            bool needEndZ = (endAct == TmcElevMismatchAction.TransitionZ45 || endAct == TmcElevMismatchAction.TransitionZ90);
+                            string endMode = needEndZ ? (endAct == TmcElevMismatchAction.TransitionZ90 ? "Z90" : "Z45") : "OLD";
+                            CableTrayParams endConnP = CloneTrayParamsWithElevation(p, chosenEndOldTxt, chosenEndOldTxt, chosenEndNewTxt, endMode);
+
+                            Point3d landCrossMouthPt;
+                            string crossSummary;
+                            if (UpgradeTeeToCross(doc, endCrossFromTee, endConnP, out landCrossMouthPt, out crossSummary))
+                            {
+                                insertedCrosses++;
+                                Point3d finalLandPt = landCrossMouthPt;
+                                if (needEndZ)
+                                {
+                                    CableTrayZOffsetKind zKind = (endAct == TmcElevMismatchAction.TransitionZ90)
+                                        ? CableTrayZOffsetKind.Z90
+                                        : CableTrayZOffsetKind.Z45;
+                                    CableTrayParams zParams = CloneTrayParamsWithElevation(p, chosenEndNewTxt, chosenEndOldTxt, chosenEndNewTxt, endMode);
+                                    zParams.AddAnnotations = endAddZTxt;
+                                    Point3d zEntryPt;
+                                    double zUsedLen;
+                                    ObjectId zId = InsertTmcZOffsetAtPoint(doc, landCrossMouthPt, oppDir, zParams, chosenEndZ1, chosenEndZ2, zKind, out zEntryPt, out zUsedLen);
+                                    if (!zId.IsNull)
+                                    {
+                                        finalLandPt = zEntryPt;
+                                        p.SourceElevationText = chosenEndOldTxt;
+                                        p.TargetElevationText = chosenEndNewTxt;
+                                        p.ElevationTransitionMode = endMode;
+                                        ed.WriteMessage(string.Format(
+                                            "\n[TMC CHUYỂN CAO ĐỘ] Đã gắn khít {0} (EL {1} → {2}, L={3:0}mm) nối vào Chữ Thập đích!\n",
+                                            zKind == CableTrayZOffsetKind.Z90 ? "Z90°" : "Z45°", chosenEndNewTxt, chosenEndOldTxt, zUsedLen));
+                                    }
+                                }
+                                else if (!AreSameElevation(targetElev, curElev))
+                                {
+                                    p.ElevationText = chosenEndOldTxt;
+                                    p.SourceElevationText = chosenEndOldTxt;
+                                    p.TargetElevationText = chosenEndNewTxt;
+                                    p.ElevationTransitionMode = "OLD";
+                                }
+
+                                nextWcs = finalLandPt;
+                                landedIntoExistingTrunk = true;
+                                ed.WriteMessage(string.Format(
+                                    "\n[TMC NỐI CHỮ THẬP] Đã tự động nâng cấp Tê đích → Chữ Thập 4 miệng ({0})!\n",
+                                    crossSummary));
+                                ed.UpdateScreen();
+                            }
+                        }
                     }
-                    else
+                }
+
+                if (!landedIntoExistingTrunk)
+                {
+                    DetectedMainTrayHit endTeeHit = TryDetectMainTrayAtPoint(doc.Database, nextWcs, p, excludeSelf);
+                    if (endTeeHit != null)
                     {
                         Point3d prevPt = pathPts[pathPts.Count - 1];
                         Vector3d fromTargetToPrev = new Vector3d(prevPt.X - endTeeHit.TeeCenter.X, prevPt.Y - endTeeHit.TeeCenter.Y, 0.0);
@@ -3248,20 +4813,126 @@ namespace TaiAiAddin.Services
 
                         if (distToTarget > (endTeeHit.MainWidth / 2.0 + 160.0) && perpRatio >= 0.45)
                         {
-                            // Xoay miệng Tê quay ngược về phía đốt máng đang lao vào để đón khít 100%
-                            double sideSign = (projNormal >= 0.0) ? 1.0 : -1.0;
-                            Vector3d teeBranchDir = endTeeHit.MainNormal * sideSign;
-
-                            Point3d landMouthPt;
-                            double actualEndBranchW;
-                            if (InsertBranchTeeAndSplitMainRun(doc, endTeeHit, teeBranchDir, p, out landMouthPt, out actualEndBranchW))
+                            string targetElev;
+                            double targetZMm;
+                            bool stampedEndNew;
+                            if (TrySampleAndEnsureTrayElevation(doc, endTeeHit.MainBlockId, endTeeHit.MainParams ?? p, out targetElev, out targetZMm, out stampedEndNew))
                             {
-                                insertedTees++;
-                                nextWcs = landMouthPt;
-                                landedIntoExistingTrunk = true;
+                                if (endTeeHit.MainParams != null) endTeeHit.MainParams.ElevationText = targetElev;
+                            }
+                            else
+                            {
+                                targetElev = (endTeeHit.MainParams != null) ? (endTeeHit.MainParams.ElevationText ?? "") : "";
+                                TryParseElevationMm(targetElev, out targetZMm);
+                            }
+
+                            string curElev = p.ElevationText ?? "+3.20m";
+                            double curZMm = 3200.0;
+                            TryParseElevationMm(curElev, out curZMm);
+
+                            double chosenEndZ1 = targetZMm;
+                            double chosenEndZ2 = curZMm;
+                            bool endAddZTxt = false;
+                            TmcElevMismatchAction endAct = AreSameElevation(targetElev, curElev)
+                                ? TmcElevMismatchAction.UseOldElev
+                                : ShowElevationMismatchXDataDialog(
+                                    "Tuyến đích hiện hữu (Cũ)", endTeeHit.MainParams, endTeeHit.MainWidth, targetZMm,
+                                    p, curZMm, out chosenEndZ1, out chosenEndZ2, out endAddZTxt);
+                            string chosenEndOldTxt = FormatElevMeters(chosenEndZ1);
+                            string chosenEndNewTxt = FormatElevMeters(chosenEndZ2);
+
+                            if (endAct == TmcElevMismatchAction.SkipPassOver)
+                            {
                                 ed.WriteMessage(string.Format(
-                                    "\n[TMC NỐI TÊ] Đã tự động cắt tuyến đích W{0:F0}mm (Cùng cao độ EL {1}) và đấu nối Tê W{0:F0}→W{2:F0}mm!\n",
-                                    endTeeHit.MainWidth, curElev, actualEndBranchW));
+                                    "\n[TMC CAO ĐỘ] Đi vượt qua độc lập ở EL {0} (không đấu nối tuyến đích EL {1}).\n",
+                                    curElev, targetElev));
+                            }
+                            else
+                            {
+                                // Xoay miệng Tê quay ngược về phía đốt máng đang lao vào để đón khít 100%
+                                double sideSign = (projNormal >= 0.0) ? 1.0 : -1.0;
+                                Vector3d teeBranchDir = endTeeHit.MainNormal * sideSign;
+                                bool needEndZ = (endAct == TmcElevMismatchAction.TransitionZ45 || endAct == TmcElevMismatchAction.TransitionZ90);
+                                string endMode = needEndZ ? (endAct == TmcElevMismatchAction.TransitionZ90 ? "Z90" : "Z45") : "OLD";
+                                CableTrayParams endConnP = CloneTrayParamsWithElevation(p, chosenEndOldTxt, chosenEndOldTxt, chosenEndNewTxt, endMode);
+
+                                Point3d landMouthPt;
+                                double actualEndBranchW;
+                                if (InsertBranchTeeAndSplitMainRun(doc, endTeeHit, teeBranchDir, endConnP, out landMouthPt, out actualEndBranchW))
+                                {
+                                    insertedTees++;
+                                    Point3d finalLandPt = landMouthPt;
+                                    if (needEndZ)
+                                    {
+                                        CableTrayZOffsetKind zKind = (endAct == TmcElevMismatchAction.TransitionZ90)
+                                            ? CableTrayZOffsetKind.Z90
+                                            : CableTrayZOffsetKind.Z45;
+                                        CableTrayParams zParams = CloneTrayParamsWithElevation(p, chosenEndNewTxt, chosenEndOldTxt, chosenEndNewTxt, endMode);
+                                        zParams.AddAnnotations = endAddZTxt;
+                                        Point3d zEntryPt;
+                                        double zUsedLen;
+                                        ObjectId zId = InsertTmcZOffsetAtPoint(doc, landMouthPt, teeBranchDir, zParams, chosenEndZ1, chosenEndZ2, zKind, out zEntryPt, out zUsedLen);
+                                        if (!zId.IsNull)
+                                        {
+                                            finalLandPt = zEntryPt;
+                                            p.SourceElevationText = chosenEndOldTxt;
+                                            p.TargetElevationText = chosenEndNewTxt;
+                                            p.ElevationTransitionMode = endMode;
+                                            ed.WriteMessage(string.Format(
+                                                "\n[TMC CHUYỂN CAO ĐỘ] Đã gắn khít {0} (EL {1} → {2}, L={3:0}mm) nối vào Tê đích!\n",
+                                                zKind == CableTrayZOffsetKind.Z90 ? "Z90°" : "Z45°", chosenEndNewTxt, chosenEndOldTxt, zUsedLen));
+                                        }
+                                    }
+                                    else if (!AreSameElevation(targetElev, curElev))
+                                    {
+                                        p.ElevationText = chosenEndOldTxt;
+                                        p.SourceElevationText = chosenEndOldTxt;
+                                        p.TargetElevationText = chosenEndNewTxt;
+                                        p.ElevationTransitionMode = "OLD";
+                                    }
+
+                                    nextWcs = finalLandPt;
+                                    landedIntoExistingTrunk = true;
+                                    ed.WriteMessage(string.Format(
+                                        "\n[TMC NỐI TÊ] Đã tự động cắt tuyến đích W{0:F0}mm (EL {1}) và đấu nối Tê W{0:F0}→W{2:F0}mm!\n",
+                                        endTeeHit.MainWidth, chosenEndOldTxt, actualEndBranchW));
+                                    ed.UpdateScreen();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // C. Cơ chế 2: Kiểm tra đoạn thẳng đang vẽ có đi xuyên cắt ngang tuyến chính hiện có (cùng cao độ EL) -> Tự cắt & chèn Chữ Thập!
+                if (nextWcs.DistanceTo(pathPts[pathPts.Count - 1]) >= 350.0)
+                {
+                    List<CrossingMainTrayHit> crossings = FindCrossingMainTraysAlongSegment(doc.Database, pathPts[pathPts.Count - 1], nextWcs, p, excludeSelf);
+                    if (crossings != null && crossings.Count > 0)
+                    {
+                        Vector3d drawDir = new Vector3d(nextWcs.X - pathPts[pathPts.Count - 1].X, nextWcs.Y - pathPts[pathPts.Count - 1].Y, 0.0).GetNormal();
+                        for (int ci = 0; ci < crossings.Count; ci++)
+                        {
+                            CrossingMainTrayHit cHit = crossings[ci];
+                            Point3d entryMouthPt, exitMouthPt;
+                            if (InsertCrossingCrossAndSplitMainRun(doc, cHit, p, drawDir, out entryMouthPt, out exitMouthPt))
+                            {
+                                insertedCrosses++;
+                                // Chốt vĩnh viễn đoạn đến miệng vào Chữ Thập
+                                if (entryMouthPt.DistanceTo(pathPts[pathPts.Count - 1]) >= 15.0)
+                                {
+                                    pathPts.Add(entryMouthPt);
+                                    lastRes = RouteCableTrayAlongPointsInternal(doc, pathPts, p,
+                                        oldEntitiesToErase: routeEntities,
+                                        outCreatedIds: null,
+                                        writeMessage: false);
+                                }
+                                // Khởi tạo chuỗi mới tiếp tục từ miệng ra Chữ Thập
+                                pathPts.Clear();
+                                pathPts.Add(exitMouthPt);
+                                routeEntities.Clear();
+                                ed.WriteMessage(string.Format(
+                                    "\n[TMC CHỮ THẬP XUYÊN NGANG] Đã cắt tuyến chính W{0:F0}mm & chèn Chữ Thập {0:F0}×{0:F0}×{1:F0}×{1:F0}mm khít 0mm!\n",
+                                    cHit.MainHit.MainWidth, p.WidthMm));
                                 ed.UpdateScreen();
                             }
                         }
@@ -3283,7 +4954,11 @@ namespace TaiAiAddin.Services
                     outCreatedIds: newCreatedIds,
                     writeMessage: false);
 
-                if (lastRes != null) lastRes.TeeCount = insertedTees;
+                if (lastRes != null)
+                {
+                    lastRes.TeeCount = insertedTees;
+                    lastRes.CrossCount = insertedCrosses;
+                }
                 routeEntities = newCreatedIds;
                 ed.UpdateScreen();
 
@@ -3299,15 +4974,19 @@ namespace TaiAiAddin.Services
                 // Hoàn trả cao độ & bề rộng mặc định ban đầu ngay khi kết thúc hoặc bấm ESC
                 p.ElevationText = originalElevText;
                 p.WidthMm = originalWidthMm;
+                p.SourceElevationText = null;
+                p.TargetElevationText = null;
+                p.ElevationTransitionMode = null;
             }
 
             if (pathPts.Count >= 2 && lastRes != null)
             {
                 lastRes.TeeCount = insertedTees;
+                lastRes.CrossCount = insertedCrosses;
                 string typeStr = p.Type == CableTrayType.Ladder ? "Thang Cáp" : (p.Type == CableTrayType.Tray ? "Khay Cáp" : "Máng Cáp");
-                ed.WriteMessage(string.Format("\n[TMC] Hoàn tất vẽ tuyến {0} ({1:F0}x{2:F0}mm{3}): Dài {4:F2}m ({5} cây {6:0.##}m), {7} Co 90°, {8} Co 45°, {9} Tê, {10} Giá đỡ!\n",
+                ed.WriteMessage(string.Format("\n[TMC] Hoàn tất vẽ tuyến {0} ({1:F0}x{2:F0}mm{3}): Dài {4:F2}m ({5} cây {6:0.##}m), {7} Co 90°, {8} Co 45°, {9} Tê, {10} Chữ Thập, {11} Giá đỡ!\n",
                     typeStr, p.WidthMm, p.HeightMm, elevInfo, lastRes.TotalLengthM, lastRes.StandardStickCount, lastRes.StandardLengthM,
-                    lastRes.Elbow90Count, lastRes.Elbow45Count, lastRes.TeeCount, lastRes.SupportCount));
+                    lastRes.Elbow90Count, lastRes.Elbow45Count, lastRes.TeeCount, lastRes.CrossCount, lastRes.SupportCount));
                 return lastRes;
             }
 
@@ -3344,24 +5023,29 @@ namespace TaiAiAddin.Services
                     table.Position = wcsPt;
                     table.Layer = LayerElecTmc;
 
-                    int rows = 9;
+                    double th = (p != null && p.TextHeightMm > 1.0) ? p.TextHeightMm : 200.0;
+                    int rows = 10;
                     int cols = 5;
                     table.SetSize(rows, cols);
-                    table.SetRowHeight(12.0);
-                    table.Columns[0].Width = 35.0;  // STT
-                    table.Columns[1].Width = 220.0; // Hạng mục / Quy cách
-                    table.Columns[2].Width = 50.0;  // ĐVT
-                    table.Columns[3].Width = 60.0;  // Số lượng
-                    table.Columns[4].Width = 160.0; // Ghi chú
+                    table.SetRowHeight(th * 2.1);
+                    table.Rows[0].Height = th * 2.8;
+                    table.Rows[1].Height = th * 2.3;
+                    table.Columns[0].Width = th * 4.5;  // STT
+                    table.Columns[1].Width = th * 30.0; // Hạng mục / Quy cách
+                    table.Columns[2].Width = th * 5.5;  // ĐVT
+                    table.Columns[3].Width = th * 8.0;  // Số lượng
+                    table.Columns[4].Width = th * 22.0; // Ghi chú
 
                     // Header
-                    table.Cells[0, 0].TextHeight = 5.0;
+                    table.Cells[0, 0].TextHeight = th * 1.35;
+                    table.Cells[0, 0].Alignment = CellAlignment.MiddleCenter;
                     table.Cells[0, 0].TextString = "BẢNG TỔNG HỢP KHỐI LƯỢNG THANG MÁNG CÁP (TCVN 9208:2012)";
 
                     string[] headers = new string[] { "STT", "Danh Mục Thiết Bị / Phụ Kiện", "ĐVT", "Số Lượng", "Quy Cách Kỹ Thuật" };
                     for (int c = 0; c < cols; c++)
                     {
-                        table.Cells[1, c].TextHeight = 3.5;
+                        table.Cells[1, c].TextHeight = th * 1.05;
+                        table.Cells[1, c].Alignment = CellAlignment.MiddleCenter;
                         table.Cells[1, c].TextString = headers[c];
                     }
 
@@ -3412,22 +5096,40 @@ namespace TaiAiAddin.Services
                     table.Cells[r, 4].TextString = "Block Tê tự co dãn theo cỡ 3 nhánh";
                     r++;
 
-                    // Dòng 6: Giá đỡ Unistrut
+                    // Dòng 6: Chữ Thập (Cross) 4 nhánh
                     table.Cells[r, 0].TextString = "6";
+                    table.Cells[r, 1].TextString = string.Format("Ngã tư Chữ Thập (Cross) W{0:F0}xH{1:F0}", res.WidthMm, res.HeightMm);
+                    table.Cells[r, 2].TextString = "Cái";
+                    table.Cells[r, 3].TextString = res.CrossCount.ToString();
+                    table.Cells[r, 4].TextString = "Block Chữ Thập tự co dãn 4 miệng độc lập";
+                    r++;
+
+                    // Dòng 7: Giá đỡ Unistrut
+                    table.Cells[r, 0].TextString = "7";
                     table.Cells[r, 1].TextString = string.Format("Bộ giá đỡ ti ren Unistrut NTT-GIADO (L={0:F0}mm)", res.WidthMm + 200.0);
                     table.Cells[r, 2].TextString = "Bộ";
                     table.Cells[r, 3].TextString = res.SupportCount.ToString();
                     table.Cells[r, 4].TextString = string.Format("Nhô 100mm mỗi đầu, bước {0:F1}m", p.SupportSpacingM);
                     r++;
 
-                    // Dòng 7: Khối lượng tôn ước tính
-                    table.Cells[r, 0].TextString = "7";
+                    // Dòng 8: Khối lượng tôn ước tính
+                    table.Cells[r, 0].TextString = "8";
                     table.Cells[r, 1].TextString = "Khối lượng tôn tấm ước tính";
                     table.Cells[r, 2].TextString = "Kg";
                     table.Cells[r, 3].TextString = string.Format("{0:F1}", res.SheetMetalWeightKg);
                     table.Cells[r, 4].TextString = "Tỷ trọng thép 7.85 T/m³ + 15% hao hụt";
                     r++;
 
+                    for (int ri = 2; ri < rows; ri++)
+                    {
+                        for (int ci = 0; ci < cols; ci++)
+                        {
+                            table.Cells[ri, ci].TextHeight = th;
+                            table.Cells[ri, ci].Alignment = (ci == 1 || ci == 4) ? CellAlignment.MiddleLeft : CellAlignment.MiddleCenter;
+                        }
+                    }
+
+                    table.GenerateLayout();
                     btr.AppendEntity(table);
                     tr.AddNewlyCreatedDBObject(table, true);
                     tr.Commit();
@@ -3484,8 +5186,9 @@ namespace TaiAiAddin.Services
                 string attrValue = string.Format("W{0:F0}xH{1:F0}", p.WidthMm, p.HeightMm);
                 string elevVal = !string.IsNullOrEmpty(p.ElevationText) ? p.ElevationText.Trim() : "";
 
-                // Pre-tạo sẵn các định nghĩa Block Tê & template Khay Cáp theo cỡ mới ngoài Transaction ghi chính
+                // Pre-tạo sẵn các định nghĩa Block Tê, Chữ Thập & template Khay Cáp theo cỡ mới ngoài Transaction ghi chính
                 bool needTrayTee = false, needTrunkingTee = false, needLadderTee = false, needTrayTemplate = false;
+                bool needTrayCross = false, needTrunkingCross = false, needLadderCross = false;
                 using (Transaction trScan = db.TransactionManager.StartTransaction())
                 {
                     foreach (SelectedObject so in sset)
@@ -3494,7 +5197,13 @@ namespace TaiAiAddin.Services
                         BlockReference brScan = trScan.GetObject(so.ObjectId, OpenMode.ForRead, false) as BlockReference;
                         if (brScan == null || brScan.IsErased) continue;
                         string bn = GetEffectiveBlockName(brScan, trScan).ToUpperInvariant();
-                        if (bn.Contains("TEE"))
+                        if (bn.Contains("CROSS"))
+                        {
+                            if (bn.Contains("LADDER")) needLadderCross = true;
+                            else if (bn.Contains("TRUNKING")) needTrunkingCross = true;
+                            else needTrayCross = true;
+                        }
+                        else if (bn.Contains("TEE"))
                         {
                             if (bn.Contains("LADDER")) needLadderTee = true;
                             else if (bn.Contains("TRUNKING")) needTrunkingTee = true;
@@ -3515,6 +5224,9 @@ namespace TaiAiAddin.Services
                 ObjectId newTrayTeeId = needTrayTee ? EnsureSizedTeeBlockDefinition(db, CableTrayType.Tray, p.WidthMm, p.WidthMm) : ObjectId.Null;
                 ObjectId newTrunkingTeeId = needTrunkingTee ? EnsureSizedTeeBlockDefinition(db, CableTrayType.Trunking, p.WidthMm, p.WidthMm) : ObjectId.Null;
                 ObjectId newLadderTeeId = needLadderTee ? EnsureSizedTeeBlockDefinition(db, CableTrayType.Ladder, p.WidthMm, p.WidthMm) : ObjectId.Null;
+                ObjectId newTrayCrossId = needTrayCross ? EnsureSizedCrossBlockDefinition(db, CableTrayType.Tray, p.WidthMm, p.WidthMm, p.WidthMm, p.WidthMm) : ObjectId.Null;
+                ObjectId newTrunkingCrossId = needTrunkingCross ? EnsureSizedCrossBlockDefinition(db, CableTrayType.Trunking, p.WidthMm, p.WidthMm, p.WidthMm, p.WidthMm) : ObjectId.Null;
+                ObjectId newLadderCrossId = needLadderCross ? EnsureSizedCrossBlockDefinition(db, CableTrayType.Ladder, p.WidthMm, p.WidthMm, p.WidthMm, p.WidthMm) : ObjectId.Null;
                 ObjectId baseTrayTemplateId = needTrayTemplate ? EnsureBlockImported(db, "NTT_Cable_Tray", "NTT Cable tray.dwg", true) : ObjectId.Null;
 
                 using (Transaction tr = db.TransactionManager.StartTransaction())
@@ -3548,7 +5260,8 @@ namespace TaiAiAddin.Services
                         string bName = GetEffectiveBlockName(bref, tr).ToUpperInvariant();
 
                         bool isSupport = bName.Contains("GIADO");
-                        bool isTee = bName.Contains("TEE");
+                        bool isCross = bName.Contains("CROSS");
+                        bool isTee = !isCross && bName.Contains("TEE");
                         bool isElbowRiser = bName.Contains("ELBOW_UP") || bName.Contains("ELBOW UP") || bName.Contains("ELBOW_DOWN") || bName.Contains("ELBOW DOWN");
                         bool isElbow90 = !isElbowRiser && bName.Contains("ELBOW") && !bName.Contains("45");
                         bool isElbow45 = !isElbowRiser && bName.Contains("ELBOW") && bName.Contains("45");
@@ -3597,6 +5310,30 @@ namespace TaiAiAddin.Services
                         {
                             double supLen = p.WidthMm + 200.0;
                             bref.ScaleFactors = new Scale3d(supLen / 300.0, 1.0, 1.0);
+                        }
+                        else if (isCross)
+                        {
+                            ObjectId targetCrossBtrId = isLadder ? newLadderCrossId
+                                : (bName.Contains("TRUNKING") ? newTrunkingCrossId : newTrayCrossId);
+                            if (!targetCrossBtrId.IsNull && bref.OwnerId.IsValid)
+                            {
+                                BlockTableRecord ownerBtr = tr.GetObject(bref.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
+                                if (ownerBtr != null)
+                                {
+                                    BlockReference newCrossBr = new BlockReference(bref.Position, targetCrossBtrId);
+                                    newCrossBr.Layer = bref.Layer;
+                                    newCrossBr.Color = bref.Color;
+                                    newCrossBr.Rotation = bref.Rotation;
+                                    newCrossBr.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                                    ownerBtr.AppendEntity(newCrossBr);
+                                    tr.AddNewlyCreatedDBObject(newCrossBr, true);
+                                    AttachAttributesToBlockReference(newCrossBr, targetCrossBtrId, tr, p, p.WidthMm);
+                                    StampTmcXData(db, tr, newCrossBr, p);
+                                    bref.Erase(true);
+                                    updatedCount++;
+                                    continue;
+                                }
+                            }
                         }
                         else if (isTee)
                         {

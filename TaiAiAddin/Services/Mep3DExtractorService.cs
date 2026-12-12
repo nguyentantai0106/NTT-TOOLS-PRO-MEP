@@ -758,6 +758,9 @@ namespace TaiAiAddin.Services
                 bool hasExplicitTypeName = bn.StartsWith("NTT_TEE_TRAY_") ||
                                            bn.StartsWith("NTT_TEE_TRUNKING_") ||
                                            bn.StartsWith("NTT_TEE_LADDER_") ||
+                                           bn.StartsWith("NTT_CROSS_TRAY_") ||
+                                           bn.StartsWith("NTT_CROSS_TRUNKING_") ||
+                                           bn.StartsWith("NTT_CROSS_LADDER_") ||
                                            bn.Contains("LADDER") ||
                                            bn.Contains("THANG") ||
                                            bn.Contains("KHAY") ||
@@ -3408,36 +3411,63 @@ namespace TaiAiAddin.Services
                     }
                     else
                     {
-                        double arm = hm + neck;
+                        // Đọc đủ 4 bề rộng miệng độc lập (W_L x W_R x W_T x W_B) từ định danh NTT_Cross_{Tray|Trunking|Ladder}_{wL}x{wR}x{wT}x{wB}
+                        double wL = wMain, wR = wMain, wT = wMain, wB = wMain;
+                        System.Text.RegularExpressions.Match crossM = System.Text.RegularExpressions.Regex.Match(
+                            bUpper, @"^NTT_CROSS_(TRAY|TRUNKING|LADDER)_(\d+)X(\d+)X(\d+)X(\d+)$");
+                        if (crossM.Success)
+                        {
+                            string cTag = crossM.Groups[1].Value;
+                            if (cTag == "LADDER") { isLadder = true; isTray = false; subType = "Thang cáp (Ladder)"; }
+                            else if (cTag == "TRUNKING") { isLadder = false; isTray = false; subType = "Máng cáp (Trunking)"; }
+                            else { isLadder = false; isTray = true; subType = "Khay cáp (Tray)"; }
+
+                            double pwL, pwR, pwT, pwB;
+                            if (double.TryParse(crossM.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pwL) && pwL > 10.0) wL = pwL;
+                            if (double.TryParse(crossM.Groups[3].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pwR) && pwR > 10.0) wR = pwR;
+                            if (double.TryParse(crossM.Groups[4].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pwT) && pwT > 10.0) wT = pwT;
+                            if (double.TryParse(crossM.Groups[5].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out pwB) && pwB > 10.0) wB = pwB;
+                        }
+
+                        double hL = wL * 0.5;
+                        double hR = wR * 0.5;
+                        double hT = wT * 0.5;
+                        double hB = wB * 0.5;
+                        double xR = Math.Max(hT, hB) + neck;
+                        double yT = Math.Max(hL, hR) + neck;
+
+                        // 16 đỉnh CCW khớp 100.00% StretchCrossPoint2d (uBranch = +X cục bộ, uTrunk = +Y cục bộ)
                         double[][] localCross = new double[][]
                         {
-                            new double[] { arm, -hm },
-                            new double[] { arm, hm },
-                            new double[] { hm + ch, hm },
-                            new double[] { hm, hm + ch },
-                            new double[] { hm, arm },
-                            new double[] { -hm, arm },
-                            new double[] { -hm, hm + ch },
-                            new double[] { -(hm + ch), hm },
-                            new double[] { -arm, hm },
-                            new double[] { -arm, -hm },
-                            new double[] { -(hm + ch), -hm },
-                            new double[] { -hm, -(hm + ch) },
-                            new double[] { -hm, -arm },
-                            new double[] { hm, -arm },
-                            new double[] { hm, -(hm + ch) },
-                            new double[] { hm + ch, -hm }
+                            new double[] { xR, -hR },
+                            new double[] { xR, hR },
+                            new double[] { hT + ch, hR },
+                            new double[] { hT, hR + ch },
+                            new double[] { hT, yT },
+                            new double[] { -hT, yT },
+                            new double[] { -hT, hL + ch },
+                            new double[] { -(hT + ch), hL },
+                            new double[] { -xR, hL },
+                            new double[] { -xR, -hL },
+                            new double[] { -(hB + ch), -hL },
+                            new double[] { -hB, -(hL + ch) },
+                            new double[] { -hB, -yT },
+                            new double[] { hB, -yT },
+                            new double[] { hB, -(hR + ch) },
+                            new double[] { hB + ch, -hR }
                         };
                         for (int vi = 0; vi < localCross.Length; vi++)
                         {
                             Point3d vp = pTeeCenter + uBranch * localCross[vi][0] + uTrunk * localCross[vi][1];
                             teePoly.Add(new Mep3DPoint(vp.X, vp.Y, elevMm));
                         }
-                        teeOpenPorts.Add(0);
-                        teeOpenPorts.Add(4);
-                        teeOpenPorts.Add(8);
-                        teeOpenPorts.Add(12);
+                        teeOpenPorts.Add(0);  // Cạnh 0->1: miệng Phải (+X, wR)
+                        teeOpenPorts.Add(4);  // Cạnh 4->5: miệng Trên (+Y, wT)
+                        teeOpenPorts.Add(8);  // Cạnh 8->9: miệng Trái (-X, wL)
+                        teeOpenPorts.Add(12); // Cạnh 12->13: miệng Dưới (-Y, wB)
 
+                        double maxWMain = Math.Max(wL, wR);
+                        double maxWBr = Math.Max(wT, wB);
                         seq++;
                         Mep3DItem crossItem = new Mep3DItem
                         {
@@ -3446,12 +3476,13 @@ namespace TaiAiAddin.Services
                             System = Mep3DSystem.CableTray,
                             Shape = Mep3DShapeType.RectChannel,
                             LodKind = ElectricalLod300Kind.TrayCross,
-                            SubType = "Chữ thập " + subType,
+                            SubType = string.Format("Chữ thập {0:0}×{1:0}×{2:0}×{3:0} ", wL, wR, wT, wB) + subType,
                             LayerName = bref.Layer,
                             BlockName = bName,
                             ColorHex = colorHex,
-                            WidthMm = wMain,
-                            BranchWidthMm = wMain,
+                            CrossWidthsRaw = string.Format(CultureInfo.InvariantCulture, "{0:0}|{1:0}|{2:0}|{3:0}", wL, wR, wT, wB),
+                            WidthMm = maxWMain,
+                            BranchWidthMm = maxWBr,
                             HeightMm = heightMm,
                             ElevationMm = elevMm,
                             ElevationText = FormatElevationText(elevMm),
@@ -3461,14 +3492,21 @@ namespace TaiAiAddin.Services
                             IsSteel = true,
                             Center = new Mep3DPoint(pTeeCenter.X, pTeeCenter.Y, elevMm),
                             RotationRad = bref.Rotation,
-                            LengthMm = arm * 4.0,
+                            LengthMm = (xR + yT) * 2.0,
                             FootprintPoly = teePoly,
                             OpenPortEdges = teeOpenPorts
                         };
-                        Point3d pA1 = pTeeCenter - uTrunk * arm;
-                        Point3d pA2 = pTeeCenter + uTrunk * arm;
-                        crossItem.PathPoints.Add(new Mep3DPoint(pA1.X, pA1.Y, elevMm));
-                        crossItem.PathPoints.Add(new Mep3DPoint(pA2.X, pA2.Y, elevMm));
+                        Point3d pLeft = pTeeCenter - uBranch * xR;
+                        Point3d pRight = pTeeCenter + uBranch * xR;
+                        Point3d pTop = pTeeCenter + uTrunk * yT;
+                        Point3d pBottom = pTeeCenter - uTrunk * yT;
+                        crossItem.PathPoints.Add(new Mep3DPoint(pLeft.X, pLeft.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pTeeCenter.X, pTeeCenter.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pRight.X, pRight.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pTeeCenter.X, pTeeCenter.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pTop.X, pTop.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pTeeCenter.X, pTeeCenter.Y, elevMm));
+                        crossItem.PathPoints.Add(new Mep3DPoint(pBottom.X, pBottom.Y, elevMm));
                         ComputeItemBounds(crossItem);
                         results.Add(crossItem);
                         return results;

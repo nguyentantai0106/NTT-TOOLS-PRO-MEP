@@ -74,6 +74,27 @@ namespace TaiAiAddin.Services
                             obj["openEdges"] = it.OpenPortEdges;
                         if (it.BranchWidthMm > 1.0)
                             obj["bw"] = Math.Round(it.BranchWidthMm * inv, 4);
+                        if (it.LodKind == ElectricalLod300Kind.TrayCross && !string.IsNullOrEmpty(it.CrossWidthsRaw))
+                        {
+                            string[] cwParts = it.CrossWidthsRaw.Split('|');
+                            if (cwParts.Length >= 4)
+                            {
+                                double cw0, cw1, cw2, cw3;
+                                if (double.TryParse(cwParts[0], NumberStyles.Any, CultureInfo.InvariantCulture, out cw0) &&
+                                    double.TryParse(cwParts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out cw1) &&
+                                    double.TryParse(cwParts[2], NumberStyles.Any, CultureInfo.InvariantCulture, out cw2) &&
+                                    double.TryParse(cwParts[3], NumberStyles.Any, CultureInfo.InvariantCulture, out cw3))
+                                {
+                                    obj["crossW"] = new double[]
+                                    {
+                                        Math.Round(cw0 * inv, 4),
+                                        Math.Round(cw1 * inv, 4),
+                                        Math.Round(cw2 * inv, 4),
+                                        Math.Round(cw3 * inv, 4)
+                                    };
+                                }
+                            }
+                        }
                     }
 
                     if (it.PathPoints != null && it.PathPoints.Count >= 2)
@@ -1109,15 +1130,19 @@ namespace TaiAiAddin.Services
             sb.AppendLine("    const placedPts = [];");
             sb.AppendLine("    function tooClose(px, pz, dMin){ for(let k=0;k<placedPts.length;k++){ if(Math.hypot(px-placedPts[k][0], pz-placedPts[k][1]) < dMin) return true; } return false; }");
             sb.AppendLine("    function nearClosedWall(px, pz, m){ for(let i=0;i<n;i++){ if(openSet.has(i)) continue; const j=(i+1)%n; if(distPtToSeg2D(px,pz,raw[i].x,raw[i].z,raw[j].x,raw[j].z) < m) return true; } return false; }");
+            sb.AppendLine("    const baseRungSpan = Math.max(0.05, w - t*2.4);");
             sb.AppendLine("    for(let si=0; si<pts3.length-1; si++){");
-            sb.AppendLine("      if(si===2 && pts3.length===5) continue;");
-            sb.AppendLine("      const segW = (si===pts3.length-2 && it.bw>0.05) ? it.bw : w;");
+            sb.AppendLine("      if((si===2 && pts3.length===5) || ((si===2 || si===4) && pts3.length===7)) continue;");
+            sb.AppendLine("      let segW = w;");
+            sb.AppendLine("      if(it.crossW && it.crossW.length===4 && pts3.length===7){ segW = (si===0 ? it.crossW[0] : (si===1 ? it.crossW[1] : (si===3 ? it.crossW[2] : it.crossW[3]))); }");
+            sb.AppendLine("      else if(si===pts3.length-2 && it.bw>0.05){ segW = it.bw; }");
             sb.AppendLine("      const segCols = Math.max(2, Math.min(6, Math.floor(segW/0.075)));");
+            sb.AppendLine("      const rungScaleZ = Math.max(0.05, segW - t*2.4) / baseRungSpan;");
             sb.AppendLine("      const a=pts3[si], b=pts3[si+1], dv=new THREE.Vector3().subVectors(b,a), sl=dv.length(); if(sl<0.05) continue;");
             sb.AppendLine("      const dir=dv.clone().normalize(), yaw=Math.atan2(-dir.z,dir.x), right=new THREE.Vector3().crossVectors(dir,up).normalize();");
             sb.AppendLine("      for(let s=stepA*0.6; s<=sl-0.05; s+=stepA){");
             sb.AppendLine("        const cp=new THREE.Vector3().lerpVectors(a,b,s/sl);");
-            sb.AppendLine("        if(it.ladder){ if(ptInPoly2D(cp.x,cp.z,raw) && !nearClosedWall(cp.x,cp.z,t+0.03) && !tooClose(cp.x,cp.z,0.16)){ placedPts.push([cp.x,cp.z]); itemsMats.push(new THREE.Matrix4().compose(new THREE.Vector3(cp.x,y0+0.014,cp.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); } }");
+            sb.AppendLine("        if(it.ladder){ if(ptInPoly2D(cp.x,cp.z,raw) && !nearClosedWall(cp.x,cp.z,t+0.03) && !tooClose(cp.x,cp.z,0.16)){ placedPts.push([cp.x,cp.z]); itemsMats.push(new THREE.Matrix4().compose(new THREE.Vector3(cp.x,y0+0.014,cp.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,rungScaleZ))); } }");
             sb.AppendLine("        else { const spanW = Math.max(0.05, segW - lip*2); for(let c=0;c<segCols;c++){ const off = -spanW*0.5 + (c+0.5)*(spanW/segCols); const sp=cp.clone().addScaledVector(right, off); if(ptInPoly2D(sp.x,sp.z,raw) && !nearClosedWall(sp.x,sp.z,margin) && !tooClose(sp.x,sp.z,0.045)){ placedPts.push([sp.x,sp.z]); itemsMats.push(new THREE.Matrix4().compose(new THREE.Vector3(sp.x,y0+t+0.0012,sp.z), new THREE.Quaternion().setFromAxisAngle(up,yaw), new THREE.Vector3(1,1,1))); } } }");
             sb.AppendLine("      }");
             sb.AppendLine("    }");
@@ -1488,7 +1513,7 @@ namespace TaiAiAddin.Services
             sb.AppendLine("    sysCounts[it.sys] = (sysCounts[it.sys]||0)+1; const g = (it.sys === 2 && hvacGroups[it.hsys || 'SA']) ? hvacGroups[it.hsys || 'SA'] : groups[it.sys]; if(!g) return;");
             sb.AppendLine("    if(it.teeSpec === 'RECT2ROUND' && it.center){ buildRect2Round3D(it,g,toV); return; }");
             sb.AppendLine("    if(it.teeSpec && it.teeSpec.startsWith('VELB|') && it.center){ buildVerticalDuctElbow3D(it,g,toV); return; }");
-            sb.AppendLine("    if(it.teeSpec && it.center){ buildParametricTee3D(it,g,toV); return; }");
+            sb.AppendLine("    if(it.teeSpec && it.teeSpec.startsWith('V1|') && it.center){ buildParametricTee3D(it,g,toV); return; }");
             sb.AppendLine("    if(it.block && (it.block.toUpperCase().indexOf('ELBOW90-SQ')>=0 || it.block.toUpperCase().indexOf('ELBOW90V-')>=0 || it.block.toUpperCase().indexOf('ELBOW90-VANE')>=0) && it.center){ buildSquareElbow90(it,g,toV); return; }");
             sb.AppendLine("    if(it.block && (it.block.toUpperCase().indexOf('SHOETAP')>=0 || it.block.toUpperCase().indexOf('SADDLE45')>=0) && it.center){ buildShoeTap45(it,g,toV); return; }");
             sb.AppendLine("    if(it.parts && it.parts.length && it.center){");

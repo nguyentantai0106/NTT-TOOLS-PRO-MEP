@@ -5264,8 +5264,18 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                    <TextBox x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                             ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="4"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                                 ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
+                                        <Button Grid.Column="2" x:Name="btnPickTmcElev" Content="💧" Width="28" Padding="0"
+                                                Style="{StaticResource FluidConfigButtonStyle}" Click="BtnPickTmcElev_Click"
+                                                ToolTip="Hút cao độ EL từ máng/Tê hiện hữu trên CAD (tự đóng dấu XData nếu máng cũ chưa có)"/>
+                                    </Grid>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Vật liệu TMC:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>

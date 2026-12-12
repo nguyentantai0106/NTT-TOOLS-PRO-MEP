@@ -112,6 +112,7 @@ namespace TaiAiAddin.Models
         public string ColorHex { get; set; }
         public string HvacSystemCode { get; set; }
         public string TeeSpecRaw { get; set; }
+        public string CrossWidthsRaw { get; set; }
 
         public double WidthMm { get; set; }
         public double DepthMm { get; set; }

@@ -360,6 +360,43 @@ namespace TaiAiAddin.Views
             catch { }
         }
 
+        private void BtnPickTmcElev_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null)
+            {
+                MessageBox.Show("Không tìm thấy bản vẽ nào đang mở!", "Thông báo", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                CableTrayParams fallbackP = GetCableTrayParamsFromUi();
+                Application.MainWindow.Focus();
+                try { Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView(); } catch { }
+
+                string sampledElev;
+                bool stampedNew;
+                if (CableTrayService.PickElevationFromExistingTray(doc, fallbackP, out sampledElev, out stampedNew) &&
+                    !string.IsNullOrEmpty(sampledElev))
+                {
+                    if (txtTmcElevation != null) txtTmcElevation.Text = sampledElev;
+                    CableTrayParams updatedP = GetCableTrayParamsFromUi();
+                    CableTrayService.PublishActiveParams(updatedP);
+                    if (txtStatus != null)
+                    {
+                        txtStatus.Text = stampedNew
+                            ? string.Format("💧 Đã hút cao độ EL {0} & tự đóng dấu XData cho máng hiện hữu!", sampledElev)
+                            : string.Format("💧 Đã hút cao độ EL {0} từ máng hiện hữu vào Palette!", sampledElev);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi hút cao độ TMC: " + ex.Message;
+            }
+        }
+
         private void BtnUpdateSelectedTmc_Click(object sender, RoutedEventArgs e)
         {
             Document doc = Application.DocumentManager.MdiActiveDocument;

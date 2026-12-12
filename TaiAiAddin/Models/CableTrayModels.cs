@@ -44,6 +44,7 @@ namespace TaiAiAddin.Models
     {
         public bool Confirmed { get; set; }
         public bool RequestRescan { get; set; }
+        public bool UseOldElevation { get; set; }
         public CableTrayZOffsetKind Kind { get; set; }
         public double Z1Mm { get; set; }
         public double Z2Mm { get; set; }
@@ -67,6 +68,9 @@ namespace TaiAiAddin.Models
         public double TextHeightMm { get; set; } // Cỡ chữ ghi chú theo tỷ lệ bản vẽ (VD: 1/100 -> 200mm)
         public CableTrayMaterial Material { get; set; } // Vật liệu: STD / Kẽm / Nhúng nóng
         public string StdColorHex { get; set; } // Mã màu sơn tĩnh điện STD (VD: #CBD5E1, #EF4444)
+        public string SourceElevationText { get; set; } // Cao độ gốc hút từ máng hiện hữu (ELOLD)
+        public string TargetElevationText { get; set; } // Cao độ mới thiết lập trên Palette (ELNEW)
+        public string ElevationTransitionMode { get; set; } // Chế độ chuyển cao độ đã chọn (OLD / Z45 / Z90)
 
         public string MaterialCode
         {
@@ -130,6 +134,7 @@ namespace TaiAiAddin.Models
         public int Elbow90Count { get; set; }
         public int Elbow45Count { get; set; }
         public int TeeCount { get; set; }
+        public int CrossCount { get; set; }
         public int SegmentCount { get; set; }
         public double SheetMetalWeightKg { get; set; }
         public double StandardLengthM { get; set; }
