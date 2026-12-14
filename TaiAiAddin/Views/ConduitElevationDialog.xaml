@@ -1,0 +1,245 @@
+﻿<Window x:Class="TaiAiAddin.Views.ConduitElevationDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NTT TOOLS — Bảng XDATA Cao Độ &amp; Đá Z Ống Điện"
+        Width="980"
+        Height="640"
+        MinWidth="860"
+        MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="#12161F"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
+        ResizeMode="CanResizeWithGrip">
+    <Window.Resources>
+        <Style x:Key="MonoLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
+        </Style>
+        <Style x:Key="DarkInputStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#0F141D"/>
+            <Setter Property="Foreground" Value="#00E5FF"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="⚡" FontSize="18" Foreground="#00E5FF" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock Text="BẢNG XDATA CAO ĐỘ &amp; ĐÁ Z HỆ ỐNG ĐIỆN"
+                           FontSize="16" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Border Grid.Column="1" Background="#16222E" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                <TextBlock Text="PHÂN HỆ: HỆ ĐIỆN • ỐNG ĐIỆN" FontSize="11" FontWeight="Bold" Foreground="#00E5FF"/>
+            </Border>
+            <Button x:Name="btnCrossOver" Grid.Column="2" Content="↗ Đi vượt qua (Không nối)"
+                    Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                    Padding="12,5" FontSize="12" FontWeight="SemiBold" Cursor="Hand" Click="BtnCrossOver_Click"/>
+        </Grid>
+
+        <!-- STATUS CHIPS -->
+        <WrapPanel Grid.Row="1" Margin="0,0,0,12">
+            <Border Background="#0F2933" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,4">
+                <TextBlock x:Name="txtTargetBadge" Text="✓ Đầu nối ren E258 / Ruột gà" Foreground="#00E5FF" FontSize="11.5" FontWeight="SemiBold"/>
+            </Border>
+            <Border Background="#2A2112" BorderBrush="#FF9100" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,4">
+                <TextBlock x:Name="txtDeltaZ" Style="{StaticResource MonoLabelStyle}" Text="ΔZ = 0 mm" Foreground="#FF9100" FontSize="11.5" FontWeight="Bold"/>
+            </Border>
+            <Border Background="#162921" BorderBrush="#00E676" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,4">
+                <TextBlock x:Name="txtLeadBadge" Style="{StaticResource MonoLabelStyle}" Text="Đoạn ra = 300 mm" Foreground="#00E676" FontSize="11.5" FontWeight="Bold"/>
+            </Border>
+            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,0,4">
+                <TextBlock Text="RegApp: NTT_CONDUIT_DATA • Layer: MEP_ELEC_CONDUIT" Foreground="#94A3B8" FontSize="11"/>
+            </Border>
+        </WrapPanel>
+
+        <!-- MAIN CONTENT -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="430"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT PANEL: XDATA + OPTIONS -->
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Dữ liệu XDATA đọc từ đối tượng kết nối &amp; Ống Điện đang vẽ:" Foreground="#94A3B8" FontSize="12" Margin="0,0,0,8"/>
+
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Card Z1 -->
+                    <Border Grid.Column="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="txtTargetTitle" Text="Máng / Ống hiện hữu" FontWeight="Bold" FontSize="12.5" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis"/>
+                                <Border Grid.Column="1" Background="#0F2933" CornerRadius="4" Padding="6,2">
+                                    <TextBlock x:Name="txtTargetTag" Text="XDATA Z1" FontSize="10" FontWeight="Bold" Foreground="#00E5FF"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="txtTargetMeta" Text="W300 × H100 • Khay cáp" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,8" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="Cao độ Z1 (mm):" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,3"/>
+                            <TextBox x:Name="txtZ1" Style="{StaticResource DarkInputStyle}" Text="3250" TextChanged="Input_TextChanged"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card Z2 + Lead -->
+                    <Border Grid.Column="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Ống Điện đang vẽ" FontWeight="Bold" FontSize="12.5" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis"/>
+                                <Border Grid.Column="1" Background="#2B2112" CornerRadius="4" Padding="6,2">
+                                    <TextBlock x:Name="txtConduitMatTag" Text="uPVC Ø20" FontSize="10" FontWeight="Bold" Foreground="#FF9100"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="txtConduitMeta" Text="Ống cứng uPVC Ø20" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,8" TextTrimming="CharacterEllipsis"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="78"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Cao độ Z2 (mm):" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="txtZ2" Style="{StaticResource DarkInputStyle}" Foreground="#FF9100" Text="3600" TextChanged="Input_TextChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Đoạn ra (mm):" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="txtLeadMm" Style="{StaticResource DarkInputStyle}" Foreground="#00E676" Text="300" TextChanged="Input_TextChanged"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <TextBlock Text="Chọn phương án cao độ cho đoạn Ống Điện:" Foreground="#94A3B8" FontSize="12" Margin="0,0,0,8"/>
+
+                <!-- OPTION 1: ĐỒNG MỨC Z1 -->
+                <Border x:Name="cardUseOld" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardUseOld_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Hút &amp; Dùng Cao Độ Cũ (Đồng mức Z1)" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock x:Name="txtSubUseOld" Text="Chạy thẳng cùng cao độ Z1, không bẻ Đá Z" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Border x:Name="badgeUseOld" Grid.Column="1" Background="#2A3246" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                            <TextBlock x:Name="txtBadgeUseOld" Text="EL CŨ" FontSize="11" FontWeight="Bold" Foreground="#94A3B8"/>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- OPTION 2: RA 300MM -> ĐÁ Z 45° -->
+                <Border x:Name="cardZ45" Background="#152834" BorderBrush="#00E5FF" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardZ45_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="txtTitleZ45" Text="Hút Z1 → Ra 300mm → Đá Z 45° về Z2" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock x:Name="txtSubZ45" Text="Chèn Đầu răng → 300mm ở Z1 → NTT_DaZ_D* (45°) về Z2" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Border x:Name="badgeZ45" Grid.Column="1" Background="#00E5FF" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                            <TextBlock x:Name="txtBadgeZ45" Text="ĐÁ Z 45°" FontSize="11" FontWeight="Bold" Foreground="#06080D"/>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- OPTION 3: RA 300MM -> CO ĐỨNG 90° -->
+                <Border x:Name="cardZ90" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardZ90_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="txtTitleZ90" Text="Hút Z1 → Ra 300mm → Co Đứng 90° về Z2" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <TextBlock x:Name="txtSubZ90" Text="Chèn Đầu răng → 300mm ở Z1 → Co đứng Lên/Xuống 90°" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Border x:Name="badgeZ90" Grid.Column="1" Background="#2A3246" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                            <TextBlock x:Name="txtBadgeZ90" Text="CO 90°" FontSize="11" FontWeight="Bold" Foreground="#94A3B8"/>
+                        </Border>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- RIGHT PANEL: LIVE PREVIEW + CONFIRM -->
+            <Border Grid.Column="2" Background="#0B0F17" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- View Toggle -->
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <TextBlock x:Name="txtPreviewCaption" Text="Mặt cắt đứng • Mô phỏng Ống Điện" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="btnView2D" Content="2D Mặt Bằng" Padding="10,4" FontSize="11" FontWeight="Bold"
+                                    Background="#161B26" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" Margin="0,0,4,0" Click="BtnView2D_Click"/>
+                            <Button x:Name="btnViewElev" Content="Mặt Cắt Đứng" Padding="10,4" FontSize="11" FontWeight="Bold"
+                                    Background="#00E5FF" Foreground="#06080D" BorderThickness="0" Cursor="Hand" Click="BtnViewElev_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Canvas -->
+                    <Border Grid.Row="1" Background="#0F141E" BorderBrush="#232C3F" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                        <Canvas x:Name="previewCanvas" SizeChanged="PreviewCanvas_SizeChanged"/>
+                    </Border>
+
+                    <!-- Selected Summary -->
+                    <StackPanel Grid.Row="2" Margin="0,10,0,8">
+                        <TextBlock x:Name="txtSelectedTitle" Text="Hút Z1 → Ra 300mm → Đá Z 45° về Z2" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC"/>
+                        <TextBlock x:Name="txtSelectedMeta" Text="Đầu răng E258 + 300mm ở Z1 + Đá Z 45° (NTT_DaZ_D*) → Z2" FontSize="11.5" Foreground="#00E5FF" Margin="0,2,0,0"/>
+                        <CheckBox x:Name="chkAddText" Content="Ghi chú cao độ Text lên bản vẽ CAD (Đá Z / Cao độ)" Foreground="#CBD5E1" FontSize="11.5" Margin="0,8,0,0" IsChecked="True"/>
+                    </StackPanel>
+
+                    <!-- Confirm Button -->
+                    <Button x:Name="btnConfirm" Grid.Row="3" Height="40" Content="⚡ Hút 3.25m → Ra 300mm → Đá Z 45° về 3.60m [Enter]"
+                            Background="#00E5FF" Foreground="#06080D" FontSize="13" FontWeight="Bold" BorderThickness="0" Cursor="Hand"
+                            IsDefault="True" Click="BtnConfirm_Click"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- FOOTER HINT -->
+        <TextBlock Grid.Row="3" Text="Mẹo: Nhấn [Enter] để chốt nhanh phương án đang chọn • Nhấn [Esc] hoặc 'Đi vượt qua' để vẽ độc lập không đấu nối."
+                   Foreground="#64748B" FontSize="11" Margin="0,10,0,0" HorizontalAlignment="Center"/>
+    </Grid>
+</Window>

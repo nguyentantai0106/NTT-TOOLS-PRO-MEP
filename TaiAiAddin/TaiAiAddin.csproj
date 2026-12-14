@@ -318,6 +318,18 @@
 
     </Compile>
 
+    <Compile Include="Views\ConduitElevationDialog.xaml.cs">
+
+      <DependentUpon>ConduitElevationDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\CableTrayFittingStyleDialog.xaml.cs">
+
+      <DependentUpon>CableTrayFittingStyleDialog.xaml</DependentUpon>
+
+    </Compile>
+
     <Compile Include="Views\QuickBatchBlockDialog.xaml.cs">
 
       <DependentUpon>QuickBatchBlockDialog.xaml</DependentUpon>
@@ -413,6 +425,22 @@
     </Page>
 
     <Page Include="Views\CableTrayZOffsetDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\ConduitElevationDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\CableTrayFittingStyleDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 

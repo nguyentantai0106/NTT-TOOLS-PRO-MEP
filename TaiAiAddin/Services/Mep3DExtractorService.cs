@@ -762,6 +762,8 @@ namespace TaiAiAddin.Services
                                            bn.StartsWith("NTT_CROSS_TRAY_") ||
                                            bn.StartsWith("NTT_CROSS_TRUNKING_") ||
                                            bn.StartsWith("NTT_CROSS_LADDER_") ||
+                                           bn.StartsWith("NTT_ELBOW90_") ||
+                                           bn.StartsWith("NTT_ELBOW45_") ||
                                            bn.Contains("LADDER") ||
                                            bn.Contains("THANG") ||
                                            bn.Contains("KHAY") ||
@@ -2951,15 +2953,36 @@ namespace TaiAiAddin.Services
                     }
                 }
 
-                // 1B. Co lượn 90° & Co 45° (NTT_Elbow_*): Dựng ĐƯỜNG CONG TRÒN MƯỢT 24 ĐOẠN KHÍT 0.00mm!
-                bool isElbow45 = bUpper.Contains("ELBOW_45") || bUpper.Contains("ELBOW 45") || bUpper.Contains("CO45");
+                // 1B. Co lượn 90° & Co 45° (NTT_Elbow90_*/NTT_Elbow45_* cong mượt HOẶC NTT_Elbow_* mẫu cũ): Dựng KHÍT 0.00mm!
+                bool isElbow45 = bUpper.Contains("ELBOW45") || bUpper.Contains("ELBOW_45") || bUpper.Contains("ELBOW 45") || bUpper.Contains("CO45");
                 bool isElbow90 = !isElbow45 && !bUpper.Contains("UP") && !bUpper.Contains("DOWN") && !bUpper.Contains("COLEN") && !bUpper.Contains("COXUONG") && !bUpper.Contains("ELBOW Z") &&
                                  (bUpper.Contains("ELBOW") || bUpper.StartsWith("NTT-CO90") || bUpper.StartsWith("NTT_CO"));
 
                 if (isElbow90 || isElbow45)
                 {
+                    System.Text.RegularExpressions.Match styleMatch = System.Text.RegularExpressions.Regex.Match(
+                        bUpper, @"^NTT_ELBOW(90|45)_(TRAY|TRUNKING|LADDER)_(\d+)_(MITER|INNER|SQUARE)$");
+                    System.Text.RegularExpressions.Match curvedMatch = System.Text.RegularExpressions.Regex.Match(
+                        bUpper, @"^NTT_ELBOW(90|45)_(TRAY|TRUNKING|LADDER)_(\d+)_R(\d+)$");
+
                     double sx = Math.Abs(bref.ScaleFactors.X);
-                    if (attrW <= 10.0 && (!hasTmcXData || tmcP == null || tmcP.WidthMm <= 10.0) && sx > 0.05)
+                    if (styleMatch.Success)
+                    {
+                        double parsedW;
+                        if (double.TryParse(styleMatch.Groups[3].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out parsedW) && parsedW >= 50.0)
+                        {
+                            widthMm = parsedW * (sx > 0.05 ? sx : 1.0);
+                        }
+                    }
+                    else if (curvedMatch.Success)
+                    {
+                        double parsedW;
+                        if (double.TryParse(curvedMatch.Groups[3].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out parsedW) && parsedW >= 50.0)
+                        {
+                            widthMm = parsedW * (sx > 0.05 ? sx : 1.0);
+                        }
+                    }
+                    else if (attrW <= 10.0 && (!hasTmcXData || tmcP == null || tmcP.WidthMm <= 10.0) && sx > 0.05)
                     {
                         if (isElbow45) widthMm = sx * (isLadder ? 100.0 : 300.0);
                         else widthMm = sx * (isLadder ? 300.0 : 200.0);
@@ -2980,7 +3003,200 @@ namespace TaiAiAddin.Services
 
                         List<Mep3DPoint> elbowPoly = new List<Mep3DPoint>();
                         List<int> elbowOpenPorts = new List<int>();
-                        if (isElbow90)
+
+                        if (styleMatch.Success)
+                        {
+                            string st = styleMatch.Groups[4].Value;
+                            double hw = widthMm * 0.5;
+                            const double collar = 100.0;
+                            double chamferIn = (st == "SQUARE") ? 0.0 : (isElbow45 ? 40.0 : 50.0);
+                            double tLen = isElbow45 ? (hw * Math.Tan(Math.PI / 8.0) + chamferIn) : (hw + chamferIn);
+                            double fitDist = tLen + collar;
+                            double u2x = isElbow45 ? -Math.Sqrt(0.5) : 0.0;
+                            double u2y = isElbow45 ? Math.Sqrt(0.5) : 1.0;
+                            double n2x = -u2y;
+                            double n2y = u2x;
+
+                            Point3d pStart = pCur + uIn * fitDist;
+                            Point3d pEnd = pCur + uIn * (u2x * fitDist) + uOut * (u2y * fitDist);
+                            arcPts.Add(new Mep3DPoint(pStart.X, pStart.Y, elevMm));
+                            arcPts.Add(new Mep3DPoint(pCur.X, pCur.Y, elevMm));
+                            arcPts.Add(new Mep3DPoint(pEnd.X, pEnd.Y, elevMm));
+
+                            double[][] localV;
+                            int port2EdgeIdx;
+                            if (!isElbow45)
+                            {
+                                if (st == "SQUARE")
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { hw, hw },
+                                        new double[] { hw, fitDist },
+                                        new double[] { -hw, fitDist },
+                                        new double[] { -hw, -hw }
+                                    };
+                                    port2EdgeIdx = 3;
+                                }
+                                else if (st == "INNER")
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { hw + chamferIn, hw },
+                                        new double[] { hw, hw + chamferIn },
+                                        new double[] { hw, fitDist },
+                                        new double[] { -hw, fitDist },
+                                        new double[] { -hw, -hw }
+                                    };
+                                    port2EdgeIdx = 4;
+                                }
+                                else
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { hw + chamferIn, hw },
+                                        new double[] { hw, hw + chamferIn },
+                                        new double[] { hw, fitDist },
+                                        new double[] { -hw, fitDist },
+                                        new double[] { -hw, 0.0 },
+                                        new double[] { 0.0, -hw }
+                                    };
+                                    port2EdgeIdx = 4;
+                                }
+                            }
+                            else
+                            {
+                                double outerCornerX = -hw * Math.Tan(Math.PI / 8.0);
+                                if (st == "SQUARE")
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { tLen, hw },
+                                        new double[] { u2x * fitDist - n2x * hw, u2y * fitDist - n2y * hw },
+                                        new double[] { u2x * fitDist + n2x * hw, u2y * fitDist + n2y * hw },
+                                        new double[] { outerCornerX, -hw }
+                                    };
+                                    port2EdgeIdx = 3;
+                                }
+                                else if (st == "INNER")
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { tLen, hw },
+                                        new double[] { u2x * tLen - n2x * hw, u2y * tLen - n2y * hw },
+                                        new double[] { u2x * fitDist - n2x * hw, u2y * fitDist - n2y * hw },
+                                        new double[] { u2x * fitDist + n2x * hw, u2y * fitDist + n2y * hw },
+                                        new double[] { outerCornerX, -hw }
+                                    };
+                                    port2EdgeIdx = 4;
+                                }
+                                else
+                                {
+                                    localV = new double[][]
+                                    {
+                                        new double[] { fitDist, -hw },
+                                        new double[] { fitDist,  hw },
+                                        new double[] { tLen, hw },
+                                        new double[] { u2x * tLen - n2x * hw, u2y * tLen - n2y * hw },
+                                        new double[] { u2x * fitDist - n2x * hw, u2y * fitDist - n2y * hw },
+                                        new double[] { u2x * fitDist + n2x * hw, u2y * fitDist + n2y * hw },
+                                        new double[] { n2x * hw, n2y * hw },
+                                        new double[] { 0.0, -hw }
+                                    };
+                                    port2EdgeIdx = 4;
+                                }
+                            }
+
+                            for (int vi = 0; vi < localV.Length; vi++)
+                            {
+                                Point3d vp = pCur + uIn * localV[vi][0] + uOut * localV[vi][1];
+                                elbowPoly.Add(new Mep3DPoint(vp.X, vp.Y, elevMm));
+                            }
+                            elbowOpenPorts.Add(0);
+                            elbowOpenPorts.Add(port2EdgeIdx);
+                        }
+                        else if (curvedMatch.Success)
+                        {
+                            double rIn = 150.0;
+                            double parsedR;
+                            if (double.TryParse(curvedMatch.Groups[4].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out parsedR) && parsedR >= 50.0)
+                            {
+                                rIn = parsedR;
+                            }
+                            double hw = widthMm * 0.5;
+                            double rMid = rIn + hw;
+                            double rOut = rIn + widthMm;
+                            const double collar = 100.0;
+                            double tLen = isElbow45 ? (rMid * Math.Tan(Math.PI / 8.0)) : rMid;
+                            double fitDist = tLen + collar;
+                            double cx = tLen;
+                            double cy = rMid;
+                            double aStart = isElbow45 ? (1.25 * Math.PI) : Math.PI;
+                            double aEnd = 1.5 * Math.PI;
+                            double u2x = isElbow45 ? -Math.Sqrt(0.5) : 0.0;
+                            double u2y = isElbow45 ? Math.Sqrt(0.5) : 1.0;
+                            double n2x = -u2y;
+                            double n2y = u2x;
+
+                            // PathPoints cong mượt cho rải nan thang quạt & lỗ đột 3D
+                            arcPts.Add(new Mep3DPoint(pCur.X + uIn.X * fitDist, pCur.Y + uIn.Y * fitDist, elevMm));
+                            const int arcSegs = 16;
+                            for (int ai = 0; ai <= arcSegs; ai++)
+                            {
+                                double ang = aEnd - (aEnd - aStart) * ((double)ai / arcSegs);
+                                double lx = cx + rMid * Math.Cos(ang);
+                                double ly = cy + rMid * Math.Sin(ang);
+                                Point3d wp = pCur + uIn * lx + uOut * ly;
+                                arcPts.Add(new Mep3DPoint(wp.X, wp.Y, elevMm));
+                            }
+                            arcPts.Add(new Mep3DPoint(
+                                pCur.X + uIn.X * (u2x * fitDist) + uOut.X * (u2y * fitDist),
+                                pCur.Y + uIn.Y * (u2x * fitDist) + uOut.Y * (u2y * fitDist),
+                                elevMm));
+
+                            // FootprintPoly cong 16 phân đoạn khép kín 2 miệng mở
+                            Point3d p0 = pCur + uIn * fitDist + uOut * (-hw);
+                            Point3d p1 = pCur + uIn * fitDist + uOut * hw;
+                            elbowPoly.Add(new Mep3DPoint(p0.X, p0.Y, elevMm));
+                            elbowPoly.Add(new Mep3DPoint(p1.X, p1.Y, elevMm));
+                            elbowOpenPorts.Add(0); // Cạnh 0->1: miệng Port 1 (+X)
+
+                            for (int ai = 1; ai <= arcSegs; ai++)
+                            {
+                                double ang = aEnd - (aEnd - aStart) * ((double)ai / arcSegs);
+                                double lx = cx + rIn * Math.Cos(ang);
+                                double ly = cy + rIn * Math.Sin(ang);
+                                Point3d wp = pCur + uIn * lx + uOut * ly;
+                                elbowPoly.Add(new Mep3DPoint(wp.X, wp.Y, elevMm));
+                            }
+
+                            int port2StartIdx = elbowPoly.Count;
+                            Point3d p2In = pCur + uIn * (u2x * fitDist - n2x * hw) + uOut * (u2y * fitDist - n2y * hw);
+                            Point3d p2Out = pCur + uIn * (u2x * fitDist + n2x * hw) + uOut * (u2y * fitDist + n2y * hw);
+                            elbowPoly.Add(new Mep3DPoint(p2In.X, p2In.Y, elevMm));
+                            elbowPoly.Add(new Mep3DPoint(p2Out.X, p2Out.Y, elevMm));
+                            elbowOpenPorts.Add(port2StartIdx); // Miệng Port 2
+
+                            for (int ai = 0; ai <= arcSegs; ai++)
+                            {
+                                double ang = aStart + (aEnd - aStart) * ((double)ai / arcSegs);
+                                double lx = cx + rOut * Math.Cos(ang);
+                                double ly = cy + rOut * Math.Sin(ang);
+                                Point3d wp = pCur + uIn * lx + uOut * ly;
+                                elbowPoly.Add(new Mep3DPoint(wp.X, wp.Y, elevMm));
+                            }
+                        }
+                        else if (isElbow90)
                         {
                             double fitDist = isLadder ? (1.0 * widthMm) : (1.25 * widthMm);
                             double hw = widthMm * 0.5;

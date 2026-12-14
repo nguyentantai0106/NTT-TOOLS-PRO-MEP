@@ -202,6 +202,12 @@ namespace TaiAiAddin.Services
                     extraTokens += "|ELNEW=" + p.TargetElevationText.Trim().Replace("|", "/");
                 if (!string.IsNullOrEmpty(p.ElevationTransitionMode))
                     extraTokens += "|ELMODE=" + p.ElevationTransitionMode.Trim().Replace("|", "");
+                if (p.HasExplicitFittingStyle || p.ElbowStyle != TmcElbowStyle.MiterBoth || p.RiserStyle != TmcRiserStyle.Miter45 || p.JunctionStyle != TmcJunctionStyle.Bevel45)
+                {
+                    extraTokens += "|FSTYLE=" + p.ElbowStyle.ToString();
+                    extraTokens += "|RSTYLE=" + p.RiserStyle.ToString();
+                    extraTokens += "|TSTYLE=" + p.JunctionStyle.ToString();
+                }
 
                 string payload = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "TMC|{0}|{1:0.###}|{2:0.###}|{3:0.###}|{4:0.###}|{5}|{6}|{7}|{8:0.###}|MAT={9}|COL={10}{11}",
@@ -284,6 +290,36 @@ namespace TaiAiAddin.Services
                                         else if (tok.StartsWith("ELMODE=", StringComparison.OrdinalIgnoreCase))
                                         {
                                             p.ElevationTransitionMode = tok.Substring(7).Trim().ToUpperInvariant();
+                                        }
+                                        else if (tok.StartsWith("FSTYLE=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            string fs = tok.Substring(7).Trim();
+                                            TmcElbowStyle parsedFs;
+                                            if (Enum.TryParse<TmcElbowStyle>(fs, true, out parsedFs))
+                                            {
+                                                p.ElbowStyle = parsedFs;
+                                                p.HasExplicitFittingStyle = true;
+                                            }
+                                        }
+                                        else if (tok.StartsWith("RSTYLE=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            string rs = tok.Substring(7).Trim();
+                                            TmcRiserStyle parsedRs;
+                                            if (Enum.TryParse<TmcRiserStyle>(rs, true, out parsedRs))
+                                            {
+                                                p.RiserStyle = parsedRs;
+                                                p.HasExplicitFittingStyle = true;
+                                            }
+                                        }
+                                        else if (tok.StartsWith("TSTYLE=", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            string ts = tok.Substring(7).Trim();
+                                            TmcJunctionStyle parsedTs;
+                                            if (Enum.TryParse<TmcJunctionStyle>(ts, true, out parsedTs))
+                                            {
+                                                p.JunctionStyle = parsedTs;
+                                                p.HasExplicitFittingStyle = true;
+                                            }
                                         }
                                     }
                                     parsed = p;
@@ -973,7 +1009,11 @@ namespace TaiAiAddin.Services
             if (File.Exists(filePath))
             {
                 ObjectId loadedId = CadHelper.EnsureBlockFromDwg(targetDb, blockName, filePath, forceReload);
-                if (!loadedId.IsNull) return loadedId;
+                if (!loadedId.IsNull)
+                {
+                    StripDynamicBlockData(targetDb, loadedId);
+                    return loadedId;
+                }
             }
 
             // Fallback: Tạo Block chuẩn nếu không tìm thấy file dwg
@@ -1439,6 +1479,647 @@ namespace TaiAiAddin.Services
             return newBtrId;
         }
 
+        private static void StripDynamicBlockData(Database db, ObjectId btrId)
+        {
+            if (db == null || btrId.IsNull || !btrId.IsValid || btrId.IsErased) return;
+            try
+            {
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    StripDynamicBlockDataInTransaction(tr, btrId);
+                    tr.Commit();
+                }
+            }
+            catch { }
+        }
+
+        private static void StripDynamicBlockDataInTransaction(Transaction tr, ObjectId btrId)
+        {
+            if (tr == null || btrId.IsNull || !btrId.IsValid || btrId.IsErased) return;
+            try
+            {
+                BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead, false) as BlockTableRecord;
+                if (btr == null || btr.IsErased || btr.ExtensionDictionary.IsNull) return;
+                DBDictionary extDict = tr.GetObject(btr.ExtensionDictionary, OpenMode.ForWrite, false) as DBDictionary;
+                if (extDict != null && extDict.Contains("ACAD_ENHANCEDBLOCK"))
+                {
+                    extDict.Remove("ACAD_ENHANCEDBLOCK");
+                }
+            }
+            catch { }
+        }
+
+        private static ObjectId EnsureSizedSupportBlockInTransaction(
+            Database db,
+            Transaction tr,
+            ObjectId baseSupportBtrId,
+            double supportLengthMm)
+        {
+            if (db == null || tr == null || baseSupportBtrId.IsNull) return baseSupportBtrId;
+
+            double targetLen = Math.Max(200.0, Math.Round(supportLengthMm));
+            int lenInt = (int)Math.Round(targetLen);
+            string sizedName = "NTT_GIADO_" + lenInt;
+
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (bt.Has(sizedName))
+            {
+                ObjectId exId = bt[sizedName];
+                if (exId.IsValid && !exId.IsErased) return exId;
+            }
+
+            BlockTableRecord baseBtr = tr.GetObject(baseSupportBtrId, OpenMode.ForRead) as BlockTableRecord;
+            if (baseBtr == null || baseBtr.IsErased) return baseSupportBtrId;
+
+            double baseLen = 300.0;
+            try
+            {
+                double minX = double.MaxValue, maxX = double.MinValue;
+                foreach (ObjectId eid in baseBtr)
+                {
+                    if (!eid.IsValid || eid.IsErased) continue;
+                    Entity e = tr.GetObject(eid, OpenMode.ForRead) as Entity;
+                    if (e == null || e is AttributeDefinition) continue;
+                    try
+                    {
+                        Extents3d ex = e.GeometricExtents;
+                        if (ex.MinPoint.X < minX) minX = ex.MinPoint.X;
+                        if (ex.MaxPoint.X > maxX) maxX = ex.MaxPoint.X;
+                    }
+                    catch { }
+                }
+                if (maxX > minX + 50.0) baseLen = maxX - minX;
+            }
+            catch { baseLen = 300.0; }
+
+            double sx = targetLen / baseLen;
+            Matrix3d scaleXMat = new Matrix3d(new double[]
+            {
+                sx, 0.0, 0.0, 0.0,
+                0.0, 1.0, 0.0, 0.0,
+                0.0, 0.0, 1.0, 0.0,
+                0.0, 0.0, 0.0, 1.0
+            });
+
+            bt.UpgradeOpen();
+            BlockTableRecord newBtr = new BlockTableRecord();
+            newBtr.Name = sizedName;
+            newBtr.Origin = Point3d.Origin;
+            ObjectId newBtrId = bt.Add(newBtr);
+            tr.AddNewlyCreatedDBObject(newBtr, true);
+
+            foreach (ObjectId eid in baseBtr)
+            {
+                if (!eid.IsValid || eid.IsErased) continue;
+                Entity srcEnt = tr.GetObject(eid, OpenMode.ForRead) as Entity;
+                if (srcEnt == null) continue;
+
+                Entity clone = srcEnt.Clone() as Entity;
+                if (clone == null) continue;
+                try { clone.TransformBy(scaleXMat); } catch { }
+                newBtr.AppendEntity(clone);
+                tr.AddNewlyCreatedDBObject(clone, true);
+            }
+
+            return newBtrId;
+        }
+
+        public static void EnsureTmcRouteFittingStyleChosen(CableTrayParams p, Editor ed, bool forcePrompt = false)
+        {
+            if (p == null) return;
+            if (!forcePrompt && p.HasExplicitFittingStyle) return;
+            try
+            {
+                TaiAiAddin.Views.CableTrayFittingStyleDialog dlg = new TaiAiAddin.Views.CableTrayFittingStyleDialog(
+                    p.Type, p.WidthMm, p.HeightMm, p.ElbowStyle, p.RiserStyle, p.JunctionStyle);
+                Autodesk.AutoCAD.ApplicationServices.Application.ShowModalWindow(dlg);
+                if (dlg.Result != null && dlg.Result.Confirmed)
+                {
+                    p.ElbowStyle = dlg.Result.ElbowStyle;
+                    p.RiserStyle = dlg.Result.RiserStyle;
+                    p.JunctionStyle = dlg.Result.JunctionStyle;
+                    p.HasExplicitFittingStyle = dlg.Result.RememberForRoute;
+                    if (ed != null)
+                    {
+                        ed.WriteMessage(string.Format(
+                            "\n[XDATA PHỤ KIỆN TMC] Đã chốt cho toàn tuyến: Co={0} | Tê/Chữ Thập={1} | Trục đứng={2}\n",
+                            p.ElbowStyle, p.JunctionStyle, p.RiserStyle));
+                    }
+                }
+                else
+                {
+                    // Nhấn ESC -> giữ mặc định cho toàn tuyến, tránh bật lặp lại
+                    p.HasExplicitFittingStyle = true;
+                }
+            }
+            catch
+            {
+                p.HasExplicitFittingStyle = true;
+            }
+        }
+
+        private static ObjectId EnsureSizedCurvedElbowBlockInTransaction(
+            Database db,
+            Transaction tr,
+            ObjectId baseTrayTemplateId,
+            CableTrayType type,
+            bool is45,
+            double widthMm,
+            double bendRadiusMm,
+            out double outFitDist,
+            TmcElbowStyle elbowStyle = TmcElbowStyle.MiterBoth)
+        {
+            double segW = Math.Max(50.0, widthMm);
+            double halfW = segW / 2.0;
+            const double collar = 100.0;
+            bool isCurved = (elbowStyle == TmcElbowStyle.Curved);
+            double rIn = bendRadiusMm > 50.0 ? bendRadiusMm : 150.0;
+            double rMid = rIn + halfW;
+            double rOut = rIn + segW;
+            double chamferIn = (elbowStyle == TmcElbowStyle.Square) ? 0.0 : (is45 ? 40.0 : 50.0);
+            double tLen = isCurved
+                ? (is45 ? (rMid * Math.Tan(Math.PI / 8.0)) : rMid)
+                : (is45 ? (halfW * Math.Tan(Math.PI / 8.0) + chamferIn) : (halfW + chamferIn));
+            outFitDist = tLen + collar;
+
+            if (db == null || tr == null) return ObjectId.Null;
+
+            bool isPerforated = (type == CableTrayType.Tray);
+            bool isLadder = (type == CableTrayType.Ladder);
+            string sysTag = isLadder ? "Ladder" : (isPerforated ? "Tray" : "Trunking");
+            string kindTag = is45 ? "NTT_Elbow45" : "NTT_Elbow90";
+            int wInt = (int)Math.Round(segW);
+            string styleSuffix = isCurved
+                ? ("R" + (int)Math.Round(rIn))
+                : (elbowStyle == TmcElbowStyle.Square ? "Square" : (elbowStyle == TmcElbowStyle.MiterInner ? "Inner" : "Miter"));
+            string sizedName = string.Format("{0}_{1}_{2}_{3}", kindTag, sysTag, wInt, styleSuffix);
+
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (bt.Has(sizedName))
+            {
+                ObjectId exId = bt[sizedName];
+                if (exId.IsValid && !exId.IsErased) return exId;
+            }
+
+            // Trích xuất lỗ oval 30x15mm & AttributeDefinition mẫu từ NTT Cable tray.dwg
+            Polyline templateHole = null;
+            double holeCx = 0.0, holeCy = 0.0, holeLenX = 30.0, holeWidY = 15.0;
+            List<AttributeDefinition> templateAttrs = new List<AttributeDefinition>();
+
+            if (!baseTrayTemplateId.IsNull && baseTrayTemplateId.IsValid && !baseTrayTemplateId.IsErased)
+            {
+                BlockTableRecord baseBtr = tr.GetObject(baseTrayTemplateId, OpenMode.ForRead) as BlockTableRecord;
+                if (baseBtr != null && !baseBtr.IsErased)
+                {
+                    foreach (ObjectId entId in baseBtr)
+                    {
+                        if (!entId.IsValid || entId.IsErased) continue;
+                        Entity ent = tr.GetObject(entId, OpenMode.ForRead) as Entity;
+                        if (ent == null) continue;
+
+                        if (ent is AttributeDefinition)
+                        {
+                            templateAttrs.Add((AttributeDefinition)ent);
+                        }
+                        else if (isPerforated && templateHole == null && ent is Polyline)
+                        {
+                            try
+                            {
+                                Extents3d ext = ent.GeometricExtents;
+                                double dx = ext.MaxPoint.X - ext.MinPoint.X;
+                                double dy = ext.MaxPoint.Y - ext.MinPoint.Y;
+                                if (dx >= 5.0 && dx <= 100.0 && dy >= 3.0 && dy <= 60.0)
+                                {
+                                    templateHole = (Polyline)ent;
+                                    holeCx = (ext.MinPoint.X + ext.MaxPoint.X) / 2.0;
+                                    holeCy = (ext.MinPoint.Y + ext.MaxPoint.Y) / 2.0;
+                                    holeLenX = dx;
+                                    holeWidY = dy;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+
+            bt.UpgradeOpen();
+            BlockTableRecord newBtr = new BlockTableRecord();
+            newBtr.Name = sizedName;
+            newBtr.Origin = Point3d.Origin;
+            ObjectId newBtrId = bt.Add(newBtr);
+            tr.AddNewlyCreatedDBObject(newBtr, true);
+
+            double flangeW = isLadder ? (20.0 * (segW / 300.0)) : Math.Min(20.0, segW * 0.2);
+            double innerHalfW = Math.Max(5.0, halfW - flangeW);
+            Color byBlock = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+
+            double u2x = is45 ? -Math.Sqrt(0.5) : 0.0;
+            double u2y = is45 ? Math.Sqrt(0.5) : 1.0;
+            double n2x = -u2y;
+            double n2y = u2x;
+
+            if (isCurved)
+            {
+                double rInF = rIn + flangeW;
+                double rOutF = Math.Max(rInF + 5.0, rOut - flangeW);
+                Point3d arcCenter = new Point3d(tLen, rMid, 0.0);
+                double startAng = is45 ? (1.25 * Math.PI) : Math.PI;
+                double endAng = 1.5 * Math.PI;
+
+                double[] arcRadii = new double[] { rOut, rIn, rOutF, rInF };
+                for (int ai = 0; ai < arcRadii.Length; ai++)
+                {
+                    Arc arc = new Arc(arcCenter, arcRadii[ai], startAng, endAng);
+                    arc.Layer = "0";
+                    arc.Color = byBlock;
+                    newBtr.AppendEntity(arc);
+                    tr.AddNewlyCreatedDBObject(arc, true);
+                }
+
+                List<Line> cLines = new List<Line>
+                {
+                    new Line(new Point3d(tLen,  halfW, 0.0), new Point3d(outFitDist,  halfW, 0.0)),
+                    new Line(new Point3d(tLen,  innerHalfW, 0.0), new Point3d(outFitDist,  innerHalfW, 0.0)),
+                    new Line(new Point3d(tLen, -innerHalfW, 0.0), new Point3d(outFitDist, -innerHalfW, 0.0)),
+                    new Line(new Point3d(tLen, -halfW, 0.0), new Point3d(outFitDist, -halfW, 0.0))
+                };
+                double[] p2Offs = new double[] { halfW, innerHalfW, -innerHalfW, -halfW };
+                for (int oi = 0; oi < p2Offs.Length; oi++)
+                {
+                    double off = p2Offs[oi];
+                    cLines.Add(new Line(
+                        new Point3d(u2x * tLen + n2x * off, u2y * tLen + n2y * off, 0.0),
+                        new Point3d(u2x * outFitDist + n2x * off, u2y * outFitDist + n2y * off, 0.0)));
+                }
+                if (!isLadder)
+                {
+                    cLines.Add(new Line(new Point3d(outFitDist, -halfW, 0.0), new Point3d(outFitDist, halfW, 0.0)));
+                    cLines.Add(new Line(
+                        new Point3d(u2x * outFitDist - n2x * halfW, u2y * outFitDist - n2y * halfW, 0.0),
+                        new Point3d(u2x * outFitDist + n2x * halfW, u2y * outFitDist + n2y * halfW, 0.0)));
+                }
+                for (int i = 0; i < cLines.Count; i++)
+                {
+                    cLines[i].Layer = "0";
+                    cLines[i].Color = byBlock;
+                    newBtr.AppendEntity(cLines[i]);
+                    tr.AddNewlyCreatedDBObject(cLines[i], true);
+                }
+
+                double[] arcAngles = is45
+                    ? new double[] { 247.5 * Math.PI / 180.0 }
+                    : new double[] { 202.5 * Math.PI / 180.0, 225.0 * Math.PI / 180.0, 247.5 * Math.PI / 180.0 };
+                double cMidC = tLen + collar * 0.5;
+                if (isLadder)
+                {
+                    const double halfRung = 15.0;
+                    for (int ai = 0; ai < arcAngles.Length; ai++)
+                    {
+                        double a = arcAngles[ai], ca = Math.Cos(a), sa = Math.Sin(a);
+                        double tx = -sa * halfRung, ty = ca * halfRung;
+                        for (int sgn = -1; sgn <= 1; sgn += 2)
+                        {
+                            Line rl = new Line(
+                                new Point3d(arcCenter.X + rInF * ca + sgn * tx, arcCenter.Y + rInF * sa + sgn * ty, 0.0),
+                                new Point3d(arcCenter.X + rOutF * ca + sgn * tx, arcCenter.Y + rOutF * sa + sgn * ty, 0.0));
+                            rl.Layer = "0"; rl.Color = byBlock;
+                            newBtr.AppendEntity(rl); tr.AddNewlyCreatedDBObject(rl, true);
+                        }
+                    }
+                    for (int sgn = -1; sgn <= 1; sgn += 2)
+                    {
+                        Line rc1 = new Line(new Point3d(cMidC + sgn * halfRung, -innerHalfW, 0.0), new Point3d(cMidC + sgn * halfRung, innerHalfW, 0.0));
+                        rc1.Layer = "0"; rc1.Color = byBlock;
+                        newBtr.AppendEntity(rc1); tr.AddNewlyCreatedDBObject(rc1, true);
+                        double sp = cMidC + sgn * halfRung;
+                        Line rc2 = new Line(new Point3d(u2x * sp - n2x * innerHalfW, u2y * sp - n2y * innerHalfW, 0.0), new Point3d(u2x * sp + n2x * innerHalfW, u2y * sp + n2y * innerHalfW, 0.0));
+                        rc2.Layer = "0"; rc2.Color = byBlock;
+                        newBtr.AppendEntity(rc2); tr.AddNewlyCreatedDBObject(rc2, true);
+                    }
+                }
+                else if (isPerforated && templateHole != null)
+                {
+                    const double pitchY = 50.0;
+                    int nRows = Math.Max(1, (int)Math.Floor((segW - 60.0) / pitchY) + 1);
+                    double maxInnerSpan = Math.Max(0.0, 2.0 * innerHalfW - holeWidY - 6.0);
+                    while (nRows > 1 && (nRows - 1) * pitchY > maxInnerSpan + 1e-3) nRows--;
+                    double spanY = (nRows - 1) * pitchY;
+                    double p2Ang = Math.Atan2(u2y, u2x);
+                    for (int ai = 0; ai < arcAngles.Length; ai++)
+                    {
+                        double a = arcAngles[ai], ca = Math.Cos(a), sa = Math.Sin(a);
+                        double tRot = a + Math.PI / 2.0;
+                        for (int r = 0; r < nRows; r++)
+                        {
+                            double rr = rMid - spanY / 2.0 + r * pitchY;
+                            Entity hc = templateHole.Clone() as Entity;
+                            if (hc == null) continue;
+                            hc.TransformBy(Matrix3d.Displacement(new Vector3d(-holeCx, -holeCy, 0.0)));
+                            hc.TransformBy(Matrix3d.Rotation(tRot, Vector3d.ZAxis, Point3d.Origin));
+                            hc.TransformBy(Matrix3d.Displacement(new Vector3d(arcCenter.X + rr * ca, arcCenter.Y + rr * sa, 0.0)));
+                            hc.Layer = "0"; hc.Color = byBlock;
+                            newBtr.AppendEntity(hc); tr.AddNewlyCreatedDBObject(hc, true);
+                        }
+                    }
+                    for (int r = 0; r < nRows; r++)
+                    {
+                        double off = -spanY / 2.0 + r * pitchY;
+                        Entity h1 = templateHole.Clone() as Entity;
+                        if (h1 != null)
+                        {
+                            h1.TransformBy(Matrix3d.Displacement(new Vector3d(cMidC - holeCx, off - holeCy, 0.0)));
+                            h1.Layer = "0"; h1.Color = byBlock;
+                            newBtr.AppendEntity(h1); tr.AddNewlyCreatedDBObject(h1, true);
+                        }
+                        Entity h2 = templateHole.Clone() as Entity;
+                        if (h2 != null)
+                        {
+                            h2.TransformBy(Matrix3d.Displacement(new Vector3d(-holeCx, -holeCy, 0.0)));
+                            h2.TransformBy(Matrix3d.Rotation(p2Ang, Vector3d.ZAxis, Point3d.Origin));
+                            h2.TransformBy(Matrix3d.Displacement(new Vector3d(u2x * cMidC + n2x * off, u2y * cMidC + n2y * off, 0.0)));
+                            h2.Layer = "0"; h2.Color = byBlock;
+                            newBtr.AppendEntity(h2); tr.AddNewlyCreatedDBObject(h2, true);
+                        }
+                    }
+                }
+                for (int a = 0; a < templateAttrs.Count; a++)
+                {
+                    AttributeDefinition ac = templateAttrs[a].Clone() as AttributeDefinition;
+                    if (ac == null) continue;
+                    newBtr.AppendEntity(ac); tr.AddNewlyCreatedDBObject(ac, true);
+                }
+                return newBtrId;
+            }
+
+            // 1. Đa giác góc thẳng theo kiểu đã chọn (MiterBoth / MiterInner / Square) + 2 cổ thẳng 100mm
+            Point2d[] pts;
+            int port2EdgeIdx;
+            if (!is45)
+            {
+                if (elbowStyle == TmcElbowStyle.Square)
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(halfW, halfW),
+                        new Point2d(halfW, outFitDist),
+                        new Point2d(-halfW, outFitDist),
+                        new Point2d(-halfW, -halfW)
+                    };
+                    port2EdgeIdx = 3;
+                }
+                else if (elbowStyle == TmcElbowStyle.MiterInner)
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(halfW + chamferIn, halfW),
+                        new Point2d(halfW, halfW + chamferIn),
+                        new Point2d(halfW, outFitDist),
+                        new Point2d(-halfW, outFitDist),
+                        new Point2d(-halfW, -halfW)
+                    };
+                    port2EdgeIdx = 4;
+                }
+                else
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(halfW + chamferIn, halfW),
+                        new Point2d(halfW, halfW + chamferIn),
+                        new Point2d(halfW, outFitDist),
+                        new Point2d(-halfW, outFitDist),
+                        new Point2d(-halfW, 0.0),
+                        new Point2d(0.0, -halfW)
+                    };
+                    port2EdgeIdx = 4;
+                }
+            }
+            else
+            {
+                double outerCornerX = -halfW * Math.Tan(Math.PI / 8.0);
+                if (elbowStyle == TmcElbowStyle.Square)
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(tLen, halfW),
+                        new Point2d(u2x * outFitDist - n2x * halfW, u2y * outFitDist - n2y * halfW),
+                        new Point2d(u2x * outFitDist + n2x * halfW, u2y * outFitDist + n2y * halfW),
+                        new Point2d(outerCornerX, -halfW)
+                    };
+                    port2EdgeIdx = 3;
+                }
+                else if (elbowStyle == TmcElbowStyle.MiterInner)
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(tLen, halfW),
+                        new Point2d(u2x * tLen - n2x * halfW, u2y * tLen - n2y * halfW),
+                        new Point2d(u2x * outFitDist - n2x * halfW, u2y * outFitDist - n2y * halfW),
+                        new Point2d(u2x * outFitDist + n2x * halfW, u2y * outFitDist + n2y * halfW),
+                        new Point2d(outerCornerX, -halfW)
+                    };
+                    port2EdgeIdx = 4;
+                }
+                else
+                {
+                    pts = new Point2d[]
+                    {
+                        new Point2d(outFitDist, -halfW),
+                        new Point2d(outFitDist,  halfW),
+                        new Point2d(tLen, halfW),
+                        new Point2d(u2x * tLen - n2x * halfW, u2y * tLen - n2y * halfW),
+                        new Point2d(u2x * outFitDist - n2x * halfW, u2y * outFitDist - n2y * halfW),
+                        new Point2d(u2x * outFitDist + n2x * halfW, u2y * outFitDist + n2y * halfW),
+                        new Point2d(n2x * halfW, n2y * halfW),
+                        new Point2d(0.0, -halfW)
+                    };
+                    port2EdgeIdx = 4;
+                }
+            }
+
+            // Vẽ các cạnh biên ngoài (Thang Điện bỏ mở 2 miệng nối cạnh 0 và port2EdgeIdx)
+            for (int i = 0; i < pts.Length; i++)
+            {
+                if (isLadder && (i == 0 || i == port2EdgeIdx)) continue;
+                Point2d a = pts[i];
+                Point2d b = pts[(i + 1) % pts.Length];
+                Line ln = new Line(new Point3d(a.X, a.Y, 0.0), new Point3d(b.X, b.Y, 0.0));
+                ln.Layer = "0";
+                ln.Color = byBlock;
+                newBtr.AppendEntity(ln);
+                tr.AddNewlyCreatedDBObject(ln, true);
+            }
+
+            // 2. Nẹp thành trong dọc 2 bên tường (offset vào trong flangeW)
+            List<int> side1Edges = new List<int>();
+            for (int e = 1; e < port2EdgeIdx; e++) side1Edges.Add(e);
+            List<int> side2Edges = new List<int>();
+            for (int e = port2EdgeIdx + 1; e < pts.Length; e++) side2Edges.Add(e);
+            int[][] sideGroups = new int[][] { side1Edges.ToArray(), side2Edges.ToArray() };
+            for (int sg = 0; sg < sideGroups.Length; sg++)
+            {
+                int[] edges = sideGroups[sg];
+                Point2d[] sA = new Point2d[edges.Length];
+                Point2d[] sB = new Point2d[edges.Length];
+                for (int k = 0; k < edges.Length; k++)
+                {
+                    Point2d p0 = pts[edges[k]];
+                    Point2d p1 = pts[(edges[k] + 1) % pts.Length];
+                    double tx = p1.X - p0.X;
+                    double ty = p1.Y - p0.Y;
+                    double len = Math.Sqrt(tx * tx + ty * ty);
+                    if (len < 1e-6) len = 1.0;
+                    double nx = -ty / len;
+                    double ny = tx / len;
+                    sA[k] = new Point2d(p0.X + nx * flangeW, p0.Y + ny * flangeW);
+                    sB[k] = new Point2d(p1.X + nx * flangeW, p1.Y + ny * flangeW);
+                }
+
+                List<Point2d> chain = new List<Point2d> { sA[0] };
+                for (int k = 0; k < edges.Length - 1; k++)
+                {
+                    double dax = sB[k].X - sA[k].X;
+                    double day = sB[k].Y - sA[k].Y;
+                    double dbx = sB[k + 1].X - sA[k + 1].X;
+                    double dby = sB[k + 1].Y - sA[k + 1].Y;
+                    double det = dax * dby - day * dbx;
+                    if (Math.Abs(det) > 1e-6)
+                    {
+                        double t = ((sA[k + 1].X - sA[k].X) * dby - (sA[k + 1].Y - sA[k].Y) * dbx) / det;
+                        chain.Add(new Point2d(sA[k].X + t * dax, sA[k].Y + t * day));
+                    }
+                    else
+                    {
+                        chain.Add(sB[k]);
+                    }
+                }
+                chain.Add(sB[edges.Length - 1]);
+
+                for (int k = 0; k < chain.Count - 1; k++)
+                {
+                    Line fln = new Line(new Point3d(chain[k].X, chain[k].Y, 0.0), new Point3d(chain[k + 1].X, chain[k + 1].Y, 0.0));
+                    fln.Layer = "0";
+                    fln.Color = byBlock;
+                    newBtr.AppendEntity(fln);
+                    tr.AddNewlyCreatedDBObject(fln, true);
+                }
+            }
+
+            // 3. Nan thang (Ladder) hoặc Lỗ đột bầu dục (Tray)
+            double cMid = outFitDist - collar * 0.5;
+            if (isLadder)
+            {
+                const double halfRung = 15.0;
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    Line rCol1 = new Line(new Point3d(cMid + sgn * halfRung, -innerHalfW, 0.0), new Point3d(cMid + sgn * halfRung, innerHalfW, 0.0));
+                    rCol1.Layer = "0";
+                    rCol1.Color = byBlock;
+                    newBtr.AppendEntity(rCol1);
+                    tr.AddNewlyCreatedDBObject(rCol1, true);
+
+                    double sPos = cMid + sgn * halfRung;
+                    Line rCol2 = new Line(
+                        new Point3d(u2x * sPos - n2x * innerHalfW, u2y * sPos - n2y * innerHalfW, 0.0),
+                        new Point3d(u2x * sPos + n2x * innerHalfW, u2y * sPos + n2y * innerHalfW, 0.0));
+                    rCol2.Layer = "0";
+                    rCol2.Color = byBlock;
+                    newBtr.AppendEntity(rCol2);
+                    tr.AddNewlyCreatedDBObject(rCol2, true);
+
+                    if (!is45)
+                    {
+                        // Nan chéo 45° nối từ vát ngoài đến vát trong
+                        double dMidIn = halfW + chamferIn * 0.5 - flangeW * Math.Sqrt(0.5);
+                        double dMidOut = -(halfW * 0.5) + flangeW * Math.Sqrt(0.5);
+                        double nx = -Math.Sqrt(0.5) * (sgn * halfRung);
+                        double ny = Math.Sqrt(0.5) * (sgn * halfRung);
+                        Line rDiag = new Line(
+                            new Point3d(dMidOut + nx, dMidOut + ny, 0.0),
+                            new Point3d(dMidIn + nx, dMidIn + ny, 0.0));
+                        rDiag.Layer = "0";
+                        rDiag.Color = byBlock;
+                        newBtr.AppendEntity(rDiag);
+                        tr.AddNewlyCreatedDBObject(rDiag, true);
+                    }
+                }
+            }
+            else if (isPerforated && templateHole != null)
+            {
+                const double pitchY = 50.0;
+                int nRows = Math.Max(1, (int)Math.Floor((segW - 60.0) / pitchY) + 1);
+                double maxInnerSpan = Math.Max(0.0, 2.0 * innerHalfW - holeWidY - 6.0);
+                while (nRows > 1 && (nRows - 1) * pitchY > maxInnerSpan + 1e-3) nRows--;
+                double spanY = (nRows - 1) * pitchY;
+                double p2Ang = Math.Atan2(u2y, u2x);
+
+                for (int r = 0; r < nRows; r++)
+                {
+                    double off = -spanY / 2.0 + r * pitchY;
+
+                    Entity h1 = templateHole.Clone() as Entity;
+                    if (h1 != null)
+                    {
+                        h1.TransformBy(Matrix3d.Displacement(new Vector3d(cMid - holeCx, off - holeCy, 0.0)));
+                        h1.Layer = "0";
+                        h1.Color = byBlock;
+                        newBtr.AppendEntity(h1);
+                        tr.AddNewlyCreatedDBObject(h1, true);
+                    }
+
+                    Entity h2 = templateHole.Clone() as Entity;
+                    if (h2 != null)
+                    {
+                        h2.TransformBy(Matrix3d.Displacement(new Vector3d(-holeCx, -holeCy, 0.0)));
+                        h2.TransformBy(Matrix3d.Rotation(p2Ang, Vector3d.ZAxis, Point3d.Origin));
+                        h2.TransformBy(Matrix3d.Displacement(new Vector3d(u2x * cMid + n2x * off, u2y * cMid + n2y * off, 0.0)));
+                        h2.Layer = "0";
+                        h2.Color = byBlock;
+                        newBtr.AppendEntity(h2);
+                        tr.AddNewlyCreatedDBObject(h2, true);
+                    }
+
+                    if (!is45)
+                    {
+                        Entity hDiag = templateHole.Clone() as Entity;
+                        if (hDiag != null)
+                        {
+                            double dx = 20.0 + off * 0.65;
+                            double dy = 20.0 - off * 0.65;
+                            hDiag.TransformBy(Matrix3d.Displacement(new Vector3d(-holeCx, -holeCy, 0.0)));
+                            hDiag.TransformBy(Matrix3d.Rotation(Math.PI / 4.0, Vector3d.ZAxis, Point3d.Origin));
+                            hDiag.TransformBy(Matrix3d.Displacement(new Vector3d(dx, dy, 0.0)));
+                            hDiag.Layer = "0";
+                            hDiag.Color = byBlock;
+                            newBtr.AppendEntity(hDiag);
+                            tr.AddNewlyCreatedDBObject(hDiag, true);
+                        }
+                    }
+                }
+            }
+
+            // 4. Kế thừa AttributeDefinition
+            for (int a = 0; a < templateAttrs.Count; a++)
+            {
+                AttributeDefinition attrClone = templateAttrs[a].Clone() as AttributeDefinition;
+                if (attrClone == null) continue;
+                newBtr.AppendEntity(attrClone);
+                tr.AddNewlyCreatedDBObject(attrClone, true);
+            }
+
+            return newBtrId;
+        }
+
         /// <summary>
         /// Chèn một đoạn Thang/Máng Cáp dưới dạng BlockReference (Dynamic Block Reference)
         /// Kèm rải Block giá treo NTT-GIADO vuông góc nhô ra 100mm mỗi đầu và nét tim định tâm
@@ -1485,13 +2166,12 @@ namespace TaiAiAddin.Services
             tr.AddNewlyCreatedDBObject(cLine, true);
             if (outCreatedIds != null) outCreatedIds.Add(cLine.ObjectId);
 
-            // 3. RẢI GIÁ ĐỠ TREO TRẦN UNISTRUT (NTT-GIADO.dwg) VUÔNG GÓC VÀ NHÔ RA MỖI BÊN 100MM
+            // 3. RẢI GIÁ ĐỠ TREO TRẦN UNISTRUT (NTT-GIADO.dwg) DẠNG BLOCK TĨNH SCALE (1,1,1) VUÔNG GÓC VÀ NHÔ RA MỖI BÊN 100MM
             if (p.InsertSupports && !supportBlockId.IsNull && dist >= 250.0)
             {
-                // Base length của NTT-GIADO.dwg là 300mm.
                 // Chiều dài giá đỡ = W + 100mm + 100mm = W + 200mm.
                 double supportLength = p.WidthMm + 200.0;
-                double scaleSupX = supportLength / 300.0;
+                ObjectId sizedSupportId = EnsureSizedSupportBlockInTransaction(btr.Database, tr, supportBlockId, supportLength);
                 double rotSup = rot + Math.PI / 2.0; // Vuông góc 90 độ với tim máng
 
                 double supportStepMm = Math.Max(1.0, p.SupportSpacingM) * 1000.0;
@@ -1500,17 +2180,17 @@ namespace TaiAiAddin.Services
                 while (supPos <= dist)
                 {
                     Point3d supPt = startPt + dir * supPos;
-                    BlockReference brefSup = new BlockReference(supPt, supportBlockId);
+                    BlockReference brefSup = new BlockReference(supPt, sizedSupportId);
                     brefSup.Layer = LayerElecTmcSupport;
                     brefSup.Color = Color.FromColorIndex(ColorMethod.ByAci, 8);
                     brefSup.Rotation = rotSup;
-                    brefSup.ScaleFactors = new Scale3d(scaleSupX, 1.0, 1.0);
+                    brefSup.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
 
                     btr.AppendEntity(brefSup);
                     tr.AddNewlyCreatedDBObject(brefSup, true);
                     if (outCreatedIds != null) outCreatedIds.Add(brefSup.ObjectId);
 
-                    AttachAttributesToBlockReference(brefSup, supportBlockId, tr, p, supportLength);
+                    AttachAttributesToBlockReference(brefSup, sizedSupportId, tr, p, supportLength);
                     supportCount++;
 
                     supPos += supportStepMm;
@@ -1801,25 +2481,28 @@ namespace TaiAiAddin.Services
                     segBaseLength = 500.0;
                 }
 
-                // 2. TÌM BLOCK CO 90° VÀ CO 45°
-                string elbow90File = isLadder ? "NTT Elbow ladder.dwg" : "NTT Elbow cable tray.dwg";
-                string elbow90Name = isLadder ? "NTT_Elbow_Ladder" : "NTT_Elbow_Cable_Tray";
-
-                string elbow45File = isLadder ? "NTT Elbow 45 ladder.dwg" : "NTT Elbow 45 cable tray.dwg";
-                string elbow45Name = isLadder ? "NTT_Elbow_45_Ladder" : "NTT_Elbow_45_Cable_Tray";
-
-                ObjectId elbow90BlockId = EnsureBlockImported(db, elbow90Name, elbow90File);
-                ObjectId elbow45BlockId = EnsureBlockImported(db, elbow45Name, elbow45File);
+                // 2. TÌM TEMPLATE TẠO BLOCK TĨNH CO 90° & CO 45° BO TRÒN MƯỢT (Scale 1:1 dương, 0 mũi tên Dynamic)
+                ObjectId trayHoleTemplateId = !isLadder
+                    ? (isTray ? segmentBlockId : EnsureBlockImported(db, "NTT_Cable_Tray", "NTT Cable tray.dwg"))
+                    : segmentBlockId;
                 ObjectId supportBlockId = p.InsertSupports ? EnsureBlockImported(db, "NTT_GIADO", "NTT-GIADO.dwg") : ObjectId.Null;
 
-                double scale90 = isLadder ? (p.WidthMm / 300.0) : (p.WidthMm / 200.0);
-                double fitDist90 = isLadder ? (1.0 * p.WidthMm) : (1.25 * p.WidthMm);
-
-                double scale45 = isLadder ? (p.WidthMm / 100.0) : (p.WidthMm / 300.0);
-                double fitDist45 = isLadder ? (0.4071 * p.WidthMm) : (0.707 * p.WidthMm);
+                double elbowRadiusMm = p.BendRadiusMm > 50.0 ? p.BendRadiusMm : 150.0;
+                if (pts != null && pts.Count >= 3 && !p.HasExplicitFittingStyle)
+                {
+                    EnsureTmcRouteFittingStyleChosen(p, ed, false);
+                }
+                double fitDist90 = 0.0;
+                double fitDist45 = 0.0;
+                ObjectId elbow90BlockId = ObjectId.Null;
+                ObjectId elbow45BlockId = ObjectId.Null;
 
                 using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
+                    elbow90BlockId = EnsureSizedCurvedElbowBlockInTransaction(
+                        db, tr, trayHoleTemplateId, p.Type, false, p.WidthMm, elbowRadiusMm, out fitDist90, p.ElbowStyle);
+                    elbow45BlockId = EnsureSizedCurvedElbowBlockInTransaction(
+                        db, tr, trayHoleTemplateId, p.Type, true, p.WidthMm, elbowRadiusMm, out fitDist45, p.ElbowStyle);
                     // Xóa các thực thể tạm thời từ lần pick trước (nếu có)
                     if (oldEntitiesToErase != null && oldEntitiesToErase.Count > 0)
                     {
@@ -1905,17 +2588,19 @@ namespace TaiAiAddin.Services
                         double defAngleDeg = Math.Abs(defAngleRad * (180.0 / Math.PI));
                         double alpha1 = Math.Atan2(v1.Y, v1.X);
 
+                        Vector3d uIn = -v1;
+                        Vector3d uOut = v2;
+                        double rotStatic = (crossZ < 0) ? Math.Atan2(uIn.Y, uIn.X) : Math.Atan2(uOut.Y, uOut.X);
+
                         if (defAngleDeg >= 65.0 && defAngleDeg <= 115.0 && !elbow90BlockId.IsNull)
                         {
                             elbow90Count++;
-                            double rot = alpha1 + Math.PI;
-                            double sY = (crossZ >= 0) ? -scale90 : scale90;
 
                             BlockReference brefElbow = new BlockReference(pCur, elbow90BlockId);
                             brefElbow.Layer = LayerElecTmc;
                             brefElbow.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
-                            brefElbow.Rotation = rot;
-                            brefElbow.ScaleFactors = new Scale3d(scale90, sY, 1.0);
+                            brefElbow.Rotation = rotStatic;
+                            brefElbow.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
 
                             btr.AppendEntity(brefElbow);
                             tr.AddNewlyCreatedDBObject(brefElbow, true);
@@ -1927,14 +2612,12 @@ namespace TaiAiAddin.Services
                         else if (defAngleDeg >= 25.0 && defAngleDeg <= 65.0 && !elbow45BlockId.IsNull)
                         {
                             elbow45Count++;
-                            double rot = alpha1 + Math.PI;
-                            double sY = (crossZ >= 0) ? -scale45 : scale45;
 
                             BlockReference brefElbow45 = new BlockReference(pCur, elbow45BlockId);
                             brefElbow45.Layer = LayerElecTmc;
                             brefElbow45.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
-                            brefElbow45.Rotation = rot;
-                            brefElbow45.ScaleFactors = new Scale3d(scale45, sY, 1.0);
+                            brefElbow45.Rotation = rotStatic;
+                            brefElbow45.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
 
                             btr.AppendEntity(brefElbow45);
                             tr.AddNewlyCreatedDBObject(brefElbow45, true);
@@ -4257,7 +4940,7 @@ namespace TaiAiAddin.Services
                 Matrix3d wcsToUcs = ucsToWcs.Inverse();
 
                 PromptPointOptions ppoNext = new PromptPointOptions(
-                    "\n[TMC LIVE] Click điểm tiếp theo, nhập [W] Côn thu, [H] Trục đứng, [Z] Chuyển cao độ chữ Z, hoặc [TD] Tê mổ đáy (ENTER/ESC hoàn thành): ");
+                    "\n[TMC LIVE] Click điểm tiếp theo, [W] Côn thu, [H] Trục đứng, [Z] Chữ Z, [TD] Tê mổ đáy, [PK] Kiểu phụ kiện (ENTER/ESC xong): ");
                 ppoNext.UseBasePoint = true;
                 ppoNext.BasePoint = lastWcs.TransformBy(wcsToUcs);
                 ppoNext.UseDashedLine = false;
@@ -4266,6 +4949,7 @@ namespace TaiAiAddin.Services
                 ppoNext.Keywords.Add("H");
                 ppoNext.Keywords.Add("Z");
                 ppoNext.Keywords.Add("TD");
+                ppoNext.Keywords.Add("PK");
 
                 PointMonitorEventHandler monitor = delegate(object sender, PointMonitorEventArgs e)
                 {
@@ -4288,6 +4972,13 @@ namespace TaiAiAddin.Services
                 finally
                 {
                     ed.PointMonitor -= monitor;
+                }
+
+                if (prNext.Status == PromptStatus.Keyword &&
+                    string.Equals(prNext.StringResult, "PK", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnsureTmcRouteFittingStyleChosen(p, ed, true);
+                    continue;
                 }
 
                 if (prNext.Status == PromptStatus.Keyword &&
@@ -4341,6 +5032,7 @@ namespace TaiAiAddin.Services
                 if (prNext.Status == PromptStatus.Keyword &&
                     string.Equals(prNext.StringResult, "TD", StringComparison.OrdinalIgnoreCase))
                 {
+                    EnsureTmcRouteFittingStyleChosen(p, ed, false);
                     if (pathPts.Count < 2)
                     {
                         ed.WriteMessage("\n  [TÊ MỔ ĐÁY] Hãy kéo ít nhất 1 đoạn TMC ngang trước khi gõ TD.\n");
@@ -4389,6 +5081,7 @@ namespace TaiAiAddin.Services
                 if (prNext.Status == PromptStatus.Keyword &&
                     string.Equals(prNext.StringResult, "H", StringComparison.OrdinalIgnoreCase))
                 {
+                    EnsureTmcRouteFittingStyleChosen(p, ed, false);
                     double z1Mm = 3200.0;
                     double parsedZ1;
                     if (!string.IsNullOrEmpty(p.ElevationText) && TryParseElevationMm(p.ElevationText, out parsedZ1))
@@ -5147,7 +5840,7 @@ namespace TaiAiAddin.Services
 
                 // Pre-tạo sẵn các định nghĩa Block Tê, Chữ Thập & template Khay Cáp theo cỡ mới ngoài Transaction ghi chính
                 bool needTrayTee = false, needTrunkingTee = false, needLadderTee = false, needTrayTemplate = false;
-                bool needTrayCross = false, needTrunkingCross = false, needLadderCross = false;
+                bool needTrayCross = false, needTrunkingCross = false, needLadderCross = false, needSupportTemplate = false;
                 using (Transaction trScan = db.TransactionManager.StartTransaction())
                 {
                     foreach (SelectedObject so in sset)
@@ -5156,7 +5849,8 @@ namespace TaiAiAddin.Services
                         BlockReference brScan = trScan.GetObject(so.ObjectId, OpenMode.ForRead, false) as BlockReference;
                         if (brScan == null || brScan.IsErased) continue;
                         string bn = GetEffectiveBlockName(brScan, trScan).ToUpperInvariant();
-                        if (bn.Contains("CROSS"))
+                        if (bn.Contains("GIADO")) needSupportTemplate = true;
+                        else if (bn.Contains("CROSS"))
                         {
                             if (bn.Contains("LADDER")) needLadderCross = true;
                             else if (bn.Contains("TRUNKING")) needTrunkingCross = true;
@@ -5167,6 +5861,10 @@ namespace TaiAiAddin.Services
                             if (bn.Contains("LADDER")) needLadderTee = true;
                             else if (bn.Contains("TRUNKING")) needTrunkingTee = true;
                             else needTrayTee = true;
+                        }
+                        else if (bn.Contains("ELBOW") && !bn.Contains("UP") && !bn.Contains("DOWN"))
+                        {
+                            needTrayTemplate = true;
                         }
                         else
                         {
@@ -5187,6 +5885,7 @@ namespace TaiAiAddin.Services
                 ObjectId newTrunkingCrossId = needTrunkingCross ? EnsureSizedCrossBlockDefinition(db, CableTrayType.Trunking, p.WidthMm, p.WidthMm, p.WidthMm, p.WidthMm) : ObjectId.Null;
                 ObjectId newLadderCrossId = needLadderCross ? EnsureSizedCrossBlockDefinition(db, CableTrayType.Ladder, p.WidthMm, p.WidthMm, p.WidthMm, p.WidthMm) : ObjectId.Null;
                 ObjectId baseTrayTemplateId = needTrayTemplate ? EnsureBlockImported(db, "NTT_Cable_Tray", "NTT Cable tray.dwg", true) : ObjectId.Null;
+                ObjectId baseSupportTemplateId = needSupportTemplate ? EnsureBlockImported(db, "NTT_GIADO", "NTT-GIADO.dwg") : ObjectId.Null;
 
                 using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
@@ -5246,7 +5945,7 @@ namespace TaiAiAddin.Services
                             if (!tplId.IsNull && bref.OwnerId.IsValid)
                             {
                                 double newPortX, newShaftX;
-                                ObjectId sizedRiserId = EnsureSizedRiserBlockInTransaction(db, tr, tplId, rType, rUp, p.WidthMm, p.HeightMm, out newPortX, out newShaftX);
+                                ObjectId sizedRiserId = EnsureSizedRiserBlockInTransaction(db, tr, tplId, rType, rUp, p.WidthMm, p.HeightMm, out newPortX, out newShaftX, p.RiserStyle);
                                 BlockTableRecord ownerBtr = tr.GetObject(bref.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
                                 if (!sizedRiserId.IsNull && ownerBtr != null)
                                 {
@@ -5268,6 +5967,25 @@ namespace TaiAiAddin.Services
                         else if (isSupport)
                         {
                             double supLen = p.WidthMm + 200.0;
+                            if (!baseSupportTemplateId.IsNull && bref.OwnerId.IsValid)
+                            {
+                                ObjectId sizedSupId = EnsureSizedSupportBlockInTransaction(db, tr, baseSupportTemplateId, supLen);
+                                BlockTableRecord ownerBtr = tr.GetObject(bref.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
+                                if (!sizedSupId.IsNull && ownerBtr != null)
+                                {
+                                    BlockReference newSupBr = new BlockReference(bref.Position, sizedSupId);
+                                    newSupBr.Layer = bref.Layer;
+                                    newSupBr.Color = bref.Color;
+                                    newSupBr.Rotation = bref.Rotation;
+                                    newSupBr.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                                    ownerBtr.AppendEntity(newSupBr);
+                                    tr.AddNewlyCreatedDBObject(newSupBr, true);
+                                    AttachAttributesToBlockReference(newSupBr, sizedSupId, tr, p, supLen);
+                                    bref.Erase(true);
+                                    updatedCount++;
+                                    continue;
+                                }
+                            }
                             bref.ScaleFactors = new Scale3d(supLen / 300.0, 1.0, 1.0);
                         }
                         else if (isCross)
@@ -5319,17 +6037,39 @@ namespace TaiAiAddin.Services
                             }
                             ApplyTeeDynamicWidths(bref, p.WidthMm, p.WidthMm);
                         }
-                        else if (isElbow90)
+                        else if (isElbow90 || isElbow45)
                         {
-                            double sX = isLadder ? (p.WidthMm / 300.0) : (p.WidthMm / 200.0);
-                            double signY = bref.ScaleFactors.Y < 0 ? -1.0 : 1.0;
-                            bref.ScaleFactors = new Scale3d(sX, signY * sX, 1.0);
-                        }
-                        else if (isElbow45)
-                        {
-                            double sX = isLadder ? (p.WidthMm / 100.0) : (p.WidthMm / 300.0);
-                            double signY = bref.ScaleFactors.Y < 0 ? -1.0 : 1.0;
-                            bref.ScaleFactors = new Scale3d(sX, signY * sX, 1.0);
+                            if (bref.OwnerId.IsValid)
+                            {
+                                CableTrayType elType = isLadder
+                                    ? CableTrayType.Ladder
+                                    : (bName.Contains("TRUNKING") ? CableTrayType.Trunking : (bName.Contains("TRAY") ? CableTrayType.Tray : p.Type));
+                                double elRad = p.BendRadiusMm > 50.0 ? p.BendRadiusMm : 150.0;
+                                double dummyFitDist;
+                                ObjectId newElBtrId = EnsureSizedCurvedElbowBlockInTransaction(
+                                    db, tr, baseTrayTemplateId, elType, isElbow45, p.WidthMm, elRad, out dummyFitDist, p.ElbowStyle);
+                                BlockTableRecord ownerBtr = tr.GetObject(bref.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
+                                if (!newElBtrId.IsNull && ownerBtr != null)
+                                {
+                                    double newRot = bref.Rotation;
+                                    if (bref.ScaleFactors.Y < 0.0)
+                                    {
+                                        newRot = isElbow45 ? (bref.Rotation - 0.75 * Math.PI) : (bref.Rotation - 0.5 * Math.PI);
+                                    }
+                                    BlockReference newElBr = new BlockReference(bref.Position, newElBtrId);
+                                    newElBr.Layer = bref.Layer;
+                                    newElBr.Color = bref.Color;
+                                    newElBr.Rotation = newRot;
+                                    newElBr.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                                    ownerBtr.AppendEntity(newElBr);
+                                    tr.AddNewlyCreatedDBObject(newElBr, true);
+                                    AttachAttributesToBlockReference(newElBr, newElBtrId, tr, p, p.WidthMm);
+                                    StampTmcXData(db, tr, newElBr, p);
+                                    bref.Erase(true);
+                                    updatedCount++;
+                                    continue;
+                                }
+                            }
                         }
                         else
                         {
@@ -5432,6 +6172,42 @@ namespace TaiAiAddin.Services
         /// Tạo Block tĩnh chuẩn WxH (tỷ lệ 1:1, loại bỏ sạch các mũi tên xanh Dynamic Grips) từ Block DWG thư viện
         /// bằng cách set Dynamic Property Width1 = W, Height = H rồi Explode đóng băng hình học gốc.
         /// </summary>
+        public static int ChangeSelectedTmcFittingStyle(Document doc)
+        {
+            if (doc == null) return 0;
+            Editor ed = doc.Editor;
+            Database db = doc.Database;
+
+            PromptSelectionOptions pso = new PromptSelectionOptions();
+            pso.MessageForAdding = "\n[NTTTMCPK] Chọn các phụ kiện / tuyến Thang Máng Cáp cần đổi kiểu phụ kiện (XDATA): ";
+            PromptSelectionResult psr = ed.GetSelection(pso);
+            if (psr.Status != PromptStatus.OK || psr.Value == null || psr.Value.Count == 0) return 0;
+
+            CableTrayParams sampleP = new CableTrayParams { Type = CableTrayType.Tray, WidthMm = 300.0, HeightMm = 100.0 };
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                foreach (SelectedObject so in psr.Value)
+                {
+                    if (so == null || !so.ObjectId.IsValid || so.ObjectId.IsErased) continue;
+                    Entity ent = tr.GetObject(so.ObjectId, OpenMode.ForRead, false) as Entity;
+                    CableTrayParams rd;
+                    if (ent != null && TryReadTmcXData(ent, out rd) && rd != null)
+                    {
+                        sampleP = rd;
+                        break;
+                    }
+                }
+                tr.Commit();
+            }
+
+            EnsureTmcRouteFittingStyleChosen(sampleP, ed, true);
+            if (!sampleP.HasExplicitFittingStyle) return 0;
+            int updated = UpdateBlockReferenceDimensions(doc, sampleP, psr.Value);
+            ed.WriteMessage(string.Format("\n[NTTTMCPK] Đã cập nhật kiểu phụ kiện ({0} / {1}) cho {2} đối tượng!\n",
+                sampleP.ElbowStyle, sampleP.RiserStyle, updated));
+            return updated;
+        }
+
         private static ObjectId EnsureSizedRiserBlockInTransaction(
             Database db,
             Transaction tr,
@@ -5441,7 +6217,8 @@ namespace TaiAiAddin.Services
             double widthMm,
             double heightMm,
             out double portLocalX,
-            out double shaftLocalX)
+            out double shaftLocalX,
+            TmcRiserStyle riserStyle = TmcRiserStyle.Miter45)
         {
             double wClamped = Math.Max(50.0, widthMm);
             double hClamped = Math.Max(40.0, heightMm);
@@ -5455,7 +6232,9 @@ namespace TaiAiAddin.Services
 
             string sysTag = isLadder ? "Ladder" : (type == CableTrayType.Tray ? "Tray" : "Trunking");
             string dirTag = isUp ? "Up" : "Down";
-            string sizedName = string.Format("NTT_Elbow_{0}_{1}_{2}x{3}", dirTag, sysTag, wInt, hInt);
+            string rSuffix = (riserStyle == TmcRiserStyle.Square90) ? "_Sq"
+                : (riserStyle == TmcRiserStyle.Curved ? "_R150" : "");
+            string sizedName = string.Format("NTT_Elbow_{0}_{1}_{2}x{3}{4}", dirTag, sysTag, wInt, hInt, rSuffix);
 
             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             if (bt.Has(sizedName))
@@ -5838,7 +6617,7 @@ namespace TaiAiAddin.Services
 
                     double portLocalX, shaftLocalX;
                     ObjectId sizedBlkId = EnsureSizedRiserBlockInTransaction(
-                        db, tr, tplBlkId, p.Type, isUp, p.WidthMm, p.HeightMm, out portLocalX, out shaftLocalX);
+                        db, tr, tplBlkId, p.Type, isUp, p.WidthMm, p.HeightMm, out portLocalX, out shaftLocalX, p.RiserStyle);
 
                     Point3d insertPos = new Point3d(
                         portPtWcs.X + dir2d.X * portLocalX,
@@ -6525,9 +7304,9 @@ namespace TaiAiAddin.Services
 
                     double portInX, shaftInX, portOutX, shaftOutX;
                     ObjectId blkInId = EnsureSizedRiserBlockInTransaction(
-                        db, tr, tplInId, p.Type, !isDown, p.WidthMm, p.HeightMm, out portInX, out shaftInX);
+                        db, tr, tplInId, p.Type, !isDown, p.WidthMm, p.HeightMm, out portInX, out shaftInX, p.RiserStyle);
                     ObjectId blkOutId = EnsureSizedRiserBlockInTransaction(
-                        db, tr, tplOutId, p.Type, isDown, p.WidthMm, p.HeightMm, out portOutX, out shaftOutX);
+                        db, tr, tplOutId, p.Type, isDown, p.WidthMm, p.HeightMm, out portOutX, out shaftOutX, p.RiserStyle);
 
                     double minPairLen = Math.Max(200.0, portInX + portOutX);
                     if (kind == CableTrayZOffsetKind.Z90)

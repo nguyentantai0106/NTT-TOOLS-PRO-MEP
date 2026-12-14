@@ -22,6 +22,27 @@ namespace TaiAiAddin.Models
         Z90  // Phụ kiện chữ Z góc 90° (2 co đứng 90° + đoạn đứng)
     }
 
+    public enum TmcElbowStyle
+    {
+        MiterBoth = 0,  // Vát 2 bên 45° (lưng ngoài & bụng trong)
+        MiterInner = 1, // Chỉ vát lòng trong 45° (lưng ngoài vuông 90°)
+        Square = 2,     // Vuông 90° không vát
+        Curved = 3      // Bo tròn mượt (cung đồng tâm Arc)
+    }
+
+    public enum TmcRiserStyle
+    {
+        Miter45 = 0,  // Vát 45° (chuẩn Co lơi đứng)
+        Square90 = 1, // Vuông 90° không vát
+        Curved = 2    // Bo tròn cung Arc
+    }
+
+    public enum TmcJunctionStyle
+    {
+        Bevel45 = 0,  // Tê / Chữ Thập vát góc 45°
+        Square90 = 1  // Tê / Chữ Thập vuông góc 90°
+    }
+
     public class CableTrayXDataInfo
     {
         public string HandleHex { get; set; }
@@ -71,6 +92,10 @@ namespace TaiAiAddin.Models
         public string SourceElevationText { get; set; } // Cao độ gốc hút từ máng hiện hữu (ELOLD)
         public string TargetElevationText { get; set; } // Cao độ mới thiết lập trên Palette (ELNEW)
         public string ElevationTransitionMode { get; set; } // Chế độ chuyển cao độ đã chọn (OLD / Z45 / Z90)
+        public TmcElbowStyle ElbowStyle { get; set; } // Kiểu Co ngang 90°/45° (FSTYLE)
+        public TmcRiserStyle RiserStyle { get; set; } // Kiểu Trục đứng / Co Lên-Xuống / Tê mổ đáy / Chữ Z (RSTYLE)
+        public TmcJunctionStyle JunctionStyle { get; set; } // Kiểu Tê & Chữ Thập (TSTYLE)
+        public bool HasExplicitFittingStyle { get; set; } // Tuyến đã chọn kiểu phụ kiện trong XData chưa
 
         public string MaterialCode
         {

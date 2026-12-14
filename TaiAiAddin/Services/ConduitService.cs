@@ -4465,6 +4465,120 @@ namespace TaiAiAddin.Services
         /// Vẽ đoạn Đá Z (45°) đổi cao độ liên tục ([DaZ]) thành 1 Block NTT_DaZ_D*_* + ghi chú + gắn chiều dài xiên 3D vào BOQ.
         /// Trả về điểm cuối trên mặt bằng để vẽ tiếp liền mạch trên cao độ mới!
         /// </summary>
+        private static void PromptConduitElevationXDataDialog(
+            string targetElText,
+            string targetLabel,
+            string targetMeta,
+            bool targetIsTray,
+            ConduitParams curParams,
+            string curElText,
+            out bool connectConfirmed,
+            out bool useOldElev,
+            out CableTrayZOffsetKind chosenKind,
+            out string finalOldEl,
+            out string finalNewEl,
+            out double leadDistMm)
+        {
+            connectConfirmed = false;
+            useOldElev = false;
+            chosenKind = CableTrayZOffsetKind.Z45;
+            finalOldEl = !string.IsNullOrWhiteSpace(targetElText) ? targetElText : "+3.20m";
+            finalNewEl = !string.IsNullOrWhiteSpace(curElText) ? curElText : "+3.20m";
+            leadDistMm = 300.0;
+
+            double z1Mm = 3200.0, z2Mm = 3200.0;
+            if (!TryParseElevationMm(finalOldEl, out z1Mm)) z1Mm = 3200.0;
+            if (!TryParseElevationMm(finalNewEl, out z2Mm)) z2Mm = 3200.0;
+
+            int diam = curParams != null ? curParams.DiameterMm : 20;
+            bool isFlex = curParams != null && curParams.Kind == ConduitKind.Flex;
+            string matTag = isFlex ? ("Ruột gà Ø" + diam) : (curParams != null && curParams.IsSteel ? ("Thép Ø" + diam) : ("uPVC Ø" + diam));
+            string condMeta2 = string.Format("{0} Ø{1}",
+                isFlex ? "Ống ruột gà" : (curParams != null && curParams.IsSteel ? "Ống thép" : "Ống cứng uPVC"),
+                diam);
+            string targetTag = targetIsTray ? "TÂM THÀNH MÁNG" : "TIM ỐNG CŨ";
+
+            try
+            {
+                TaiAiAddin.Views.ConduitElevationDialog dlg = new TaiAiAddin.Views.ConduitElevationDialog(
+                    targetLabel, targetMeta, targetTag, z1Mm, z2Mm, diam, matTag, condMeta2,
+                    isFlex, targetIsTray, 300.0, curParams == null || curParams.AddAnnotations);
+                Autodesk.AutoCAD.ApplicationServices.Application.ShowModalWindow(dlg);
+                if (dlg.Result != null && dlg.Result.Confirmed && !dlg.Result.CrossOverOnly)
+                {
+                    connectConfirmed = true;
+                    useOldElev = dlg.Result.UseOldElevation;
+                    chosenKind = dlg.Result.Kind;
+                    leadDistMm = Math.Max(150.0, dlg.Result.LeadDistMm);
+                    double rZ1 = dlg.Result.Z1Mm;
+                    double rZ2 = dlg.Result.Z2Mm;
+                    finalOldEl = string.Format(CultureInfo.InvariantCulture, "{0:+0.00;-0.00;+0.00}m", rZ1 / 1000.0);
+                    finalNewEl = string.Format(CultureInfo.InvariantCulture, "{0:+0.00;-0.00;+0.00}m", rZ2 / 1000.0);
+                }
+            }
+            catch { }
+        }
+
+        private static void AccumulateConduitRouteResult(ConduitRouteResult acc, ConduitRouteResult cur)
+        {
+            if (acc == null || cur == null) return;
+            acc.TotalLengthM += cur.TotalLengthM;
+            acc.CouplingCount += cur.CouplingCount;
+            acc.ClampCount += cur.ClampCount;
+            acc.Elbow90Count += cur.Elbow90Count;
+            acc.Elbow45Count += cur.Elbow45Count;
+            acc.BoxCount += cur.BoxCount;
+        }
+
+        private static List<ObjectId> CleanupTempRouteEntitiesAndKeepConnectors(Document doc, Database db, List<ObjectId> routeEntities)
+        {
+            List<ObjectId> keptConns = new List<ObjectId>();
+            if (doc == null || db == null || routeEntities == null) return keptConns;
+
+            using (ConduitAutoEraseService.BeginInternalScope())
+            using (DocumentLock docLock = doc.LockDocument())
+            using (Transaction trDel = db.TransactionManager.StartTransaction())
+            {
+                List<ObjectId> tempBtrsToPurge = new List<ObjectId>();
+                for (int k = 0; k < routeEntities.Count; k++)
+                {
+                    ObjectId oid = routeEntities[k];
+                    if (!oid.IsValid || oid.IsErased) continue;
+                    BlockReference brChk = trDel.GetObject(oid, OpenMode.ForRead) as BlockReference;
+                    if (brChk != null)
+                    {
+                        string bn = GetEffectiveBlockName(brChk, trDel).ToUpperInvariant();
+                        if (bn.Contains("DAUNOIREN") || bn.Contains("DAUNOIRUOTGA") || bn.Contains("DAUNOIHOP") || bn.Contains("NOIGIAM") || bn.Contains("NOICUNGRUOTGA") || bn.Contains("NOIFMC"))
+                        {
+                            keptConns.Add(oid);
+                            continue;
+                        }
+                        if (bn.StartsWith("NTT_ONGCUNGLIEN_") || bn.StartsWith("NTT_RUOTGALIEN_"))
+                            tempBtrsToPurge.Add(brChk.BlockTableRecord);
+                    }
+                    DBObject obj = trDel.GetObject(oid, OpenMode.ForWrite);
+                    if (obj != null && !obj.IsErased) obj.Erase(true);
+                }
+                for (int bi = 0; bi < tempBtrsToPurge.Count; bi++)
+                {
+                    try
+                    {
+                        ObjectId btrIdDel = tempBtrsToPurge[bi];
+                        if (!btrIdDel.IsValid || btrIdDel.IsErased) continue;
+                        BlockTableRecord btrDel = trDel.GetObject(btrIdDel, OpenMode.ForRead) as BlockTableRecord;
+                        if (btrDel != null && btrDel.GetBlockReferenceIds(true, false).Count == 0)
+                        {
+                            btrDel.UpgradeOpen();
+                            btrDel.Erase(true);
+                        }
+                    }
+                    catch { }
+                }
+                trDel.Commit();
+            }
+            return keptConns;
+        }
+
         private static Point3d InsertZOffsetElevationTransition(
             Document doc,
             Point3d startWcs,
@@ -5666,6 +5780,12 @@ namespace TaiAiAddin.Services
             DetectedTmcEdgeHit pendingStartTmcHit = (preselectedStartWcs.HasValue || pendingStartBoxHit != null || pendingStartV240Hit != null) ? null : FindBestTmcEdgeHit(cachedTmcSegs, wcsStart);
             DetectedConduitHit startConduitHit = null;
 
+            string targetInstallElevText = !string.IsNullOrWhiteSpace(p.ElevationText) ? p.ElevationText : "+3.20m";
+            bool pendingAutoReturnToTargetElev = false;
+            CableTrayZOffsetKind pendingAutoReturnKind = CableTrayZOffsetKind.Z45;
+            double remainingLeadMm = 300.0;
+            Point3d autoReturnOriginPt = wcsStart;
+
             if (pendingStartBoxHit != null)
             {
                 wcsStart = pendingStartBoxHit.PortPt;
@@ -5692,19 +5812,57 @@ namespace TaiAiAddin.Services
                         p.DiameterMm, pendingStartTmcHit.MainHeight, maxAllowedD));
                     pendingStartTmcHit = null;
                 }
-                else if (!AreConduitAndTraySameLevel(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight, p.ElevationText))
-                {
-                    ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Khác cao độ TMC (TMC: EL {0} ≠ Ống: EL {1}) -> Không chèn đầu răng nối TMC! (Đổi ô Cao độ khớp {0} để nối)\n",
-                        pendingStartTmcHit.ElevationText, p.ElevationText));
-                    pendingStartTmcHit = null;
-                }
                 else
                 {
-                    p.ElevationText = ComputeTrayMidHeightElevationText(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight);
-                    wcsStart = pendingStartTmcHit.OuterEdgePt;
-                    ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Bắt mép TMC (W{0:F0}×H{1:F0}) -> Kết nối tại tâm thành H={2:F0}mm (EL {3}), kéo chuột để chèn {4} Ø{5}!\n",
-                        pendingStartTmcHit.MainWidth, pendingStartTmcHit.MainHeight, pendingStartTmcHit.MainHeight * 0.5, p.ElevationText,
-                        p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                    string trayMidEl = ComputeTrayMidHeightElevationText(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight);
+                    bool sameLevel = AreConduitAndTraySameLevel(pendingStartTmcHit.ElevationText, pendingStartTmcHit.MainHeight, targetInstallElevText);
+                    if (!sameLevel && !AreSameElevation(trayMidEl, targetInstallElevText))
+                    {
+                        bool connOk, useOld;
+                        CableTrayZOffsetKind chosenKind;
+                        string outOldEl, outNewEl;
+                        double outLeadMm;
+                        string tmcMeta = string.Format("W{0:F0} × H{1:F0} • Máng/Khay cáp", pendingStartTmcHit.MainWidth, pendingStartTmcHit.MainHeight);
+                        PromptConduitElevationXDataDialog(
+                            trayMidEl, "Máng / Khay cáp (Tâm thành)", tmcMeta, true, p, targetInstallElevText,
+                            out connOk, out useOld, out chosenKind, out outOldEl, out outNewEl, out outLeadMm);
+                        if (!connOk)
+                        {
+                            ed.WriteMessage("\n[ỐNG ĐIỆN ↔ TMC] Đã chọn đi vượt qua độc lập (không đấu nối vào máng).\n");
+                            pendingStartTmcHit = null;
+                        }
+                        else if (useOld)
+                        {
+                            p.ElevationText = outOldEl;
+                            targetInstallElevText = outOldEl;
+                            wcsStart = pendingStartTmcHit.OuterEdgePt;
+                            autoReturnOriginPt = wcsStart;
+                            pendingAutoReturnToTargetElev = false;
+                            ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Hút & dùng đồng mức EL {0} — chèn {1} Ø{2}!\n",
+                                outOldEl, p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                        }
+                        else
+                        {
+                            p.ElevationText = outOldEl;
+                            targetInstallElevText = outNewEl;
+                            wcsStart = pendingStartTmcHit.OuterEdgePt;
+                            autoReturnOriginPt = wcsStart;
+                            pendingAutoReturnToTargetElev = !AreSameElevation(outOldEl, outNewEl);
+                            pendingAutoReturnKind = chosenKind;
+                            remainingLeadMm = outLeadMm;
+                            ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Hút EL {0} → ra {1:F0}mm sẽ {2} về EL {3}!\n",
+                                outOldEl, outLeadMm, chosenKind == CableTrayZOffsetKind.Z90 ? "Co đứng 90°" : "Đá Z 45°", outNewEl));
+                        }
+                    }
+                    else
+                    {
+                        p.ElevationText = trayMidEl;
+                        wcsStart = pendingStartTmcHit.OuterEdgePt;
+                        autoReturnOriginPt = wcsStart;
+                        ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN ↔ TMC] Bắt mép TMC (W{0:F0}×H{1:F0}) -> Kết nối tại tâm thành H={2:F0}mm (EL {3}), kéo chuột để chèn {4} Ø{5}!\n",
+                            pendingStartTmcHit.MainWidth, pendingStartTmcHit.MainHeight, pendingStartTmcHit.MainHeight * 0.5, p.ElevationText,
+                            p.Kind == ConduitKind.Flex ? "Đầu nối ruột gà" : "Đầu nối ren E258", p.DiameterMm));
+                    }
                 }
             }
             else if (!preselectedStartWcs.HasValue)
@@ -5712,15 +5870,49 @@ namespace TaiAiAddin.Services
                 startConduitHit = TryDetectConduitAtPoint(db, wcsStart, null);
                 if (startConduitHit != null)
                 {
-                    if (!string.IsNullOrEmpty(startConduitHit.ElevationText) && !AreSameElevation(startConduitHit.ElevationText, p.ElevationText))
+                    if (!string.IsNullOrEmpty(startConduitHit.ElevationText) && !AreSameElevation(startConduitHit.ElevationText, targetInstallElevText))
                     {
-                        ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Khác cao độ ống chính (EL {0} ≠ EL {1}) -> Tuyệt đối không đấu nối!\n",
-                            startConduitHit.ElevationText, p.ElevationText));
-                        startConduitHit = null;
+                        bool connOk, useOld;
+                        CableTrayZOffsetKind chosenKind;
+                        string outOldEl, outNewEl;
+                        double outLeadMm;
+                        string condMeta1 = string.Format("{0} Ø{1}",
+                            startConduitHit.Kind == ConduitKind.Flex ? "Ruột gà" : "Ống cứng", startConduitHit.DiameterMm);
+                        PromptConduitElevationXDataDialog(
+                            startConduitHit.ElevationText, "Ống điện hiện hữu (Cũ)", condMeta1, false, p, targetInstallElevText,
+                            out connOk, out useOld, out chosenKind, out outOldEl, out outNewEl, out outLeadMm);
+                        if (!connOk)
+                        {
+                            ed.WriteMessage("\n[ỐNG ĐIỆN] Đã chọn đi vượt qua độc lập (không đấu nối vào ống cũ).\n");
+                            startConduitHit = null;
+                        }
+                        else if (useOld)
+                        {
+                            wcsStart = startConduitHit.CenterPt;
+                            autoReturnOriginPt = wcsStart;
+                            p.ElevationText = outOldEl;
+                            targetInstallElevText = outOldEl;
+                            pendingAutoReturnToTargetElev = false;
+                            ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Hút & dùng đồng mức EL {0} từ ống cũ Ø{1}!\n",
+                                outOldEl, startConduitHit.DiameterMm));
+                        }
+                        else
+                        {
+                            wcsStart = startConduitHit.CenterPt;
+                            autoReturnOriginPt = wcsStart;
+                            p.ElevationText = outOldEl;
+                            targetInstallElevText = outNewEl;
+                            pendingAutoReturnToTargetElev = !AreSameElevation(outOldEl, outNewEl);
+                            pendingAutoReturnKind = chosenKind;
+                            remainingLeadMm = outLeadMm;
+                            ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Hút EL {0} → ra {1:F0}mm sẽ {2} về EL {3}!\n",
+                                outOldEl, outLeadMm, chosenKind == CableTrayZOffsetKind.Z90 ? "Co đứng 90°" : "Đá Z 45°", outNewEl));
+                        }
                     }
                     else
                     {
                         wcsStart = startConduitHit.CenterPt;
+                        autoReturnOriginPt = wcsStart;
                         ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Đã bắt ống hiện hữu Ø{0} (EL {1}) -> kéo chuột chọn hướng đi!\n",
                             startConduitHit.DiameterMm, p.ElevationText));
                     }
@@ -5958,16 +6150,8 @@ namespace TaiAiAddin.Services
                                 : Vector3d.XAxis;
 
                             // Cộng dồn kết quả nhánh cũ & giữ nguyên trên bản vẽ (không xóa khi vẽ nhánh cao độ mới)
-                            if (lastRes != null)
-                            {
-                                accumulatedRes.TotalLengthM += lastRes.TotalLengthM;
-                                accumulatedRes.CouplingCount += lastRes.CouplingCount;
-                                accumulatedRes.ClampCount += lastRes.ClampCount;
-                                accumulatedRes.Elbow90Count += lastRes.Elbow90Count;
-                                accumulatedRes.Elbow45Count += lastRes.Elbow45Count;
-                                accumulatedRes.BoxCount += lastRes.BoxCount;
-                                lastRes = new ConduitRouteResult();
-                            }
+                            AccumulateConduitRouteResult(accumulatedRes, lastRes);
+                            lastRes = new ConduitRouteResult();
 
                             Point3d resumePt = lastWcs;
                             if (kwUpper == "CAODO")
@@ -6177,6 +6361,82 @@ namespace TaiAiAddin.Services
                     startConduitHit = null;
                 }
 
+                // TỰ ĐỘNG RA 300MM RỒI ĐÁ Z 45° VỀ CAO ĐỘ CÀI ĐẶT (khi vừa hút cao độ từ Máng/Ống hiện hữu)
+                if (pendingAutoReturnToTargetElev && pathPts.Count >= 1)
+                {
+                    Point3d segStartWcs = pathPts[pathPts.Count - 1];
+                    Vector3d segVec = nextWcs - segStartWcs;
+                    double curSegLen = segVec.Length;
+                    double oldZMm, newZMm;
+                    if (curSegLen > 10.0 &&
+                        TryParseElevationMm(p.ElevationText, out oldZMm) &&
+                        TryParseElevationMm(targetInstallElevText, out newZMm))
+                    {
+                        double absDz = Math.Abs(newZMm - oldZMm);
+                        if (absDz >= 20.0)
+                        {
+                            Vector3d segDir = segVec.GetNormal();
+                            int dNorm = ConduitParams.NormalizeDiameter(p.DiameterMm);
+                            double expectedZPlanLen = (pendingAutoReturnKind == CableTrayZOffsetKind.Z90)
+                                ? 0.0
+                                : Math.Max(Math.Max(120.0, 5.0 * dNorm), Math.Min(600.0, absDz));
+                            double alreadyMoved = (pathPts.Count == 1) ? segStartWcs.DistanceTo(autoReturnOriginPt) : 0.0;
+                            double leadDist = Math.Max(150.0, remainingLeadMm - alreadyMoved);
+
+                            if (curSegLen >= leadDist + expectedZPlanLen + 50.0)
+                            {
+                                Point3d zStartPt = segStartWcs + segDir * leadDist;
+                                pathPts.Add(zStartPt);
+                                routeEntities = CleanupTempRouteEntitiesAndKeepConnectors(doc, db, routeEntities);
+                                ConduitRouteResult preRes = DrawConduitAlongPoints(
+                                    doc, pathPts, p, routeEntities,
+                                    !startedOnJunction, false,
+                                    startOffsetFromEdgeMm, 0.0);
+                                AccumulateConduitRouteResult(accumulatedRes, preRes);
+
+                                Point3d zEndPt = zStartPt;
+                                if (pendingAutoReturnKind == CableTrayZOffsetKind.Z90)
+                                {
+                                    InsertElevationDropSymbol(doc, zStartPt, segDir, p, p.ElevationText, targetInstallElevText, absDz, newZMm > oldZMm);
+                                    extraElevationLenM += absDz / 1000.0;
+                                }
+                                else
+                                {
+                                    zEndPt = InsertZOffsetElevationTransition(doc, zStartPt, segDir, p, p.ElevationText, targetInstallElevText, absDz, newZMm > oldZMm);
+                                    double zPlanL = zStartPt.DistanceTo(zEndPt);
+                                    extraElevationLenM += Math.Sqrt(zPlanL * zPlanL + absDz * absDz) / 1000.0;
+                                }
+
+                                ed.WriteMessage(string.Format(
+                                    "\n[TỰ ĐỘNG CHUYỂN EL] Đã ra {0:F0}mm ở EL {1} → {2} về cao độ cài đặt EL {3}!\n",
+                                    leadDist + alreadyMoved, p.ElevationText,
+                                    pendingAutoReturnKind == CableTrayZOffsetKind.Z90 ? "Co đứng 90°" : "Đá Z 45°",
+                                    targetInstallElevText));
+
+                                p.ElevationText = targetInstallElevText;
+                                pendingAutoReturnToTargetElev = false;
+                                pathPts = new List<Point3d> { zEndPt };
+                                routeEntities = new List<ObjectId>();
+                                _currentRouteId = Guid.NewGuid().ToString("N").Substring(0, 10);
+                                startedOnJunction = true;
+                                startOffsetFromEdgeMm = 0.0;
+                                endOffsetFromEdgeMm = -1.0;
+                                lastWcs = zEndPt;
+                                lastRes = new ConduitRouteResult();
+                            }
+                            else
+                            {
+                                remainingLeadMm = Math.Max(100.0, remainingLeadMm - curSegLen);
+                            }
+                        }
+                        else
+                        {
+                            p.ElevationText = targetInstallElevText;
+                            pendingAutoReturnToTargetElev = false;
+                        }
+                    }
+                }
+
                 // Kiểm tra điểm vừa bấm có ĐÂM VÀO cổng Hộp Vuông / mép TMC / thân ống khác cùng cao độ không
                 bool endedOnJunction = false;
                 endOffsetFromEdgeMm = -1.0;
@@ -6184,6 +6444,117 @@ namespace TaiAiAddin.Services
                 DetectedBoxPortHit endBoxHit = FindBestSquareBoxPortHit(cachedSquareBoxes, nextWcs, p.DiameterMm);
                 DetectedV240PortHit endV240Hit = (endBoxHit == null) ? FindBestV240OpenPortHit(cachedV240Boxes, nextWcs) : null;
                 DetectedTmcEdgeHit endTmcHit = (endBoxHit == null && endV240Hit == null) ? FindBestTmcEdgeHit(cachedTmcSegs, nextWcs) : null;
+
+                // CHIỀU ĐẾN: Nếu điểm cuối đâm vào Máng/Ống hiện hữu khác cao độ -> bật Bảng chọn XDATA!
+                if (!pendingAutoReturnToTargetElev && endBoxHit == null && endV240Hit == null && pathPts.Count >= 1)
+                {
+                    string targetEndEl = null;
+                    string endTargetLabel = null;
+                    string endTargetMeta = null;
+                    bool isEndTmc = false;
+                    if (endTmcHit != null)
+                    {
+                        double maxDChk;
+                        if (CanConduitConnectToTray(p.DiameterMm, endTmcHit.MainHeight, out maxDChk) &&
+                            !AreConduitAndTraySameLevel(endTmcHit.ElevationText, endTmcHit.MainHeight, p.ElevationText))
+                        {
+                            targetEndEl = ComputeTrayMidHeightElevationText(endTmcHit.ElevationText, endTmcHit.MainHeight);
+                            endTargetLabel = "Máng / Khay cáp đích";
+                            endTargetMeta = string.Format("W{0:F0} × H{1:F0} • Máng/Khay cáp", endTmcHit.MainWidth, endTmcHit.MainHeight);
+                            isEndTmc = true;
+                        }
+                    }
+                    else
+                    {
+                        HashSet<ObjectId> exclEnd = new HashSet<ObjectId>(routeEntities);
+                        DetectedConduitHit endCondPre = TryDetectConduitAtPoint(db, nextWcs, exclEnd);
+                        if (endCondPre != null && !string.IsNullOrEmpty(endCondPre.ElevationText) &&
+                            !AreSameElevation(endCondPre.ElevationText, p.ElevationText))
+                        {
+                            targetEndEl = endCondPre.ElevationText;
+                            endTargetLabel = "Ống điện đích (Cũ)";
+                            endTargetMeta = string.Format("{0} Ø{1}",
+                                endCondPre.Kind == ConduitKind.Flex ? "Ruột gà" : "Ống cứng", endCondPre.DiameterMm);
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(targetEndEl) && !AreSameElevation(targetEndEl, p.ElevationText))
+                    {
+                        bool connOk, useOld;
+                        CableTrayZOffsetKind chosenKind;
+                        string outEndEl, outCurEl;
+                        double outLeadEndMm;
+                        PromptConduitElevationXDataDialog(
+                            targetEndEl, endTargetLabel, endTargetMeta, isEndTmc, p, p.ElevationText,
+                            out connOk, out useOld, out chosenKind, out outEndEl, out outCurEl, out outLeadEndMm);
+                        if (!connOk)
+                        {
+                            if (isEndTmc) endTmcHit = null;
+                            ed.WriteMessage("\n[ỐNG ĐIỆN] Đã chọn đi vượt qua độc lập (không đấu nối vào điểm đích).\n");
+                        }
+                        else if (useOld)
+                        {
+                            p.ElevationText = outEndEl;
+                        }
+                        else
+                        {
+                            Point3d segStartWcs = pathPts[pathPts.Count - 1];
+                            Vector3d segVec = nextWcs - segStartWcs;
+                            double curSegLen = segVec.Length;
+                            double curZMm, endZMm;
+                            if (TryParseElevationMm(outCurEl, out curZMm) && TryParseElevationMm(outEndEl, out endZMm))
+                            {
+                                double absDz = Math.Abs(endZMm - curZMm);
+                                int dNorm = ConduitParams.NormalizeDiameter(p.DiameterMm);
+                                double expectedZPlanLen = (chosenKind == CableTrayZOffsetKind.Z90)
+                                    ? 0.0
+                                    : Math.Max(Math.Max(120.0, 5.0 * dNorm), Math.Min(600.0, absDz));
+                                if (absDz >= 20.0 && curSegLen >= expectedZPlanLen + outLeadEndMm + 50.0)
+                                {
+                                    Vector3d segDir = segVec.GetNormal();
+                                    Point3d zEndTarget = nextWcs - segDir * outLeadEndMm;
+                                    Point3d zStartTarget = zEndTarget - segDir * expectedZPlanLen;
+
+                                    pathPts.Add(zStartTarget);
+                                    routeEntities = CleanupTempRouteEntitiesAndKeepConnectors(doc, db, routeEntities);
+                                    ConduitRouteResult preRes = DrawConduitAlongPoints(
+                                        doc, pathPts, p, routeEntities,
+                                        !startedOnJunction, false,
+                                        startOffsetFromEdgeMm, 0.0);
+                                    AccumulateConduitRouteResult(accumulatedRes, preRes);
+
+                                    Point3d actualZEnd = zStartTarget;
+                                    if (chosenKind == CableTrayZOffsetKind.Z90)
+                                    {
+                                        InsertElevationDropSymbol(doc, zStartTarget, segDir, p, outCurEl, outEndEl, absDz, endZMm > curZMm);
+                                        extraElevationLenM += absDz / 1000.0;
+                                    }
+                                    else
+                                    {
+                                        actualZEnd = InsertZOffsetElevationTransition(doc, zStartTarget, segDir, p, outCurEl, outEndEl, absDz, endZMm > curZMm);
+                                        double zPlanL = zStartTarget.DistanceTo(actualZEnd);
+                                        extraElevationLenM += Math.Sqrt(zPlanL * zPlanL + absDz * absDz) / 1000.0;
+                                    }
+
+                                    ed.WriteMessage(string.Format(
+                                        "\n[TỰ ĐỘNG CHUYỂN EL ĐẾN] {0} {1} → {2} trước điểm nối 300mm!\n",
+                                        chosenKind == CableTrayZOffsetKind.Z90 ? "Co đứng 90°" : "Đá Z 45°",
+                                        outCurEl, outEndEl));
+
+                                    p.ElevationText = outEndEl;
+                                    pathPts = new List<Point3d> { actualZEnd };
+                                    routeEntities = new List<ObjectId>();
+                                    _currentRouteId = Guid.NewGuid().ToString("N").Substring(0, 10);
+                                    startedOnJunction = true;
+                                    startOffsetFromEdgeMm = 0.0;
+                                    endOffsetFromEdgeMm = -1.0;
+                                    lastWcs = actualZEnd;
+                                    lastRes = new ConduitRouteResult();
+                                }
+                            }
+                        }
+                    }
+                }
 
                 List<Point3d> appendedEndPipePts = null;
                 if (endBoxHit != null)
@@ -6337,56 +6708,7 @@ namespace TaiAiAddin.Services
                 }
 
                 // Xóa tuyến tạm bước trước (giữ lại connector đầu/cuối, đồng thời dọn sạch BlockTableRecord tạm NTT_ONGCUNGLIEN_* / NTT_RUOTGALIEN_*)
-                using (ConduitAutoEraseService.BeginInternalScope())
-                using (DocumentLock docLock = doc.LockDocument())
-                using (Transaction trDel = db.TransactionManager.StartTransaction())
-                {
-                    List<ObjectId> tempBtrsToPurge = new List<ObjectId>();
-                    for (int k = 0; k < routeEntities.Count; k++)
-                    {
-                        ObjectId oid = routeEntities[k];
-                        if (!oid.IsValid || oid.IsErased) continue;
-                        BlockReference brChk = trDel.GetObject(oid, OpenMode.ForRead) as BlockReference;
-                        if (brChk != null)
-                        {
-                            string bn = GetEffectiveBlockName(brChk, trDel).ToUpperInvariant();
-                            if (bn.Contains("DAUNOIREN") || bn.Contains("DAUNOIRUOTGA") || bn.Contains("DAUNOIHOP") || bn.Contains("NOIGIAM") || bn.Contains("NOICUNGRUOTGA") || bn.Contains("NOIFMC")) continue;
-                            if (bn.StartsWith("NTT_ONGCUNGLIEN_") || bn.StartsWith("NTT_RUOTGALIEN_"))
-                                tempBtrsToPurge.Add(brChk.BlockTableRecord);
-                        }
-                        DBObject obj = trDel.GetObject(oid, OpenMode.ForWrite);
-                        if (obj != null && !obj.IsErased) obj.Erase(true);
-                    }
-                    for (int bi = 0; bi < tempBtrsToPurge.Count; bi++)
-                    {
-                        try
-                        {
-                            ObjectId btrIdDel = tempBtrsToPurge[bi];
-                            if (!btrIdDel.IsValid || btrIdDel.IsErased) continue;
-                            BlockTableRecord btrDel = trDel.GetObject(btrIdDel, OpenMode.ForRead) as BlockTableRecord;
-                            if (btrDel != null && btrDel.GetBlockReferenceIds(true, false).Count == 0)
-                            {
-                                btrDel.UpgradeOpen();
-                                btrDel.Erase(true);
-                            }
-                        }
-                        catch { }
-                    }
-                    trDel.Commit();
-                }
-
-                List<ObjectId> keptConns = new List<ObjectId>();
-                using (DocumentLock docLock = doc.LockDocument())
-                using (Transaction trKeep = db.TransactionManager.StartTransaction())
-                {
-                    for (int k = 0; k < routeEntities.Count; k++)
-                    {
-                        ObjectId oid = routeEntities[k];
-                        if (oid.IsValid && !oid.IsErased) keptConns.Add(oid);
-                    }
-                    trKeep.Commit();
-                }
-                routeEntities = keptConns;
+                routeEntities = CleanupTempRouteEntitiesAndKeepConnectors(doc, db, routeEntities);
 
                 lastRes = DrawConduitAlongPoints(
                     doc, pathPts, p, routeEntities,

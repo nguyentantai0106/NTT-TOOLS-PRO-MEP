@@ -2283,6 +2283,15 @@ namespace TaiAiAddin
         /// <summary>
         /// LỆNH QUÉT 2 ĐOẠN MÁNG KHÁC CAO ĐỘ & HIỆN BẢNG XDATA LOD 400 CHÈN PHỤ KIỆN CHỮ Z (45° / 90°)
         /// </summary>
+        [CommandMethod("NTTTMCPK")]
+        [CommandMethod("NTT_TMC_PK")]
+        public void ChangeTmcFittingStyleCommand()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            TaiAiAddin.Services.CableTrayService.ChangeSelectedTmcFittingStyle(doc);
+        }
+
         [CommandMethod("NTTTMCZ")]
         [CommandMethod("NTT_TMC_Z")]
         [CommandMethod("NTTCOZ")]
