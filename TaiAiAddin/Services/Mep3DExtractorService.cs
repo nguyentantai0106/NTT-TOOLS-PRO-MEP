@@ -1702,27 +1702,7 @@ namespace TaiAiAddin.Services
 
         public static bool TryParseElevationMm(string text, out double mmVal)
         {
-            mmVal = 0.0;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string s = text.Trim().Replace(",", ".");
-            Match m = Regex.Match(s, @"[+-]?\d+(?:\.\d+)?");
-            if (!m.Success) return false;
-            double v;
-            if (!double.TryParse(m.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out v)) return false;
-
-            string lower = s.ToLowerInvariant();
-            if (lower.Contains("mm"))
-            {
-                mmVal = v;
-                return true;
-            }
-            if (lower.Contains("m") || Math.Abs(v) < 100.0)
-            {
-                mmVal = v * 1000.0;
-                return true;
-            }
-            mmVal = v;
-            return true;
+            return CadHelper.TryParseElevationMm(text, out mmVal);
         }
 
         #endregion
@@ -1752,15 +1732,7 @@ namespace TaiAiAddin.Services
 
         private static void EnsureRegApp(Database db, Transaction tr, string appName)
         {
-            RegAppTable rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
-            if (!rat.Has(appName))
-            {
-                rat.UpgradeOpen();
-                RegAppTableRecord rec = new RegAppTableRecord();
-                rec.Name = appName;
-                rat.Add(rec);
-                tr.AddNewlyCreatedDBObject(rec, true);
-            }
+            CadHelper.EnsureRegApp(db, tr, appName);
         }
 
         private static void StampMep3DOverride(Database db, Transaction tr, Entity ent, double elevMm)

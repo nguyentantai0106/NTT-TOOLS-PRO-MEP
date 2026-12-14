@@ -282,17 +282,7 @@ namespace TaiAiAddin.Services
 
         public static void EnsureLayer(Database db, Transaction tr, string layerName, short colorIndex)
         {
-            if (db == null || tr == null || string.IsNullOrEmpty(layerName)) return;
-            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-            if (!lt.Has(layerName))
-            {
-                lt.UpgradeOpen();
-                LayerTableRecord ltr = new LayerTableRecord();
-                ltr.Name = layerName;
-                ltr.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
-                lt.Add(ltr);
-                tr.AddNewlyCreatedDBObject(ltr, true);
-            }
+            CadHelper.EnsureLayer(db, tr, layerName, colorIndex);
         }
 
         public static ObjectId EnsureBlockImported(Database targetDb, string blockName, string dwgFileName)
@@ -344,15 +334,8 @@ namespace TaiAiAddin.Services
 
             if (File.Exists(filePath))
             {
-                try
-                {
-                    using (Database sourceDb = new Database(false, true))
-                    {
-                        sourceDb.ReadDwgFile(filePath, FileOpenMode.OpenForReadAndAllShare, true, "");
-                        return targetDb.Insert(blockName, sourceDb, true);
-                    }
-                }
-                catch { }
+                ObjectId loadedId = CadHelper.EnsureBlockFromDwg(targetDb, blockName, filePath, false);
+                if (!loadedId.IsNull) return loadedId;
             }
 
             // Fallback nếu không tìm thấy file dwg

@@ -1229,15 +1229,7 @@ namespace TaiAiAddin.Services
 
         private static string GetEffectiveBlockName(Transaction tr, BlockReference br)
         {
-            if (br == null) return "";
-            try
-            {
-                ObjectId id = br.IsDynamicBlock ? br.DynamicBlockTableRecord : br.BlockTableRecord;
-                BlockTableRecord btr = tr.GetObject(id, OpenMode.ForRead, false) as BlockTableRecord;
-                if (btr != null && !string.IsNullOrEmpty(btr.Name)) return btr.Name;
-            }
-            catch { }
-            return br.Name ?? "";
+            return CadHelper.GetEffectiveBlockName(tr, br);
         }
 
         private static bool IsDuctedFcuBlockName(string bUpper)

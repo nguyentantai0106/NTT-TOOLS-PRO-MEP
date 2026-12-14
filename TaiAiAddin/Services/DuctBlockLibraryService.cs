@@ -935,56 +935,7 @@ namespace TaiAiAddin.Services
         /// </summary>
         public static ObjectId EnsureBlockLoaded(Database destDb, string fullDwgPath, string blockName)
         {
-            if (string.IsNullOrEmpty(fullDwgPath) || !File.Exists(fullDwgPath))
-            {
-                return ObjectId.Null;
-            }
-
-            using (Transaction tr = destDb.TransactionManager.StartTransaction())
-            {
-                BlockTable bt = (BlockTable)tr.GetObject(destDb.BlockTableId, OpenMode.ForRead);
-                if (bt.Has(blockName))
-                {
-                    ObjectId existing = bt[blockName];
-                    tr.Commit();
-                    return existing;
-                }
-                tr.Commit();
-            }
-
-            ObjectId importedId = ObjectId.Null;
-            using (Database sourceDb = new Database(false, true))
-            {
-                sourceDb.ReadDwgFile(fullDwgPath, FileOpenMode.OpenForReadAndAllShare, true, "");
-                sourceDb.CloseInput(true);
-                ObjectId existingSrcId = ObjectId.Null;
-                using (Transaction trSrc = sourceDb.TransactionManager.StartTransaction())
-                {
-                    BlockTable btSrc = (BlockTable)trSrc.GetObject(sourceDb.BlockTableId, OpenMode.ForRead);
-                    if (btSrc.Has(blockName)) existingSrcId = btSrc[blockName];
-                    trSrc.Commit();
-                }
-
-                if (existingSrcId != ObjectId.Null)
-                {
-                    ObjectIdCollection ids = new ObjectIdCollection();
-                    ids.Add(existingSrcId);
-                    IdMapping map = new IdMapping();
-                    sourceDb.WblockCloneObjects(ids, destDb.BlockTableId, map, DuplicateRecordCloning.Ignore, false);
-                    using (Transaction trDest = destDb.TransactionManager.StartTransaction())
-                    {
-                        BlockTable btDest = (BlockTable)trDest.GetObject(destDb.BlockTableId, OpenMode.ForRead);
-                        if (btDest.Has(blockName)) importedId = btDest[blockName];
-                        trDest.Commit();
-                    }
-                }
-                else
-                {
-                    importedId = destDb.Insert(blockName, sourceDb, true);
-                }
-            }
-
-            return importedId;
+            return CadHelper.EnsureBlockFromDwg(destDb, blockName, fullDwgPath, false);
         }
 
         /// <summary>

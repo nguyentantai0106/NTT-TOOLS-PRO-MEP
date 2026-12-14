@@ -427,16 +427,7 @@ namespace TaiAiAddin.Services
 
         private static void EnsureLayer(Database db, Transaction tr, string layerName, short colorIndex)
         {
-            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-            if (!lt.Has(layerName))
-            {
-                lt.UpgradeOpen();
-                LayerTableRecord ltr = new LayerTableRecord();
-                ltr.Name = layerName;
-                ltr.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
-                lt.Add(ltr);
-                tr.AddNewlyCreatedDBObject(ltr, true);
-            }
+            CadHelper.EnsureLayer(db, tr, layerName, colorIndex);
         }
 
         private static void EnsureAllConduitLayers(Database db, Transaction tr)
@@ -453,15 +444,7 @@ namespace TaiAiAddin.Services
 
         private static void EnsureRegApp(Database db, Transaction tr, string appName)
         {
-            RegAppTable rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
-            if (!rat.Has(appName))
-            {
-                rat.UpgradeOpen();
-                RegAppTableRecord ratr = new RegAppTableRecord();
-                ratr.Name = appName;
-                rat.Add(ratr);
-                tr.AddNewlyCreatedDBObject(ratr, true);
-            }
+            CadHelper.EnsureRegApp(db, tr, appName);
         }
 
         private static string _currentRouteId = null;

@@ -236,17 +236,7 @@ namespace TaiAiAddin.Services
 
         public static void EnsureLayer(Database db, Transaction tr, string layerName, short colorIndex)
         {
-            if (db == null || tr == null || string.IsNullOrEmpty(layerName)) return;
-            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-            if (!lt.Has(layerName))
-            {
-                lt.UpgradeOpen();
-                LayerTableRecord ltr = new LayerTableRecord();
-                ltr.Name = layerName;
-                ltr.Color = Color.FromColorIndex(ColorMethod.ByAci, colorIndex);
-                lt.Add(ltr);
-                tr.AddNewlyCreatedDBObject(ltr, true);
-            }
+            CadHelper.EnsureLayer(db, tr, layerName, colorIndex);
         }
 
         public static ObjectId EnsureBlockImported(Database targetDb, string blockName, string dwgFileName)
@@ -294,44 +284,8 @@ namespace TaiAiAddin.Services
 
             if (File.Exists(filePath))
             {
-                try
-                {
-                    using (Database sourceDb = new Database(false, true))
-                    {
-                        sourceDb.ReadDwgFile(filePath, FileOpenMode.OpenForReadAndAllShare, true, "");
-                        sourceDb.CloseInput(true);
-
-                        ObjectId existingSrcBtr = ObjectId.Null;
-                        using (Transaction trSrc = sourceDb.TransactionManager.StartTransaction())
-                        {
-                            BlockTable btSrc = (BlockTable)trSrc.GetObject(sourceDb.BlockTableId, OpenMode.ForRead);
-                            if (btSrc.Has(blockName)) existingSrcBtr = btSrc[blockName];
-                            trSrc.Commit();
-                        }
-
-                        if (!existingSrcBtr.IsNull)
-                        {
-                            ObjectIdCollection ids = new ObjectIdCollection();
-                            ids.Add(existingSrcBtr);
-                            IdMapping idMap = new IdMapping();
-                            sourceDb.WblockCloneObjects(ids, targetDb.BlockTableId, idMap, DuplicateRecordCloning.Ignore, false);
-                            using (Transaction trDest = targetDb.TransactionManager.StartTransaction())
-                            {
-                                BlockTable btDest = (BlockTable)trDest.GetObject(targetDb.BlockTableId, OpenMode.ForRead);
-                                ObjectId resId = btDest.Has(blockName) ? btDest[blockName] : ObjectId.Null;
-                                trDest.Commit();
-                                return resId;
-                            }
-                        }
-
-                        return targetDb.Insert(blockName, sourceDb, true);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Editor edErr = Application.DocumentManager.MdiActiveDocument != null ? Application.DocumentManager.MdiActiveDocument.Editor : null;
-                    if (edErr != null) edErr.WriteMessage(string.Format("\n[CTN LỖI NẠP BLOCK] {0}: {1}", filePath, ex.Message));
-                }
+                ObjectId loadedId = CadHelper.EnsureBlockFromDwg(targetDb, blockName, filePath, false);
+                if (!loadedId.IsNull) return loadedId;
             }
 
             Editor edMiss = Application.DocumentManager.MdiActiveDocument != null ? Application.DocumentManager.MdiActiveDocument.Editor : null;

@@ -326,18 +326,7 @@ namespace TaiAiAddin.Services
 
         private static void EnsureLayer(Database db, Transaction tr, string name, short aci)
         {
-            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-            if (!lt.Has(name))
-            {
-                lt.UpgradeOpen();
-                LayerTableRecord ltr = new LayerTableRecord
-                {
-                    Name = name,
-                    Color = Color.FromColorIndex(ColorMethod.ByAci, aci)
-                };
-                lt.Add(ltr);
-                tr.AddNewlyCreatedDBObject(ltr, true);
-            }
+            CadHelper.EnsureLayer(db, tr, name, aci);
         }
 
         private static void StampCableXData(
