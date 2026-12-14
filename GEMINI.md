@@ -119,4 +119,17 @@ Khi phỏng vấn thu thập thông tin đạt ngưỡng $\ge 85\%$, AI đối c
 >    - Chuyển giai đoạn tác vụ hoặc phát sinh cảnh báo kỹ thuật.
 >    -> AI **BẮT BUỘC PHẢI TỰ ĐỘNG CẬP NHẬT NGAY LẬP TỨC** vào bảng `live_project_dashboard.md` để kỹ sư luôn luôn nhìn thấy những thay đổi mới nhất theo thời gian thực.
 
+---
+
+## 8. Cổng Bắt Buộc Scan Ảnh Duyệt 100% Cho Mọi Phụ Kiện & Phần Cập Nhật (Zero-Skip Visual Gate)
+
+> [!CAUTION]
+> **RULE CỨNG — KHÔNG NGOẠI LỆ (ÁP DỤNG CHO CẢ TẠO MỚI LẪN SỬA / CẬP NHẬT):**
+> 1. **Mọi thay đổi liên quan đến hình học CAD 2D/3D, phụ kiện MEP, thiết bị, trục đứng, tuyến ống/máng, mặt bích, đầu nối** (dù là tạo mới hay sửa lỗi / nâng cấp): AI **TUYỆT ĐỐI KHÔNG ĐƯỢC** bỏ qua bước xuất ảnh xem trước và tự scan ảnh trước khi trình kỹ sư duyệt.
+> 2. **Quy trình bắt buộc 3 bước trước khi chốt:**
+>    - **Xuất ảnh xem trước 2D + 3D (PNG)** mô phỏng chính xác hình học, kích thước, cổ bắt vít `>= 100mm`, miệng nối, hướng xoay và độ khít `0.00mm` giữa các phần nối nhau (nhúng vào `live_project_dashboard.md` hoặc gửi trực tiếp trong Artifact).
+>    - **AI tự dùng `read_file` scan trực quan ảnh vừa xuất** để tự bắt lỗi hở khe, lệch tâm, sai hướng, thiếu co/bích trước khi trình kỹ sư.
+>    - **Chỉ biên dịch / chốt hoàn tất khi kỹ sư đã xem ảnh và xác nhận duyệt.**
+
+
 

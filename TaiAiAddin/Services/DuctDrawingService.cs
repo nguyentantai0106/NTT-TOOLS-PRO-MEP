@@ -330,6 +330,11 @@ namespace TaiAiAddin.Services
             }
 
             DuctDesignConfig prevCfg = cfg.Clone();
+            bool hasPendingRiserExit = false;
+            ObjectId pendingRiserShaftId = ObjectId.Null;
+            double pendingRiserSgnZ = 1.0;
+            double pendingRiserEl1 = 0.0;
+            double pendingRiserZStart = 0.0;
 
             while (true)
             {
@@ -355,6 +360,69 @@ namespace TaiAiAddin.Services
                         else
                         {
                             ed.WriteMessage("\n[VOG] Không còn đoạn nào để hoàn tác.");
+                        }
+                        continue;
+                    }
+                    if (kw == "R")
+                    {
+                        double el1Mm = cfg.BopElevationMm;
+                        double defEl2 = el1Mm + 3300.0;
+                        PromptStringOptions elOpt = new PromptStringOptions(string.Format(
+                            "\n[VOG TRỤC ĐỨNG] Nhập cao độ đích EL2 (VD: 6.5, +6.50m, 0.5 hoặc 6500 | Hiện tại +{0:0.##}m) <{1:0.##}m>: ",
+                            el1Mm / 1000.0, defEl2 / 1000.0));
+                        elOpt.AllowSpaces = false;
+                        PromptResult elRes = ed.GetString(elOpt);
+                        if (elRes.Status == PromptStatus.Cancel) continue;
+                        double el2Mm = defEl2;
+                        string rawEl = (elRes.Status == PromptStatus.OK && elRes.StringResult != null) ? elRes.StringResult.Trim() : "";
+                        if (!string.IsNullOrEmpty(rawEl))
+                        {
+                            double parsedEl2;
+                            if (!CadHelper.TryParseElevationMm(rawEl, out parsedEl2))
+                            {
+                                ed.WriteMessage(string.Format("\n  [Cảnh báo] Không đọc được cao độ '{0}'.", rawEl));
+                                continue;
+                            }
+                            el2Mm = parsedEl2;
+                        }
+                        if (Math.Abs(el2Mm - el1Mm) < 50.0)
+                        {
+                            ed.WriteMessage("\n  [Cảnh báo] Cao độ đích EL2 trùng cao độ hiện tại (chênh < 50mm).");
+                            continue;
+                        }
+
+                        Point3d nextRiserPt;
+                        List<ObjectId> riserIds;
+                        ObjectId riserShaftId;
+                        double riserZStart;
+                        Vector3d rDir = prevDir.HasValue ? prevDir.Value : Vector3d.XAxis;
+                        if (InsertDuctVerticalRiserRun(doc, db, currentPt, rDir, cfg, el1Mm, el2Mm, prevDir.HasValue, false, out nextRiserPt, out riserIds, out riserShaftId, out riserZStart))
+                        {
+                            history.Add(new PlacedSegmentRecord
+                            {
+                                StartPt = currentPt,
+                                EndPt = nextRiserPt,
+                                Dir = rDir,
+                                ConfigSnapshot = cfg.Clone(),
+                                ElbowIds = riserIds,
+                                StraightIds = new List<ObjectId>()
+                            });
+                            cfg.BopElevationMm = el2Mm;
+                            ActiveConfig = cfg.Clone();
+                            currentPt = nextRiserPt;
+                            prevCfg = cfg.Clone();
+                            prevDir = null;
+                            hasPendingRiserExit = !riserShaftId.IsNull;
+                            pendingRiserShaftId = riserShaftId;
+                            pendingRiserSgnZ = (el2Mm >= el1Mm) ? 1.0 : -1.0;
+                            pendingRiserEl1 = el1Mm;
+                            pendingRiserZStart = riserZStart;
+                            ed.WriteMessage(string.Format(
+                                "\n[VOG TRỤC ĐỨNG] Đã chèn {0} {1} {2} (EL +{3:0.##}m -> +{4:0.##}m | H={5:0}mm). Kéo tiếp ở EL mới (tự chèn Co đứng đầu ra) hoặc ENTER/ESC xong!\n",
+                                el2Mm > el1Mm ? "Co LÊN + Trục đứng" : "Co XUỐNG + Trục đứng",
+                                SmacnaStandards.GetSystemCode(cfg.SystemType),
+                                cfg.GetSizeText(),
+                                el1Mm / 1000.0, el2Mm / 1000.0, Math.Abs(el2Mm - el1Mm)));
                         }
                         continue;
                     }
@@ -483,6 +551,27 @@ namespace TaiAiAddin.Services
                     vogStartSnap = null;
                 }
 
+                // Nếu vừa đi trục đứng [R] và giờ kéo tiếp ống ngang ở EL2 -> tự chèn Co đứng 90° đầu ra (VERT_ELBOW90 dùng BlkVertNode sạch 2D) + bắt khít 0.00mm mép ô chữ X!
+                bool insertExitVertElbow = false;
+                double exitVertSb = 0.0;
+                if (hasPendingRiserExit)
+                {
+                    bool isRndEx = (cfg.Shape == DuctShape.Round);
+                    double pHEx = Math.Max(80.0, isRndEx ? cfg.DiameterMm : cfg.HeightMm);
+                    double rInEx = Math.Max(60.0, pHEx * 0.25);
+                    double rMidEx = rInEx + pHEx * 0.5;
+                    double totDzEx = Math.Abs(cfg.BopElevationMm - pendingRiserEl1);
+                    exitVertSb = Math.Min(rMidEx, totDzEx * 0.45);
+                    double halfBox2D = pHEx * 0.5;
+                    if (dist > halfBox2D + 20.0)
+                    {
+                        insertExitVertElbow = true;
+                        segStart = currentPt + newDir * halfBox2D;
+                        DuctBlockLibraryService.EnsureBlockLoaded(db, DuctBlockLibraryService.GetDuctDwgPath(DuctBlockLibraryService.BlkVertNode), DuctBlockLibraryService.BlkVertNode);
+                    }
+                    hasPendingRiserExit = false;
+                }
+
                 // Preload Block Co vuông hướng dòng đúng cỡ W TRƯỚC Transaction (chống eWrongDatabase)
                 if (cfg.Shape == DuctShape.Rectangular && cfg.ElbowStyle == DuctElbowStyle.SquareVanes)
                 {
@@ -495,6 +584,93 @@ namespace TaiAiAddin.Services
                 {
                     using (Transaction tr = db.TransactionManager.StartTransaction())
                     {
+                        if (insertExitVertElbow)
+                        {
+                            BlockTable btEx = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                            BlockTableRecord msEx = (BlockTableRecord)tr.GetObject(btEx[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                            bool isRndEx = (cfg.Shape == DuctShape.Round);
+                            double pHEx = Math.Max(80.0, isRndEx ? cfg.DiameterMm : cfg.HeightMm);
+                            double rInEx = Math.Max(100.0, pHEx * 0.35);
+                            double rMidEx = rInEx + pHEx * 0.5;
+                            string sysLayerEx = SmacnaStandards.GetSystemLayerName(cfg.SystemType);
+                            string sysCodeEx = SmacnaStandards.GetSystemCode(cfg.SystemType);
+                            double gaugeEx = SmacnaStandards.GetSheetThicknessMm(Math.Max(planW, pHEx));
+
+                            // 1. Cắt ngắn thân trục đứng (RISER) đúng tới cổng P1 của Co đứng đầu ra EL2 = (EL2 + H/2) - sgnZ * vSb
+                            if (pendingRiserShaftId.IsValid && !pendingRiserShaftId.IsErased)
+                            {
+                                BlockReference brShaft = tr.GetObject(pendingRiserShaftId, OpenMode.ForWrite, false) as BlockReference;
+                                if (brShaft != null)
+                                {
+                                    DuctMetadata oldRMeta = DuctMetadata.ReadFromEntity(brShaft);
+                                    if (oldRMeta != null)
+                                    {
+                                        double zPort2 = (cfg.BopElevationMm + pHEx * 0.5) - pendingRiserSgnZ * exitVertSb;
+                                        double newShaftLen = Math.Abs(zPort2 - pendingRiserZStart);
+                                        if (newShaftLen >= 10.0)
+                                        {
+                                            oldRMeta.BopMm = Math.Min(pendingRiserZStart, zPort2);
+                                            oldRMeta.LengthMm = newShaftLen;
+                                            double newArea = isRndEx
+                                                ? (Math.PI * (planW / 1000.0) * (newShaftLen / 1000.0))
+                                                : SmacnaStandards.CalcRectAreaM2(planW, pHEx, newShaftLen);
+                                            oldRMeta.AreaM2 = newArea;
+                                            oldRMeta.InsulAreaM2 = cfg.HasInsulation ? newArea : 0.0;
+                                            DuctMetadata.AttachToEntity(tr, db, brShaft, oldRMeta);
+                                        }
+                                        else
+                                        {
+                                            brShaft.Erase(true);
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Chèn nút dữ liệu Co đứng 90° đầu ra (BlkVertNode sạch nét trên 2D, dựng đủ Co đứng 90° trên BIM 3D)
+                            string vNodeBlk2 = btEx.Has(DuctBlockLibraryService.BlkVertNode)
+                                ? DuctBlockLibraryService.BlkVertNode
+                                : DuctBlockLibraryService.BlkRiserShaft;
+                            if (btEx.Has(vNodeBlk2))
+                            {
+                                BlockReference brV2 = new BlockReference(currentPt, btEx[vNodeBlk2]);
+                                brV2.Rotation = Math.Atan2(newDir.Y, newDir.X);
+                                brV2.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                                brV2.Layer = sysLayerEx;
+                                msEx.AppendEntity(brV2);
+                                tr.AddNewlyCreatedDBObject(brV2, true);
+                                elbowIds.Add(brV2.ObjectId);
+
+                                double arcLen2 = Math.PI * 0.5 * rMidEx;
+                                double area2 = isRndEx
+                                    ? (Math.PI * (planW / 1000.0) * (arcLen2 / 1000.0))
+                                    : SmacnaStandards.CalcRectAreaM2(planW, pHEx, arcLen2);
+                                DuctMetadata v2Meta = new DuctMetadata
+                                {
+                                    PartType = "VERT_ELBOW90",
+                                    SystemCode = sysCodeEx,
+                                    Shape = isRndEx ? "ROUND" : "RECT",
+                                    W1 = planW,
+                                    H1 = pHEx,
+                                    W2 = planW,
+                                    H2 = pHEx,
+                                    LengthMm = exitVertSb,
+                                    AngleDeg = 90.0,
+                                    Flange = cfg.FlangeType.ToString(),
+                                    BopMm = cfg.BopElevationMm,
+                                    AreaM2 = area2,
+                                    InsulAreaM2 = cfg.HasInsulation ? area2 : 0.0,
+                                    GaugeMm = gaugeEx
+                                };
+                                DuctMetadata.AttachToEntity(tr, db, brV2, v2Meta);
+                                bool useSq2 = (cfg.ElbowStyle == DuctElbowStyle.SquareVanes);
+                                string slopePayload2 = string.Format(CultureInfo.InvariantCulture,
+                                    "0|0|{0:0.####}|{1:0.####}|{2:0.####}|0|{3:0.##}|{4}",
+                                    pendingRiserSgnZ, newDir.X, newDir.Y, rInEx, useSq2 ? "SQ" : "RAD");
+                                AttachSlopeZData(tr, db, brV2, slopePayload2);
+                            }
+                            pendingRiserShaftId = ObjectId.Null;
+                        }
+
                         if (startShoeSpec != null)
                         {
                             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
@@ -1161,6 +1337,425 @@ namespace TaiAiAddin.Services
             }
 
             ed.WriteMessage(string.Format("\n[NTT VPK] Đã chèn Block '{0}' ({1} {2}).\n", blockName, SmacnaStandards.GetSystemCode(cfg.SystemType), cfg.GetSizeText()));
+        }
+
+        /// <summary>
+        /// Lệnh VOGD: Vẽ Ống Gió Trục Đứng (hỗ trợ cả Co đứng Lên/Xuống nối từ ống ngang lẫn Trục đứng thông tầng độc lập cho ống vuông W×H & ống tròn ØD).
+        /// Đồng bộ 100% BIM 3D Studio & BOQOG.
+        /// </summary>
+        public static void ExecuteVerticalDuctRiser()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
+
+            DuctBlockLibraryService.EnsureDuctLayers(db);
+            DuctBlockLibraryService.PreloadCoreDuctBlocks(db);
+            DuctDesignConfig cfg = ActiveConfig != null ? ActiveConfig.Clone() : new DuctDesignConfig();
+            bool elbowMode = true;
+            bool addLabel = true;
+
+            Point3d pickPt = Point3d.Origin;
+            while (true)
+            {
+                string modeLabel = elbowMode ? "Co đứng Lên/Xuống" : "Trục đứng thông tầng";
+                PromptPointOptions ppo = new PromptPointOptions(string.Format(
+                    "\n[VOGD {0} {1} | {2} | Nhãn:{3}] Chọn đầu ống gió ngang hoặc điểm đặt trục đứng [W/H/D/S/E/M-Chế độ/N-Nhãn]: ",
+                    SmacnaStandards.GetSystemCode(cfg.SystemType),
+                    cfg.GetSizeText(),
+                    modeLabel,
+                    addLabel ? "BẬT" : "TẮT"));
+                ppo.Keywords.Add("W", "W", "W-Rộng");
+                ppo.Keywords.Add("H", "H", "H-Cao");
+                ppo.Keywords.Add("D", "D", "D-Tròn");
+                ppo.Keywords.Add("S", "S", "S-Hệ");
+                ppo.Keywords.Add("E", "E", "E-BOP");
+                ppo.Keywords.Add("M", "M", "M-Chế độ");
+                ppo.Keywords.Add("N", "N", "N-Nhãn");
+                ppo.AllowNone = true;
+
+                PromptPointResult ppr = ed.GetPoint(ppo);
+                if (ppr.Status == PromptStatus.Keyword)
+                {
+                    string kw = (ppr.StringResult ?? "").ToUpperInvariant();
+                    if (kw == "M")
+                    {
+                        elbowMode = !elbowMode;
+                        ed.WriteMessage(string.Format("\n[VOGD] Đã chuyển chế độ sang: {0}.", elbowMode ? "Co đứng Lên/Xuống (nối từ ống ngang)" : "Trục đứng thông tầng độc lập"));
+                    }
+                    else if (kw == "N")
+                    {
+                        addLabel = !addLabel;
+                        ed.WriteMessage(string.Format("\n[VOGD] Ghi nhãn Text 2D: {0}.", addLabel ? "BẬT" : "TẮT"));
+                    }
+                    else
+                    {
+                        HandleConfigKeyword(ed, cfg, kw);
+                        ActiveConfig = cfg.Clone();
+                    }
+                    continue;
+                }
+                if (ppr.Status != PromptStatus.OK) return;
+                pickPt = ppr.Value.TransformBy(ed.CurrentUserCoordinateSystem);
+                break;
+            }
+
+            // Tự động hút thông số & hướng nếu pick gần đầu/thân ống gió ngang hiện hữu
+            Vector3d ductDir = Vector3d.XAxis;
+            Point3d placePt = pickPt;
+            bool snappedDuct = TrySnapNearestDuctForRiser(db, pickPt, cfg, out placePt, out ductDir);
+            if (snappedDuct)
+            {
+                ed.WriteMessage(string.Format(
+                    "\n[VOGD] Đã hút ống ngang {0} {1} (EL +{2:0.##}m) -> Khớp khít đầu ống!",
+                    SmacnaStandards.GetSystemCode(cfg.SystemType), cfg.GetSizeText(), cfg.BopElevationMm / 1000.0));
+            }
+            else if (elbowMode)
+            {
+                // Nếu đặt tự do ở chế độ Co đứng -> cho chọn nhanh hướng miệng nối (hoặc Enter mặc định +X)
+                PromptPointOptions dirOpt = new PromptPointOptions("\n[VOGD] Chọn hướng chạy ống (Enter mặc định theo trục +X): ");
+                dirOpt.UseBasePoint = true;
+                dirOpt.BasePoint = placePt.TransformBy(ed.CurrentUserCoordinateSystem.Inverse());
+                dirOpt.AllowNone = true;
+                PromptPointResult dirRes = ed.GetPoint(dirOpt);
+                if (dirRes.Status == PromptStatus.OK)
+                {
+                    Point3d pDir = dirRes.Value.TransformBy(ed.CurrentUserCoordinateSystem);
+                    Vector3d v = new Vector3d(pDir.X - placePt.X, pDir.Y - placePt.Y, 0.0);
+                    if (v.Length > 10.0) ductDir = v.GetNormal();
+                }
+            }
+
+            double el1Mm = cfg.BopElevationMm;
+            double defEl2 = el1Mm + 3300.0;
+            PromptStringOptions elOpt = new PromptStringOptions(string.Format(
+                "\n[VOGD] Nhập cao độ đích EL2 (VD: 6.5, +6.50m, 0.5 hoặc 6500 | EL1=+{0:0.##}m) <{1:0.##}m>: ",
+                el1Mm / 1000.0, defEl2 / 1000.0));
+            elOpt.AllowSpaces = false;
+            PromptResult elRes = ed.GetString(elOpt);
+            if (elRes.Status == PromptStatus.Cancel) return;
+
+            double el2Mm = defEl2;
+            string rawEl = (elRes.Status == PromptStatus.OK && elRes.StringResult != null) ? elRes.StringResult.Trim() : "";
+            if (!string.IsNullOrEmpty(rawEl))
+            {
+                double parsedEl2;
+                if (!CadHelper.TryParseElevationMm(rawEl, out parsedEl2))
+                {
+                    ed.WriteMessage(string.Format("\n[VOGD] Không đọc được cao độ '{0}'.", rawEl));
+                    return;
+                }
+                el2Mm = parsedEl2;
+            }
+            if (Math.Abs(el2Mm - el1Mm) < 50.0)
+            {
+                ed.WriteMessage("\n[VOGD] Cao độ EL2 trùng EL1 (chênh < 50mm), hủy chèn.");
+                return;
+            }
+
+            Point3d nextPt;
+            List<ObjectId> created;
+            ObjectId dummyShaftId;
+            double dummyZStart;
+            if (InsertDuctVerticalRiserRun(doc, db, placePt, ductDir, cfg, el1Mm, el2Mm, elbowMode, addLabel, out nextPt, out created, out dummyShaftId, out dummyZStart))
+            {
+                ActiveConfig = cfg.Clone();
+                ed.WriteMessage(string.Format(
+                    "\n[VOGD] Đã vẽ {0} {1} {2} (EL +{3:0.##}m -> +{4:0.##}m | H={5:0}mm) — đồng bộ BIM 3D & BOQOG!\n",
+                    elbowMode ? (el2Mm > el1Mm ? "Co đứng LÊN + Trục đứng" : "Co đứng XUỐNG + Trục đứng") : "Trục đứng thông tầng",
+                    SmacnaStandards.GetSystemCode(cfg.SystemType),
+                    cfg.GetSizeText(),
+                    el1Mm / 1000.0, el2Mm / 1000.0, Math.Abs(el2Mm - el1Mm)));
+            }
+        }
+
+        private static bool TrySnapNearestDuctForRiser(Database db, Point3d pickPt, DuctDesignConfig cfg, out Point3d snapPt, out Vector3d snapDir)
+        {
+            snapPt = pickPt;
+            snapDir = Vector3d.XAxis;
+            if (db == null || cfg == null) return false;
+
+            double bestDist = 600.0;
+            bool found = false;
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId oid in ms)
+                {
+                    BlockReference br = tr.GetObject(oid, OpenMode.ForRead, false) as BlockReference;
+                    if (br == null || br.IsErased) continue;
+                    DuctMetadata meta = DuctMetadata.ReadFromEntity(br);
+                    if (meta == null) continue;
+                    if (!string.Equals(meta.PartType, "STRAIGHT", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    double len = meta.LengthMm > 10.0 ? meta.LengthMm : Math.Abs(br.ScaleFactors.X) * 1000.0;
+                    if (len < 20.0) continue;
+                    Vector3d dir = new Vector3d(Math.Cos(br.Rotation), Math.Sin(br.Rotation), 0.0).GetNormal();
+                    Point3d p0 = new Point3d(br.Position.X, br.Position.Y, 0.0);
+                    Point3d p1 = p0 + dir * len;
+
+                    double d0 = pickPt.DistanceTo(p0);
+                    double d1 = pickPt.DistanceTo(p1);
+                    double dBest = Math.Min(d0, d1);
+                    if (dBest < bestDist)
+                    {
+                        bestDist = dBest;
+                        found = true;
+                        snapPt = (d1 <= d0) ? p1 : p0;
+                        snapDir = (d1 <= d0) ? dir : -dir;
+                        cfg.SystemType = ParseSystemTypeFromCode(meta.SystemCode, cfg.SystemType);
+                        if (string.Equals(meta.Shape, "ROUND", StringComparison.OrdinalIgnoreCase))
+                        {
+                            cfg.Shape = DuctShape.Round;
+                            if (meta.W1 >= 80.0) cfg.DiameterMm = meta.W1;
+                        }
+                        else
+                        {
+                            cfg.Shape = DuctShape.Rectangular;
+                            if (meta.W1 >= 100.0) cfg.WidthMm = meta.W1;
+                            if (meta.H1 >= 80.0) cfg.HeightMm = meta.H1;
+                        }
+                        cfg.BopElevationMm = meta.BopMm;
+                    }
+                }
+                tr.Commit();
+            }
+            return found;
+        }
+
+        private static DuctSystemType ParseSystemTypeFromCode(string sysCode, DuctSystemType fallback)
+        {
+            string s = (sysCode ?? "").Trim().ToUpperInvariant();
+            if (s == "SA") return DuctSystemType.SA;
+            if (s == "RA") return DuctSystemType.RA;
+            if (s == "FA") return DuctSystemType.FA;
+            if (s == "EA") return DuctSystemType.EA;
+            if (s == "SEA") return DuctSystemType.SEA;
+            return fallback;
+        }
+
+        private static bool InsertDuctVerticalRiserRun(
+            Document doc,
+            Database db,
+            Point3d startPtWcs,
+            Vector3d horizDirWcs,
+            DuctDesignConfig cfg,
+            double el1Mm,
+            double el2Mm,
+            bool includeVerticalElbow,
+            bool addLabel,
+            out Point3d nextOriginWcs,
+            out List<ObjectId> createdIds,
+            out ObjectId riserShaftId,
+            out double outZStart)
+        {
+            nextOriginWcs = startPtWcs;
+            createdIds = new List<ObjectId>();
+            riserShaftId = ObjectId.Null;
+            outZStart = el1Mm;
+            if (doc == null || db == null || cfg == null) return false;
+
+            bool isRound = (cfg.Shape == DuctShape.Round);
+            double planW = Math.Max(100.0, cfg.ActivePlanWidthMm);
+            double planH = Math.Max(80.0, isRound ? cfg.DiameterMm : cfg.HeightMm);
+            double dzTotal = Math.Abs(el2Mm - el1Mm);
+            if (dzTotal < 50.0) return false;
+            double sgnZ = (el2Mm >= el1Mm) ? 1.0 : -1.0;
+
+            Vector3d hDir = new Vector3d(horizDirWcs.X, horizDirWcs.Y, 0.0);
+            if (hDir.Length < 1e-4) hDir = Vector3d.XAxis;
+            hDir = hDir.GetNormal();
+            double rot = Math.Atan2(hDir.Y, hDir.X);
+
+            string riserBlkName = isRound ? DuctBlockLibraryService.BlkRiserRound : DuctBlockLibraryService.BlkRiserShaft;
+            string riserDwgPath = DuctBlockLibraryService.GetDuctDwgPath(riserBlkName);
+            DuctBlockLibraryService.EnsureBlockLoaded(db, riserDwgPath, riserBlkName);
+            if (includeVerticalElbow)
+            {
+                DuctBlockLibraryService.EnsureBlockLoaded(db, DuctBlockLibraryService.GetDuctDwgPath(DuctBlockLibraryService.BlkVertNode), DuctBlockLibraryService.BlkVertNode);
+            }
+
+            double rInVert = Math.Max(60.0, planH * 0.25);
+            double rMidVert = rInVert + planH * 0.5;
+            double vSb = includeVerticalElbow ? Math.Min(rMidVert, dzTotal * 0.45) : 0.0;
+
+            // Đặt tâm ô chữ X (H x W) cách đầu ống ngang đúng H/2 để 2D ghép khít 0.00mm không có 2 ô cổ thừa!
+            Point3d shaftPt = includeVerticalElbow
+                ? new Point3d(startPtWcs.X + hDir.X * (planH * 0.5), startPtWcs.Y + hDir.Y * (planH * 0.5), 0.0)
+                : new Point3d(startPtWcs.X, startPtWcs.Y, 0.0);
+            nextOriginWcs = shaftPt;
+
+            string sysLayer = SmacnaStandards.GetSystemLayerName(cfg.SystemType);
+            string sysCode = SmacnaStandards.GetSystemCode(cfg.SystemType);
+            double gaugeMm = SmacnaStandards.GetSheetThicknessMm(Math.Max(planW, planH));
+
+            using (DocumentLock dl = doc.LockDocument())
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                CadHelper.EnsureLayer(db, tr, sysLayer, SmacnaStandards.GetSystemColorIndex(cfg.SystemType));
+                CadHelper.EnsureLayer(db, tr, "M-HVAC-TEXT", 7);
+
+                BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+
+                // 1. Nút dữ liệu Co đứng 90° (BlkVertNode sạch nét trên 2D, dựng đủ Co đứng 90° khít 0.00mm trên BIM 3D)
+                string vNodeBlk = bt.Has(DuctBlockLibraryService.BlkVertNode)
+                    ? DuctBlockLibraryService.BlkVertNode
+                    : DuctBlockLibraryService.BlkRiserShaft;
+                if (includeVerticalElbow && bt.Has(vNodeBlk))
+                {
+                    BlockReference brV = new BlockReference(shaftPt, bt[vNodeBlk]);
+                    brV.Rotation = rot;
+                    brV.ScaleFactors = new Scale3d(1.0, 1.0, 1.0);
+                    brV.Layer = sysLayer;
+                    ms.AppendEntity(brV);
+                    tr.AddNewlyCreatedDBObject(brV, true);
+                    createdIds.Add(brV.ObjectId);
+
+                    double elbowArcLen = Math.PI * 0.5 * rMidVert;
+                    double elbowArea = isRound
+                        ? (Math.PI * (planW / 1000.0) * (elbowArcLen / 1000.0))
+                        : SmacnaStandards.CalcRectAreaM2(planW, planH, elbowArcLen);
+                    DuctMetadata vMeta = new DuctMetadata
+                    {
+                        PartType = "VERT_ELBOW90",
+                        SystemCode = sysCode,
+                        Shape = isRound ? "ROUND" : "RECT",
+                        W1 = planW,
+                        H1 = planH,
+                        W2 = planW,
+                        H2 = planH,
+                        LengthMm = vSb,
+                        AngleDeg = 90.0,
+                        Flange = cfg.FlangeType.ToString(),
+                        BopMm = el1Mm,
+                        AreaM2 = elbowArea,
+                        InsulAreaM2 = cfg.HasInsulation ? elbowArea : 0.0,
+                        GaugeMm = gaugeMm
+                    };
+                    DuctMetadata.AttachToEntity(tr, db, brV, vMeta);
+                    bool useSq = (cfg.ElbowStyle == DuctElbowStyle.SquareVanes);
+                    string slopePayload = string.Format(CultureInfo.InvariantCulture,
+                        "{0:0.####}|{1:0.####}|0|0|0|{2:0.####}|{3:0.##}|{4}",
+                        hDir.X, hDir.Y, sgnZ, rInVert, useSq ? "SQ" : "RAD");
+                    AttachSlopeZData(tr, db, brV, slopePayload);
+                }
+
+                // 2. Thân ống gió trục đứng (RISER) — khớp khít 0.00mm vào cổng P2 của Co đứng (tâm ống el1 + H/2 + sgnZ * vSb)
+                double zStart = includeVerticalElbow ? ((el1Mm + planH * 0.5) + sgnZ * vSb) : el1Mm;
+                double zEnd = includeVerticalElbow ? (el2Mm + planH * 0.5) : el2Mm;
+                outZStart = zStart;
+                double shaftLen = Math.Abs(zEnd - zStart);
+                if (shaftLen >= 25.0 && bt.Has(riserBlkName))
+                {
+                    BlockReference brR = new BlockReference(shaftPt, bt[riserBlkName]);
+                    brR.Rotation = rot;
+                    brR.ScaleFactors = isRound
+                        ? new Scale3d(planW / 1000.0, planW / 1000.0, 1.0)
+                        : new Scale3d(planH / 1000.0, planW / 1000.0, 1.0);
+                    brR.Layer = sysLayer;
+                    ms.AppendEntity(brR);
+                    tr.AddNewlyCreatedDBObject(brR, true);
+                    createdIds.Add(brR.ObjectId);
+                    riserShaftId = brR.ObjectId;
+
+                    double shaftArea = isRound
+                        ? (Math.PI * (planW / 1000.0) * (shaftLen / 1000.0))
+                        : SmacnaStandards.CalcRectAreaM2(planW, planH, shaftLen);
+                    DuctMetadata rMeta = new DuctMetadata
+                    {
+                        PartType = "RISER",
+                        SystemCode = sysCode,
+                        Shape = isRound ? "ROUND" : "RECT",
+                        W1 = isRound ? planW : planH,
+                        H1 = planW,
+                        W2 = isRound ? planW : planH,
+                        H2 = planW,
+                        LengthMm = shaftLen,
+                        Flange = cfg.FlangeType.ToString(),
+                        BopMm = Math.Min(zStart, zEnd),
+                        AreaM2 = shaftArea,
+                        InsulAreaM2 = cfg.HasInsulation ? shaftArea : 0.0,
+                        GaugeMm = gaugeMm
+                    };
+                    DuctMetadata.AttachToEntity(tr, db, brR, rMeta);
+                }
+
+                // 3. Nhãn Text cao độ 2D (tùy chọn)
+                if (addLabel)
+                {
+                    Vector3d nLeft = new Vector3d(-hDir.Y, hDir.X, 0.0);
+                    Point3d txtPos = shaftPt + nLeft * (planW * 0.6 + 120.0);
+                    MText mt = new MText();
+                    mt.SetDatabaseDefaults();
+                    mt.Layer = "M-HVAC-TEXT";
+                    mt.Location = txtPos;
+                    mt.TextHeight = 150.0;
+                    mt.Attachment = AttachmentPoint.MiddleLeft;
+                    mt.Contents = string.Format(CultureInfo.InvariantCulture,
+                        "{0} {1} ({2})\nEL +{3:0.00}m -> +{4:0.00}m",
+                        sysCode, cfg.GetSizeText(),
+                        sgnZ > 0 ? "LÊN" : "XUỐNG",
+                        el1Mm / 1000.0, el2Mm / 1000.0);
+                    ms.AppendEntity(mt);
+                    tr.AddNewlyCreatedDBObject(mt, true);
+                    createdIds.Add(mt.ObjectId);
+                }
+
+                tr.Commit();
+            }
+            return createdIds.Count > 0;
+        }
+
+        /// <summary>
+        /// Nút hút cao độ & kích thước ống gió hiện hữu (Eyedropper 💧) từ Palette vào ActiveConfig.
+        /// </summary>
+        public static bool PickDuctElevationAndSize(Document doc, DuctDesignConfig cfg, out string summary)
+        {
+            summary = "";
+            if (doc == null || cfg == null) return false;
+            Editor ed = doc.Editor;
+            Database db = doc.Database;
+
+            PromptEntityOptions peo = new PromptEntityOptions("\n[HÚT CAO ĐỘ ỐNG GIÓ] Chọn 1 đoạn ống gió hiện hữu trên bản vẽ: ");
+            peo.SetRejectMessage("\nChỉ chọn Block ống gió SMACNA!");
+            peo.AddAllowedClass(typeof(BlockReference), false);
+            PromptEntityResult per = ed.GetEntity(peo);
+            if (per.Status != PromptStatus.OK) return false;
+
+            using (DocumentLock dl = doc.LockDocument())
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                BlockReference br = tr.GetObject(per.ObjectId, OpenMode.ForRead, false) as BlockReference;
+                if (br == null) { tr.Commit(); return false; }
+                DuctMetadata meta = DuctMetadata.ReadFromEntity(br);
+                if (meta == null)
+                {
+                    ed.WriteMessage("\n[HÚT CAO ĐỘ] Block được chọn chưa có XData ống gió SMACNA.\n");
+                    tr.Commit();
+                    return false;
+                }
+                cfg.SystemType = ParseSystemTypeFromCode(meta.SystemCode, cfg.SystemType);
+                if (string.Equals(meta.Shape, "ROUND", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.Shape = DuctShape.Round;
+                    if (meta.W1 >= 80.0) cfg.DiameterMm = meta.W1;
+                }
+                else
+                {
+                    cfg.Shape = DuctShape.Rectangular;
+                    if (meta.W1 >= 100.0) cfg.WidthMm = meta.W1;
+                    if (meta.H1 >= 80.0) cfg.HeightMm = meta.H1;
+                }
+                cfg.BopElevationMm = meta.BopMm;
+                ActiveConfig = cfg.Clone();
+                summary = string.Format("✓ Đã hút {0} {1} | EL +{2:0.00}m",
+                    SmacnaStandards.GetSystemCode(cfg.SystemType), cfg.GetSizeText(), cfg.BopElevationMm / 1000.0);
+                tr.Commit();
+                return true;
+            }
         }
 
         #endregion
@@ -2744,7 +3339,7 @@ namespace TaiAiAddin.Services
             protected override SamplerStatus Sampler(JigPrompts prompts)
             {
                 JigPromptPointOptions jppo = new JigPromptPointOptions(
-                    string.Format("\n[VOG {0} {1}] Điểm tiếp theo [W/H/D/S/J/B/E/C/I/U/X-Nắp bịt]: ",
+                    string.Format("\n[VOG {0} {1}] Điểm tiếp theo [W/H/D/S/J/B/E/C/I/L/R-Trục đứng/U/X-Nắp bịt]: ",
                         SmacnaStandards.GetSystemCode(_cfg.SystemType), _cfg.GetSizeText()));
                 jppo.UseBasePoint = true;
                 jppo.BasePoint = _startWcs;
@@ -2759,6 +3354,7 @@ namespace TaiAiAddin.Services
                 jppo.Keywords.Add("C", "C", "C-Co");
                 jppo.Keywords.Add("I", "I", "I-Bảo ôn");
                 jppo.Keywords.Add("L", "L", "L-Chia đoạn");
+                jppo.Keywords.Add("R", "R", "R-Trục đứng");
                 jppo.Keywords.Add("U", "U", "U-Undo");
                 jppo.Keywords.Add("X", "X", "X-Nắp bịt");
 

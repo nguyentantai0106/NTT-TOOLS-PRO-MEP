@@ -89,7 +89,8 @@ namespace TaiAiAddin.Services
                     if (meta == null) continue;
                     totalBlocks++;
 
-                    bool isStraight = string.Equals(meta.PartType, "STRAIGHT", StringComparison.OrdinalIgnoreCase);
+                    bool isStraight = string.Equals(meta.PartType, "STRAIGHT", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(meta.PartType, "RISER", StringComparison.OrdinalIgnoreCase);
                     bool isFlex = string.Equals(meta.PartType, "FLEX", StringComparison.OrdinalIgnoreCase);
                     bool isSheetPart = meta.AreaM2 > 0.0001 && !isFlex;
 
@@ -355,6 +356,9 @@ namespace TaiAiAddin.Services
             {
                 case "ELBOW90": return "Co gió 90°";
                 case "ELBOW45": return "Co gió 45°";
+                case "VERT_ELBOW90": return "Co đứng 90°";
+                case "VERT_ELBOW45": return "Co lơi đứng 45°";
+                case "RISER": return "Ống gió trục đứng";
                 case "REDUCER": return "Côn thu";
                 case "SHOETAP": return "Gót giày rẽ nhánh 45°";
                 case "TEE": return "Tê vuông 90°";

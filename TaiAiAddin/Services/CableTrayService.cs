@@ -971,6 +971,7 @@ namespace TaiAiAddin.Services
         {
             if (targetDb == null || string.IsNullOrEmpty(blockName)) return ObjectId.Null;
 
+            bool isTemplateBlock = blockName.StartsWith("_TPL_", StringComparison.OrdinalIgnoreCase);
             if (!forceReload)
             {
                 using (Transaction tr = targetDb.TransactionManager.StartTransaction())
@@ -981,8 +982,21 @@ namespace TaiAiAddin.Services
                         ObjectId existingId = bt[blockName];
                         if (existingId.IsValid && !existingId.IsErased)
                         {
-                            tr.Commit();
-                            return existingId;
+                            bool needDynamicReload = false;
+                            if (isTemplateBlock)
+                            {
+                                BlockTableRecord exBtr = tr.GetObject(existingId, OpenMode.ForRead, false) as BlockTableRecord;
+                                if (exBtr != null && !exBtr.IsDynamicBlock)
+                                {
+                                    needDynamicReload = true;
+                                }
+                            }
+                            if (!needDynamicReload)
+                            {
+                                tr.Commit();
+                                return existingId;
+                            }
+                            forceReload = true;
                         }
                     }
                     tr.Commit();
@@ -1011,7 +1025,11 @@ namespace TaiAiAddin.Services
                 ObjectId loadedId = CadHelper.EnsureBlockFromDwg(targetDb, blockName, filePath, forceReload);
                 if (!loadedId.IsNull)
                 {
-                    StripDynamicBlockData(targetDb, loadedId);
+                    // Tuyệt đối KHÔNG xóa ACAD_ENHANCEDBLOCK của các Block template (_TPL_*) để giữ nguyên Dynamic Properties (Width1/Height) khi bung kích thước!
+                    if (!isTemplateBlock)
+                    {
+                        StripDynamicBlockData(targetDb, loadedId);
+                    }
                     return loadedId;
                 }
             }
@@ -4458,7 +4476,11 @@ namespace TaiAiAddin.Services
                 StdColorHex = s.StdColorHex,
                 SourceElevationText = srcElev,
                 TargetElevationText = tgtElev,
-                ElevationTransitionMode = modeTag
+                ElevationTransitionMode = modeTag,
+                ElbowStyle = s.ElbowStyle,
+                RiserStyle = s.RiserStyle,
+                JunctionStyle = s.JunctionStyle,
+                HasExplicitFittingStyle = s.HasExplicitFittingStyle
             };
         }
 
@@ -5063,7 +5085,8 @@ namespace TaiAiAddin.Services
                     if (segDir.Length > 1e-4) segDir = segDir.GetNormal();
                     else segDir = Vector3d.XAxis;
 
-                    double vteeLen = 3.0 * Math.Max(40.0, p.HeightMm) + 100.0;
+                    double hClampedTd = Math.Max(40.0, p.HeightMm);
+                    double vteeLen = Math.Max(hClampedTd + 200.0, 3.0 * hClampedTd + 100.0);
                     Point3d teeCenter = new Point3d(pEnd.X + segDir.X * (vteeLen * 0.5), pEnd.Y + segDir.Y * (vteeLen * 0.5), 0.0);
                     ObjectId vteeId = InsertTmcVerticalTeeAtPoint(doc, teeCenter, segDir, p, z1Mm, hDropMm, null);
                     if (!vteeId.IsNull)
@@ -5115,10 +5138,11 @@ namespace TaiAiAddin.Services
                         if (segDir.Length > 1e-4) segDir = segDir.GetNormal();
                         else segDir = Vector3d.XAxis;
 
-                        ObjectId riserId = InsertTmcRiserAtPoint(doc, pEnd, segDir, p, isUp, z1Mm, hNewMm);
+                        double actualRiserLen;
+                        ObjectId riserId = InsertTmcRiserAtPoint(doc, pEnd, segDir, p, isUp, z1Mm, hNewMm, out actualRiserLen);
                         if (!riserId.IsNull)
                         {
-                            double riserLen = 200.0 + Math.Max(40.0, p.HeightMm);
+                            double riserLen = actualRiserLen > 50.0 ? actualRiserLen : (100.0 + Math.Max(40.0, p.HeightMm));
                             Point3d nextOrigin = new Point3d(pEnd.X + segDir.X * riserLen, pEnd.Y + segDir.Y * riserLen, 0.0);
                             p.ElevationText = FormatElevMeters(hNewMm);
                             pathPts.Clear();
@@ -5139,6 +5163,7 @@ namespace TaiAiAddin.Services
                 if (prNext.Status == PromptStatus.Keyword &&
                     string.Equals(prNext.StringResult, "Z", StringComparison.OrdinalIgnoreCase))
                 {
+                    EnsureTmcRouteFittingStyleChosen(p, ed, false);
                     double z1Mm = 3200.0;
                     double parsedZ1;
                     if (!string.IsNullOrEmpty(p.ElevationText) && TryParseElevationMm(p.ElevationText, out parsedZ1))
@@ -6237,17 +6262,21 @@ namespace TaiAiAddin.Services
             string sizedName = string.Format("NTT_Elbow_{0}_{1}_{2}x{3}{4}", dirTag, sysTag, wInt, hInt, rSuffix);
 
             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord existingBtrToRebuild = null;
+            double minTargetLen = hClamped + 100.0; // Tối thiểu 100mm cổ phẳng bắt vít theo chuẩn nhà sản xuất
             if (bt.Has(sizedName))
             {
                 ObjectId existingId = bt[sizedName];
                 if (existingId.IsValid && !existingId.IsErased)
                 {
+                    bool cacheValid = false;
                     try
                     {
                         BlockTableRecord exBtr = tr.GetObject(existingId, OpenMode.ForRead) as BlockTableRecord;
                         if (exBtr != null && !exBtr.IsErased)
                         {
-                            double maxX = 0.0;
+                            double exMinX = double.MaxValue, exMaxX = double.MinValue;
+                            double exMinY = double.MaxValue, exMaxY = double.MinValue;
                             foreach (ObjectId eid in exBtr)
                             {
                                 Entity e = tr.GetObject(eid, OpenMode.ForRead, false) as Entity;
@@ -6255,15 +6284,28 @@ namespace TaiAiAddin.Services
                                 try
                                 {
                                     Extents3d ex = e.GeometricExtents;
-                                    if (ex.MaxPoint.X > maxX) maxX = ex.MaxPoint.X;
+                                    if (ex.MinPoint.X < exMinX) exMinX = ex.MinPoint.X;
+                                    if (ex.MaxPoint.X > exMaxX) exMaxX = ex.MaxPoint.X;
+                                    if (ex.MinPoint.Y < exMinY) exMinY = ex.MinPoint.Y;
+                                    if (ex.MaxPoint.Y > exMaxY) exMaxY = ex.MaxPoint.Y;
                                 }
                                 catch { }
                             }
-                            if (maxX > 50.0) portLocalX = maxX;
+                            double cachedW = (exMaxY > exMinY) ? (exMaxY - exMinY) : 0.0;
+                            double cachedL = (exMaxX > exMinX) ? (exMaxX - exMinX) : 0.0;
+                            if (Math.Abs(cachedW - wClamped) <= 2.0 && cachedL >= minTargetLen - 2.0)
+                            {
+                                if (exMaxX > 50.0) portLocalX = exMaxX;
+                                cacheValid = true;
+                            }
+                            else
+                            {
+                                existingBtrToRebuild = exBtr;
+                            }
                         }
                     }
                     catch { }
-                    return existingId;
+                    if (cacheValid) return existingId;
                 }
             }
 
@@ -6284,12 +6326,17 @@ namespace TaiAiAddin.Services
                     {
                         if (pn.Equals("Width1", StringComparison.OrdinalIgnoreCase) ||
                             pn.Equals("Width", StringComparison.OrdinalIgnoreCase) ||
+                            pn.Equals("Distance1", StringComparison.OrdinalIgnoreCase) ||
+                            pn.Equals("Distance", StringComparison.OrdinalIgnoreCase) ||
+                            pn.Equals("W", StringComparison.OrdinalIgnoreCase) ||
                             pn.Equals("ChieuRong", StringComparison.OrdinalIgnoreCase))
                         {
                             prop.Value = wClamped;
                         }
                         else if (pn.Equals("Height", StringComparison.OrdinalIgnoreCase) ||
                                  pn.Equals("Height1", StringComparison.OrdinalIgnoreCase) ||
+                                 pn.Equals("Distance2", StringComparison.OrdinalIgnoreCase) ||
+                                 pn.Equals("H", StringComparison.OrdinalIgnoreCase) ||
                                  pn.Equals("ChieuCao", StringComparison.OrdinalIgnoreCase))
                         {
                             prop.Value = hClamped;
@@ -6297,6 +6344,7 @@ namespace TaiAiAddin.Services
                     }
                     catch { }
                 }
+                try { tempBr.RecordGraphicsModified(true); } catch { }
             }
 
             DBObjectCollection exploded = new DBObjectCollection();
@@ -6312,6 +6360,8 @@ namespace TaiAiAddin.Services
 
             double minX = double.MaxValue;
             double maxXNew = double.MinValue;
+            double minY = double.MaxValue;
+            double maxYNew = double.MinValue;
             for (int i = 0; i < exploded.Count; i++)
             {
                 Entity ent = exploded[i] as Entity;
@@ -6321,37 +6371,110 @@ namespace TaiAiAddin.Services
                     Extents3d ex = ent.GeometricExtents;
                     if (ex.MinPoint.X < minX) minX = ex.MinPoint.X;
                     if (ex.MaxPoint.X > maxXNew) maxXNew = ex.MaxPoint.X;
+                    if (ex.MinPoint.Y < minY) minY = ex.MinPoint.Y;
+                    if (ex.MaxPoint.Y > maxYNew) maxYNew = ex.MaxPoint.Y;
                 }
                 catch { }
             }
 
             double shiftX = (minX < double.MaxValue && Math.Abs(minX) > 0.1) ? -minX : 0.0;
-            if (maxXNew > minX + 50.0)
-                portLocalX = maxXNew - minX;
+            double shiftY = (minY < double.MaxValue && maxYNew > double.MinValue) ? -((minY + maxYNew) * 0.5) : 0.0;
+            double actualL = (maxXNew > minX) ? (maxXNew - minX) : 0.0;
+            double actualW = (maxYNew > minY) ? (maxYNew - minY) : 0.0;
 
-            bt.UpgradeOpen();
-            BlockTableRecord newBtr = new BlockTableRecord();
-            newBtr.Name = sizedName;
-            newBtr.Origin = Point3d.Origin;
-            ObjectId newBtrId = bt.Add(newBtr);
-            tr.AddNewlyCreatedDBObject(newBtr, true);
+            double scaleX = (actualL > 10.0 && actualL < minTargetLen - 2.0) ? (minTargetLen / actualL) : 1.0;
+            double scaleY = (actualW > 1.0 && Math.Abs(actualW - wClamped) > 2.0) ? (wClamped / actualW) : 1.0;
+            if (actualL > 50.0)
+                portLocalX = actualL * scaleX;
+            else
+                portLocalX = minTargetLen;
 
-            Matrix3d shiftMat = Matrix3d.Displacement(new Vector3d(shiftX, 0.0, 0.0));
+            BlockTableRecord targetBtr;
+            ObjectId targetBtrId;
+            if (existingBtrToRebuild != null)
+            {
+                existingBtrToRebuild.UpgradeOpen();
+                List<ObjectId> staleIds = new List<ObjectId>();
+                foreach (ObjectId oldEid in existingBtrToRebuild) staleIds.Add(oldEid);
+                for (int si = 0; si < staleIds.Count; si++)
+                {
+                    try
+                    {
+                        DBObject oldObj = tr.GetObject(staleIds[si], OpenMode.ForWrite, false);
+                        if (oldObj != null && !oldObj.IsErased) oldObj.Erase(true);
+                    }
+                    catch { }
+                }
+                existingBtrToRebuild.Origin = Point3d.Origin;
+                targetBtr = existingBtrToRebuild;
+                targetBtrId = existingBtrToRebuild.ObjectId;
+            }
+            else
+            {
+                bt.UpgradeOpen();
+                BlockTableRecord newBtr = new BlockTableRecord();
+                newBtr.Name = sizedName;
+                newBtr.Origin = Point3d.Origin;
+                targetBtrId = bt.Add(newBtr);
+                tr.AddNewlyCreatedDBObject(newBtr, true);
+                targetBtr = newBtr;
+            }
+
+            bool needNonUniform = Math.Abs(scaleX - 1.0) > 1e-4 || Math.Abs(scaleY - 1.0) > 1e-4;
+            Matrix3d shiftMat = Matrix3d.Displacement(new Vector3d(shiftX, shiftY, 0.0));
             for (int i = 0; i < exploded.Count; i++)
             {
                 Entity ent = exploded[i] as Entity;
                 if (ent == null) continue;
-                if (Math.Abs(shiftX) > 0.1)
+                if (needNonUniform)
+                {
+                    TransformEntityLocalXY(ent, shiftX, shiftY, scaleX, scaleY);
+                }
+                else if (Math.Abs(shiftX) > 0.1 || Math.Abs(shiftY) > 0.1)
                 {
                     try { ent.TransformBy(shiftMat); } catch { }
                 }
                 ent.Layer = "0";
                 ent.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
-                newBtr.AppendEntity(ent);
+                targetBtr.AppendEntity(ent);
                 tr.AddNewlyCreatedDBObject(ent, true);
             }
 
-            return newBtrId;
+            return targetBtrId;
+        }
+
+        private static void TransformEntityLocalXY(Entity ent, double shiftX, double shiftY, double scaleX, double scaleY)
+        {
+            if (ent == null) return;
+            try
+            {
+                Line ln = ent as Line;
+                if (ln != null)
+                {
+                    ln.StartPoint = new Point3d((ln.StartPoint.X + shiftX) * scaleX, (ln.StartPoint.Y + shiftY) * scaleY, ln.StartPoint.Z);
+                    ln.EndPoint = new Point3d((ln.EndPoint.X + shiftX) * scaleX, (ln.EndPoint.Y + shiftY) * scaleY, ln.EndPoint.Z);
+                    return;
+                }
+                Polyline pl = ent as Polyline;
+                if (pl != null)
+                {
+                    for (int vi = 0; vi < pl.NumberOfVertices; vi++)
+                    {
+                        Point2d vp = pl.GetPoint2dAt(vi);
+                        pl.SetPointAt(vi, new Point2d((vp.X + shiftX) * scaleX, (vp.Y + shiftY) * scaleY));
+                    }
+                    return;
+                }
+                if (Math.Abs(shiftX) > 0.1 || Math.Abs(shiftY) > 0.1)
+                {
+                    ent.TransformBy(Matrix3d.Displacement(new Vector3d(shiftX, shiftY, 0.0)));
+                }
+                if (Math.Abs(scaleX - scaleY) < 1e-4 && Math.Abs(scaleX - 1.0) > 1e-4)
+                {
+                    ent.TransformBy(Matrix3d.Scaling(scaleX, Point3d.Origin));
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -6475,7 +6598,11 @@ namespace TaiAiAddin.Services
                         StandardLengthM = p.StandardLengthM,
                         ElevationText = p.ElevationText,
                         Material = p.Material,
-                        StdColorHex = p.StdColorHex
+                        StdColorHex = p.StdColorHex,
+                        ElbowStyle = p.ElbowStyle,
+                        RiserStyle = p.RiserStyle,
+                        JunctionStyle = p.JunctionStyle,
+                        HasExplicitFittingStyle = p.HasExplicitFittingStyle
                     };
                     StampTmcXData(db, tr, br, redP);
                     tr.Commit();
@@ -6589,6 +6716,21 @@ namespace TaiAiAddin.Services
             double z1Mm,
             double z2Mm)
         {
+            double dummyPortX;
+            return InsertTmcRiserAtPoint(doc, portPtWcs, trayDirWcs, p, isUp, z1Mm, z2Mm, out dummyPortX);
+        }
+
+        public static ObjectId InsertTmcRiserAtPoint(
+            Document doc,
+            Point3d portPtWcs,
+            Vector3d trayDirWcs,
+            CableTrayParams p,
+            bool isUp,
+            double z1Mm,
+            double z2Mm,
+            out double actualPortLocalX)
+        {
+            actualPortLocalX = (p != null ? Math.Max(40.0, p.HeightMm) : 100.0) + 100.0;
             if (doc == null || p == null) return ObjectId.Null;
             Database db = doc.Database;
             Vector3d dir2d = new Vector3d(trayDirWcs.X, trayDirWcs.Y, 0.0);
@@ -6618,6 +6760,7 @@ namespace TaiAiAddin.Services
                     double portLocalX, shaftLocalX;
                     ObjectId sizedBlkId = EnsureSizedRiserBlockInTransaction(
                         db, tr, tplBlkId, p.Type, isUp, p.WidthMm, p.HeightMm, out portLocalX, out shaftLocalX, p.RiserStyle);
+                    actualPortLocalX = portLocalX;
 
                     Point3d insertPos = new Point3d(
                         portPtWcs.X + dir2d.X * portLocalX,
@@ -6648,7 +6791,11 @@ namespace TaiAiAddin.Services
                         StandardLengthM = p.StandardLengthM,
                         TextHeightMm = p.TextHeightMm,
                         Material = p.Material,
-                        StdColorHex = p.StdColorHex
+                        StdColorHex = p.StdColorHex,
+                        ElbowStyle = p.ElbowStyle,
+                        RiserStyle = p.RiserStyle,
+                        JunctionStyle = p.JunctionStyle,
+                        HasExplicitFittingStyle = p.HasExplicitFittingStyle
                     };
                     AttachAttributesToBlockReference(bref, sizedBlkId, tr, pCopy, Math.Abs(z2Mm - z1Mm));
                     StampTmcRiserXData(db, tr, bref, pCopy, isUp, z1Mm, z2Mm);
@@ -6965,7 +7112,11 @@ namespace TaiAiAddin.Services
                         StandardLengthM = p.StandardLengthM,
                         TextHeightMm = p.TextHeightMm,
                         Material = p.Material,
-                        StdColorHex = p.StdColorHex
+                        StdColorHex = p.StdColorHex,
+                        ElbowStyle = p.ElbowStyle,
+                        RiserStyle = p.RiserStyle,
+                        JunctionStyle = p.JunctionStyle,
+                        HasExplicitFittingStyle = p.HasExplicitFittingStyle
                     };
 
                     // Tự động cắt đôi đoạn TMC ngang nếu người dùng pick trực tiếp lên đoạn ngang có sẵn
@@ -7387,7 +7538,11 @@ namespace TaiAiAddin.Services
                         SupportSpacingM = p.SupportSpacingM,
                         ElevationText = FormatElevMeters(z2Mm),
                         Material = p.Material,
-                        StdColorHex = p.StdColorHex
+                        StdColorHex = p.StdColorHex,
+                        ElbowStyle = p.ElbowStyle,
+                        RiserStyle = p.RiserStyle,
+                        JunctionStyle = p.JunctionStyle,
+                        HasExplicitFittingStyle = p.HasExplicitFittingStyle
                     };
                     StampTmcZOffsetPartnerXData(db, tr, brOut, pOut, z2Mm);
 
@@ -7607,6 +7762,7 @@ namespace TaiAiAddin.Services
                 List<ObjectId> pickedIds = new List<ObjectId>();
                 List<CableTrayXDataInfo> pickedInfos = new List<CableTrayXDataInfo>();
 
+                using (DocumentLock readLock = doc.LockDocument())
                 using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
                     // Vòng 1: Tự động lọc & nhận diện CHÍNH XÁC Block Thang/Máng/Khay Cáp thẳng hiện hữu (bỏ qua kiến trúc, giá đỡ, co, tê...)
@@ -7716,7 +7872,12 @@ namespace TaiAiAddin.Services
                 CableTrayZOffsetKind kind = dlg.Result.Kind;
                 bool autoTrim = dlg.Result.AutoTrimSegments;
 
-                CableTrayParams srcP = seg1.RawParams ?? fb;
+                CableTrayParams srcP = seg1.RawParams ?? seg2.RawParams ?? fb;
+                TmcRiserStyle effRiserStyle = (seg1.RawParams != null && seg1.RawParams.HasExplicitFittingStyle)
+                    ? seg1.RawParams.RiserStyle
+                    : ((seg2.RawParams != null && seg2.RawParams.HasExplicitFittingStyle)
+                        ? seg2.RawParams.RiserStyle
+                        : (srcP.RiserStyle != TmcRiserStyle.Miter45 ? srcP.RiserStyle : fb.RiserStyle));
                 CableTrayParams fitParams = new CableTrayParams
                 {
                     Type = seg1.Type,
@@ -7728,7 +7889,11 @@ namespace TaiAiAddin.Services
                     TextHeightMm = srcP.TextHeightMm,
                     Material = srcP.Material,
                     StdColorHex = srcP.StdColorHex,
-                    AddAnnotations = dlg.Result.AddTextAnnotation
+                    AddAnnotations = dlg.Result.AddTextAnnotation,
+                    ElbowStyle = srcP.ElbowStyle,
+                    RiserStyle = effRiserStyle,
+                    JunctionStyle = srcP.JunctionStyle,
+                    HasExplicitFittingStyle = srcP.HasExplicitFittingStyle || fb.HasExplicitFittingStyle
                 };
 
                 double absDz = Math.Abs(z2 - z1);
@@ -7829,6 +7994,7 @@ namespace TaiAiAddin.Services
                         if (localLen > 10.0)
                         {
                             double newSx = newLen / localLen;
+                            if (newSx < 0.05) newSx = 0.05;
                             br.ScaleFactors = new Scale3d(newSx, br.ScaleFactors.Y, br.ScaleFactors.Z);
                         }
                     }

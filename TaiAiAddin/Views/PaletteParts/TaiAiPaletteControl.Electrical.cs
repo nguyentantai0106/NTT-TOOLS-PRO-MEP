@@ -523,7 +523,14 @@ namespace TaiAiAddin.Views
                 if (txtStatus != null)
                     txtStatus.Text = "⚡ NTTTMCZ: Quét chọn 2 đoạn máng thẳng hàng khác cao độ để mở bảng XDATA LOD 400...";
                 Application.MainWindow.Focus();
-                CableTrayService.ConnectTwoTraysWithZOffset(doc, p);
+                if (Commands.IsStartupCommandRegistered("NTTTMCZ"))
+                {
+                    doc.SendStringToExecute("\x03\x03NTTTMCZ ", true, false, true);
+                }
+                else
+                {
+                    CableTrayService.ConnectTwoTraysWithZOffset(doc, p);
+                }
             }
             catch (Exception ex)
             {

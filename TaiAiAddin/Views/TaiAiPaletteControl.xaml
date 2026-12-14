@@ -2859,7 +2859,7 @@
                             </Expander.Header>
                             <StackPanel>
                                 <!-- Hàng 1: Chọn nhanh 4 hệ gió 1-click -->
-                                <Grid Margin="0,0,0,5">
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="4"/>
@@ -2879,40 +2879,137 @@
                                             Style="{StaticResource FluidConfigButtonStyle}" Foreground="#FF5252" FontWeight="Bold" Padding="2,4"/>
                                 </Grid>
 
-                                <!-- Hàng 2: 1 dòng duy nhất nhập kích thước W x H / ØD -->
-                                <Grid Margin="0,0,0,5">
+                                <!-- Hàng 2: Bề rộng W & Chiều cao H (2 cột đối xứng chuẩn TMC) -->
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="4"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Rộng W (mm):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBlock Text="Bề rộng W (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
                                         <TextBox x:Name="txtSmacnaW" Style="{StaticResource DarkTextBoxStyle}" Text="500"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Cao H (mm):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                        <TextBlock Text="Chiều cao H (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
                                         <TextBox x:Name="txtSmacnaH" Style="{StaticResource DarkTextBoxStyle}" Text="250"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="4">
-                                        <TextBlock Text="Tròn/Flex ØD:" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,1"/>
+                                </Grid>
+
+                                <!-- Hàng 3: Cao độ lắp đặt (EL/BOP) + Hút cao độ 💧 | Tròn/Flex ØD -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Cao độ lắp đặt (EL/BOP):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="30"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" x:Name="txtSmacnaElev" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
+                                                     ToolTip="Cao độ đáy ống gió BOP (VD: 3.2, +3.20m hoặc 3200)"/>
+                                            <Button Grid.Column="2" x:Name="btnPickSmacnaElev" Content="💧"
+                                                    Style="{StaticResource FluidConfigButtonStyle}" Click="BtnPickSmacnaElev_Click" Padding="0,3"
+                                                    ToolTip="Hút cao độ &amp; kích thước từ 1 đoạn ống gió hiện hữu trên bản vẽ"/>
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Ống Tròn / Flex ØD (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
                                         <TextBox x:Name="txtSmacnaD" Style="{StaticResource DarkTextBoxStyle}" Text="200"/>
                                     </StackPanel>
                                 </Grid>
 
-                                <!-- Tùy chọn Không chia đoạn (ống liền) -->
-                                <CheckBox x:Name="chkSmacnaNoSplit" Content="Không chia đoạn (ống liền — phím [L] trong VOG)"
-                                          IsChecked="True" Foreground="#E2E8F0" FontSize="10" Margin="0,0,0,5"
-                                          Checked="ChkSmacnaNoSplit_Changed" Unchecked="ChkSmacnaNoSplit_Changed" Cursor="Hand"/>
+                                <!-- Hàng 4: Tùy chọn nâng cao (thu gọn giống TMC) -->
+                                <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False" Margin="0,0,0,7">
+                                    <Expander.Header>
+                                        <TextBlock Text="⚙ Tùy chọn nâng cao (Ống liền, Kiểu Co, Bảo ôn)" FontSize="10" Foreground="#CBD5E1"/>
+                                    </Expander.Header>
+                                    <StackPanel Margin="0,4,0,2">
+                                        <CheckBox x:Name="chkSmacnaNoSplit" Content="Không chia đoạn (ống liền — phím [L] trong VOG)"
+                                                  IsChecked="True" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" Margin="0,0,0,5"
+                                                  Checked="ChkSmacnaNoSplit_Changed" Unchecked="ChkSmacnaNoSplit_Changed" Cursor="Hand"/>
+                                        <CheckBox x:Name="chkSmacnaInsul" Content="Bọc bảo ôn ống gió (tính diện tích m² trong BOQOG)"
+                                                  IsChecked="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" Margin="0,0,0,6" Cursor="Hand"/>
+                                        <TextBlock Text="Kiểu Co 90° ống gió vuông:" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <ComboBox x:Name="cbSmacnaElbowStyle" Style="{StaticResource DarkComboBoxStyle}">
+                                            <ComboBoxItem Content="Co cong chuẩn SMACNA (R = W)" Tag="RAD" IsSelected="True"/>
+                                            <ComboBoxItem Content="Co vuông 90° có cánh hướng dòng" Tag="SQ"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Expander>
 
-                                <!-- Nút chính VOG -->
-                                <Button x:Name="btnSmacnaVog" Content="🚀 Vẽ Ống Gió Live Jig (VOG)"
-                                        Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnSmacnaVog_Click" Margin="0,0,0,3"/>
-                                <TextBlock Text="Lệnh tắt: VOG (vẽ) • VON (nhánh) • VOM (mềm) • VTE (chạc ba) • VPK • BOQOG • OG3D"
-                                           FontSize="8.6" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,5"/>
-                                <!-- Nút Tìm & Chèn Nhanh 464 Block Ống Gió & Thiết Bị 3D (có góc nhìn 3D xoay 360°) -->
+                                <!-- Hàng 5: 3 Nút Vẽ 1-Click chuẩn 1:1 như TMC (Ống Vuông | Ống Tròn | Ống Mềm) -->
+                                <Grid Margin="0,0,0,7" HorizontalAlignment="Stretch">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0" x:Name="btnSmacnaVog"
+                                            Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnSmacnaVogRect_Click" Padding="2,7"
+                                            ToolTip="Vẽ Ống Gió Vuông Live Jig (W×H) — tự hủy lệnh cũ không cần ESC (Lệnh VOG)">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="📐" FontSize="13" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Ống Vuông [VOG]" FontWeight="Bold" FontSize="10" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="2" x:Name="btnSmacnaVogRound"
+                                            Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnSmacnaVogRound_Click" Padding="2,7"
+                                            ToolTip="Vẽ Ống Gió Tròn xoắn Live Jig (ØD) — tự hủy lệnh cũ không cần ESC (Lệnh VOG)">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="⭕" FontSize="13" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Ống Tròn [VOG]" FontWeight="Bold" FontSize="10" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="4" x:Name="btnSmacnaVom"
+                                            Style="{StaticResource PrimaryCyanButtonStyle}"
+                                            Click="BtnSmacnaVom_Click" Padding="2,7"
+                                            ToolTip="Vẽ Ống Gió Mềm Flex (ØD) nối tới miệng gió (Lệnh VOM)">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="〰" FontSize="13" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Ống Mềm [VOM]" FontWeight="Bold" FontSize="10" Margin="0,2,0,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+
+                                <!-- Hàng 6: 2 Nút viền Cyan trên 1 hàng (Trục Đứng VOGD | Phụ Kiện VPK) -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnSmacnaVogd" Content="⚡ Trục Đứng [VOGD]"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
+                                            Click="BtnSmacnaVogd_Click" Padding="4,6"
+                                            ToolTip="Vẽ Ống Gió Trục Đứng / Giảm cao độ chữ X sạch sẽ đồng bộ BIM 3D &amp; BOQOG (Lệnh VOGD)"/>
+                                    <Button Grid.Column="2" x:Name="btnSmacnaVpk" Content="🔧 Phụ Kiện [VPK]"
+                                            Style="{StaticResource FluidConfigButtonStyle}"
+                                            Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
+                                            Click="BtnSmacnaVpk_Click" Padding="4,6"
+                                            ToolTip="Chèn Van VCD/FD/MFD, Cổ bạt, Côn thu, Chuyển vuông-tròn, Tê VTE, Nắp bịt (Lệnh VPK)"/>
+                                </Grid>
+
+                                <!-- Hàng 7: Xuất Bảng Bóc Tách Khối Lượng Ống Gió (BOQOG) -->
+                                <Button x:Name="btnSmacnaBoq" Content="📋 Xuất Bảng Bóc Tách Ống Gió (BOQOG)"
+                                        Style="{StaticResource FluidConfigButtonStyle}"
+                                        Click="BtnSmacnaBoq_Click" Margin="0,0,0,4"
+                                        ToolTip="Tổng hợp diện tích tôn m², phụ kiện, trục đứng, bảo ôn và xuất bảng CAD + Excel (Lệnh BOQOG)"/>
+
+                                <!-- Hàng 8: Tìm & Chèn Nhanh Block Ống Gió & Thiết Bị 3D + Mở thư mục -->
                                 <Grid Margin="0,0,0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>

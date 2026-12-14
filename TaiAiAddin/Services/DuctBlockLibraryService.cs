@@ -43,6 +43,8 @@ namespace TaiAiAddin.Services
         public const string BlkFlexDuct = "NTT-DUCT-FLEX";
         public const string BlkInsulBand = "NTT-DUCT-INSUL-BAND";
         public const string BlkRiserShaft = "NTT-DUCT-RISER";
+        public const string BlkRiserRound = "NTT-DUCT-RISER-ROUND";
+        public const string BlkVertNode = "NTT-DUCT-VERT-NODE";
         public const string BlkSlotDiffuser = "NTT-DUCT-SLOT-DIFFUSER";
 
         private static bool _libraryInitializedThisSession = false;
@@ -142,7 +144,9 @@ namespace TaiAiAddin.Services
             EnsureSingleDwg(folder, BlkEndCap, forceRegenerate, BuildEndCap);
             EnsureSingleDwg(folder, BlkFlexDuct, forceRegenerate, BuildFlexDuct);
             EnsureSingleDwg(folder, BlkInsulBand, forceRegenerate, BuildInsulBand);
-            EnsureSingleDwg(folder, BlkRiserShaft, forceRegenerate, BuildRiserShaft);
+            EnsureSingleDwg(folder, BlkRiserShaft, true, BuildRiserShaft);
+            EnsureSingleDwg(folder, BlkRiserRound, forceRegenerate, BuildRiserRound);
+            EnsureSingleDwg(folder, BlkVertNode, forceRegenerate, BuildVertNode);
             EnsureSingleDwg(folder, BlkSlotDiffuser, forceRegenerate, BuildSlotDiffuser);
 
             _libraryInitializedThisSession = true;
@@ -193,7 +197,6 @@ namespace TaiAiAddin.Services
                             }
 
                             double collar = Math.Min(40.0, lenMm * 0.15);
-                            double flangeExt = isRound ? 12.0 : 25.0;
 
                             // Cổ đầu vào + thân vát + cổ đầu ra (mép trên)
                             AddPoly(tr, ms, new Point2d[]
@@ -213,9 +216,9 @@ namespace TaiAiAddin.Services
                                 new Point2d(lenMm, y2Bot)
                             }, false);
 
-                            // Bích đầu vào & đầu ra
-                            AddLine(tr, ms, new Point3d(0.0, y1Bot - flangeExt, 0.0), new Point3d(0.0, y1Top + flangeExt, 0.0));
-                            AddLine(tr, ms, new Point3d(lenMm, y2Bot - flangeExt, 0.0), new Point3d(lenMm, y2Top + flangeExt, 0.0));
+                            // Miệng đầu vào & đầu ra phẳng bằng mép ống (bỏ hoàn toàn 2 tai bích thò ra ngoài)
+                            AddLine(tr, ms, new Point3d(0.0, y1Bot, 0.0), new Point3d(0.0, y1Top, 0.0));
+                            AddLine(tr, ms, new Point3d(lenMm, y2Bot, 0.0), new Point3d(lenMm, y2Top, 0.0));
                             // Gờ gấp cổ bích (giữ đồ họa 2D sạch, không vẽ đường tim cắt ngang thân côn)
                             AddLine(tr, ms, new Point3d(collar, y1Bot, 0.0), new Point3d(collar, y1Top, 0.0), 8);
                             AddLine(tr, ms, new Point3d(lenMm - collar, y2Bot, 0.0), new Point3d(lenMm - collar, y2Top, 0.0), 8);
@@ -952,7 +955,7 @@ namespace TaiAiAddin.Services
                 BlkRectReducerSym, BlkRectReducerLeft, BlkRectReducerRight, BlkRoundReducer,
                 BlkRectShoeTap, BlkRectTee90, BlkRectRadiusTee, BlkRectWye45,
                 BlkRect2Round, BlkOffsetZ, BlkEndCap, BlkFlexDuct, BlkInsulBand,
-                BlkRiserShaft, BlkSlotDiffuser
+                BlkRiserShaft, BlkRiserRound, BlkVertNode, BlkSlotDiffuser
             };
 
             for (int i = 0; i < coreBlocks.Length; i++)
@@ -1279,7 +1282,7 @@ namespace TaiAiAddin.Services
             AddLine(tr, ms, new Point3d(0, -500, 0), new Point3d(1000, -500, 0));
         }
 
-        // 21. Trục đứng xuyên sàn Riser Shaft (Unit: W=1000 x H=1000, nửa tam giác chéo chuẩn shopdrawing)
+        // 21. Trục đứng / Giảm cao độ Riser Shaft (Unit: W=1000 x H=1000, khung chữ nhật + 2 đường chéo chữ X sạch sẽ)
         private static void BuildRiserShaft(Transaction tr, BlockTableRecord ms)
         {
             AddPoly(tr, ms, new Point2d[]
@@ -1290,16 +1293,35 @@ namespace TaiAiAddin.Services
                 new Point2d(-500, 500)
             }, true);
             AddLine(tr, ms, new Point3d(-500, -500, 0), new Point3d(500, 500, 0));
-            // Nét gạch chéo nửa trên biểu thị trục ống đứng cấp/hút
-            for (double d = -400.0; d <= 400.0; d += 120.0)
+            AddLine(tr, ms, new Point3d(-500, 500, 0), new Point3d(500, -500, 0));
+        }
+
+        // 21C. Nút dữ liệu Co đứng 3D (không vẽ nét thừa trên 2D để mặt bằng chỉ hiển thị duy nhất 1 ô chữ X sạch sẽ)
+        private static void BuildVertNode(Transaction tr, BlockTableRecord ms)
+        {
+            DBPoint pt = new DBPoint(Point3d.Origin);
+            pt.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+            ms.AppendEntity(pt);
+            tr.AddNewlyCreatedDBObject(pt, true);
+        }
+
+        // 21B. Trục đứng ống gió tròn Riser Round (Unit: ØD=1000, vòng tròn + gạch chéo tâm chuẩn shopdrawing)
+        private static void BuildRiserRound(Transaction tr, BlockTableRecord ms)
+        {
+            Circle outerC = new Circle(Point3d.Origin, Vector3d.ZAxis, 500.0);
+            outerC.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+            ms.AppendEntity(outerC);
+            tr.AddNewlyCreatedDBObject(outerC, true);
+
+            double r45 = 500.0 * Math.Sqrt(0.5);
+            AddLine(tr, ms, new Point3d(-r45, -r45, 0), new Point3d(r45, r45, 0));
+            AddLine(tr, ms, new Point3d(-r45, r45, 0), new Point3d(r45, -r45, 0), 8);
+            // Gạch song song nửa trên biểu thị ống đứng tròn
+            for (double y = 120.0; y <= 400.0; y += 120.0)
             {
-                double x1 = -500.0;
-                double y1 = d;
-                double x2 = d;
-                double y2 = 500.0;
-                if (y1 < -500.0) y1 = -500.0;
-                if (x2 > 500.0) x2 = 500.0;
-                AddLine(tr, ms, new Point3d(x1, y1, 0), new Point3d(x2, y2, 0), 8);
+                double xHalf = Math.Sqrt(Math.Max(0.0, 500.0 * 500.0 - y * y));
+                if (xHalf > 30.0)
+                    AddLine(tr, ms, new Point3d(-xHalf, y, 0), new Point3d(xHalf, y, 0), 8);
             }
         }
 

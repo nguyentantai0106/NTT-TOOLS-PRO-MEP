@@ -3363,8 +3363,9 @@ namespace TaiAiAddin.Services
                         Point3d pShaft = pCur + uIn * shaftLocalX;
 
                         // Tách thành 2 đối tượng 3D độc lập: (1) Phụ kiện Co Lên/Xuống vát 45° riêng + (2) Đoạn TMC trục đứng riêng!
+                        // Chuẩn nhà sản xuất: đầu bắt vít tối thiểu 100mm ở cả cổ ngang & cổ đứng
                         double hClamp = Math.Max(40.0, heightMm);
-                        double elbowVertLen = riserUp ? (2.0 * hClamp) : (1.0 * hClamp);
+                        double elbowVertLen = Math.Max(hClamp + 100.0, riserUp ? (2.0 * hClamp) : (1.0 * hClamp + 100.0));
                         double totalVert = Math.Abs(z2Mm - z1Mm);
                         double zElbowEnd = (totalVert > elbowVertLen + 20.0)
                             ? (riserUp ? (z1Mm + elbowVertLen) : (z1Mm - elbowVertLen))

@@ -139,6 +139,7 @@ namespace TaiAiAddin
                     case "MCP_START": cmd.McpStartCommand(); return true;
                     case "MCP_STOP": cmd.McpStopCommand(); return true;
                     case "VOG": cmd.SmacnaVogCommand(); return true;
+                    case "VOGD": cmd.SmacnaVogdCommand(); return true;
                     case "VON": cmd.SmacnaVonCommand(); return true;
                     case "VOPL": cmd.SmacnaVoplCommand(); return true;
                     case "VPK": cmd.SmacnaVpkCommand(); return true;
@@ -2543,6 +2544,14 @@ namespace TaiAiAddin
             if (TryForwardToLatest("VOG")) return;
             try { Services.DuctDrawingService.ExecuteLiveDuctDrawing(); }
             catch (System.Exception ex) { WriteSafeCadError("VOG", ex); }
+        }
+
+        [CommandMethod("VOGD")]
+        public void SmacnaVogdCommand()
+        {
+            if (TryForwardToLatest("VOGD")) return;
+            try { Services.DuctDrawingService.ExecuteVerticalDuctRiser(); }
+            catch (System.Exception ex) { WriteSafeCadError("VOGD", ex); }
         }
 
         [CommandMethod("VON")]

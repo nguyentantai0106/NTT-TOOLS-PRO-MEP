@@ -1479,24 +1479,41 @@ namespace TaiAiAddin.Views
 
         #region Phân Hệ Ống Gió Block Chuẩn SMACNA + TCVN 5687:2024 (VOG / VON / VOPL / VPK / VOM / BOQOG)
 
-        private void SyncSmacnaDuctConfigFromUi()
+        private void SyncSmacnaDuctConfigFromUi(DuctShape? forcedShape = null)
         {
             DuctDesignConfig cfg = DuctDrawingService.ActiveConfig ?? new DuctDesignConfig();
 
             double val;
             if (txtSmacnaW != null && double.TryParse(txtSmacnaW.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
-            {
-                cfg.Shape = DuctShape.Rectangular;
                 cfg.WidthMm = val;
-            }
             if (txtSmacnaH != null && double.TryParse(txtSmacnaH.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
                 cfg.HeightMm = val;
             if (txtSmacnaD != null && double.TryParse(txtSmacnaD.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out val) && val >= 50.0)
                 cfg.DiameterMm = val;
+            if (txtSmacnaElev != null && !string.IsNullOrWhiteSpace(txtSmacnaElev.Text))
+            {
+                double elevMm;
+                if (CadHelper.TryParseElevationMm(txtSmacnaElev.Text.Trim(), out elevMm))
+                    cfg.BopElevationMm = elevMm;
+            }
             if (chkSmacnaNoSplit != null)
                 cfg.NoSplitSegments = (chkSmacnaNoSplit.IsChecked == true);
+            if (chkSmacnaInsul != null)
+                cfg.HasInsulation = (chkSmacnaInsul.IsChecked == true);
+            if (cbSmacnaElbowStyle != null)
+            {
+                ComboBoxItem selItem = cbSmacnaElbowStyle.SelectedItem as ComboBoxItem;
+                string tag = (selItem != null && selItem.Tag != null) ? selItem.Tag.ToString() : "RAD";
+                cfg.ElbowStyle = string.Equals(tag, "SQ", StringComparison.OrdinalIgnoreCase)
+                    ? DuctElbowStyle.SquareVanes
+                    : DuctElbowStyle.RadiusStandard;
+            }
+            if (forcedShape.HasValue)
+                cfg.Shape = forcedShape.Value;
 
-            cfg.FlangeType = SmacnaStandards.GetRecommendedFlange(Math.Max(cfg.WidthMm, cfg.HeightMm), cfg.Shape);
+            cfg.FlangeType = SmacnaStandards.GetRecommendedFlange(
+                cfg.Shape == DuctShape.Round ? cfg.DiameterMm : Math.Max(cfg.WidthMm, cfg.HeightMm),
+                cfg.Shape);
             DuctDrawingService.ActiveConfig = cfg;
         }
 
@@ -1533,18 +1550,66 @@ namespace TaiAiAddin.Views
             RunSmacnaCadCommand("VOG", string.Format("🌀 Vẽ ống gió {0} (VOG)...", SmacnaStandards.GetSystemDuctPrefix(cfg.SystemType)));
         }
 
-        private void RunSmacnaCadCommand(string cmdName, string statusMsg)
+        private void RunSmacnaCadCommand(string cmdName, string statusMsg, DuctShape? forcedShape = null)
         {
-            SyncSmacnaDuctConfigFromUi();
+            SyncSmacnaDuctConfigFromUi(forcedShape);
             Document doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             if (txtStatus != null) txtStatus.Text = statusMsg;
-            doc.SendStringToExecute(cmdName + " ", true, false, true);
+            doc.SendStringToExecute("\x03\x03" + cmdName + " ", true, false, true);
         }
 
         private void BtnSmacnaVog_Click(object sender, RoutedEventArgs e)
         {
             RunSmacnaCadCommand("VOG", "🌀 Đang kích hoạt Live Jig vẽ ống gió Block SMACNA (VOG)...");
+        }
+
+        private void BtnSmacnaVogRect_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VOG", "📐 Vẽ Ống Gió Vuông Live Jig (VOG)...", DuctShape.Rectangular);
+        }
+
+        private void BtnSmacnaVogRound_Click(object sender, RoutedEventArgs e)
+        {
+            RunSmacnaCadCommand("VOG", "⭕ Vẽ Ống Gió Tròn xoắn Live Jig (VOG)...", DuctShape.Round);
+        }
+
+        private void BtnSmacnaVogd_Click(object sender, RoutedEventArgs e)
+        {
+            SyncSmacnaDuctConfigFromUi();
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            if (txtStatus != null) txtStatus.Text = "⚡ VOGD: Chọn đầu ống gió ngang hoặc điểm đặt trục đứng...";
+            if (Commands.IsStartupCommandRegistered("VOGD"))
+            {
+                doc.SendStringToExecute("\x03\x03VOGD ", true, false, true);
+            }
+            else
+            {
+                Application.MainWindow.Focus();
+                DuctDrawingService.ExecuteVerticalDuctRiser();
+            }
+        }
+
+        private void BtnPickSmacnaElev_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            DuctDesignConfig cfg = DuctDrawingService.ActiveConfig ?? new DuctDesignConfig();
+            Application.MainWindow.Focus();
+            string summary;
+            if (DuctDrawingService.PickDuctElevationAndSize(doc, cfg, out summary))
+            {
+                if (txtSmacnaElev != null)
+                    txtSmacnaElev.Text = string.Format(CultureInfo.InvariantCulture, "+{0:0.00}m", cfg.BopElevationMm / 1000.0);
+                if (txtSmacnaW != null)
+                    txtSmacnaW.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}", cfg.WidthMm);
+                if (txtSmacnaH != null)
+                    txtSmacnaH.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}", cfg.HeightMm);
+                if (txtSmacnaD != null)
+                    txtSmacnaD.Text = string.Format(CultureInfo.InvariantCulture, "{0:0}", cfg.DiameterMm);
+                if (txtStatus != null) txtStatus.Text = summary;
+            }
         }
 
         private void BtnSmacnaVon_Click(object sender, RoutedEventArgs e)
