@@ -7186,22 +7186,32 @@ namespace TaiAiAddin.Services
                 tbl.Position = wcsPt;
                 tbl.Layer = LayerConduitText;
 
+                double txtH = (defaultParams != null && defaultParams.TextHeightMm >= 20.0) ? defaultParams.TextHeightMm : 200.0;
+                double titleH = txtH * 1.35;
+                double hdrH = txtH * 1.10;
+                double dataH = txtH;
+                double rowH = txtH * 2.4;
+
                 int totalRows = sorted.Count + 2;
                 tbl.SetSize(totalRows, 5);
-                tbl.SetRowHeight(14.0);
-                tbl.Columns[0].Width = 35.0;
-                tbl.Columns[1].Width = 240.0;
-                tbl.Columns[2].Width = 45.0;
-                tbl.Columns[3].Width = 65.0;
-                tbl.Columns[4].Width = 170.0;
+                tbl.SetRowHeight(rowH);
+                tbl.Rows[0].Height = txtH * 3.0;
+                tbl.Rows[1].Height = txtH * 2.6;
+                tbl.Columns[0].Width = txtH * 5.0;
+                tbl.Columns[1].Width = txtH * 36.0;
+                tbl.Columns[2].Width = txtH * 6.5;
+                tbl.Columns[3].Width = txtH * 9.5;
+                tbl.Columns[4].Width = txtH * 24.0;
 
-                tbl.Cells[0, 0].TextHeight = 5.0;
+                tbl.Cells[0, 0].TextHeight = titleH;
+                tbl.Cells[0, 0].Alignment = CellAlignment.MiddleCenter;
                 tbl.Cells[0, 0].TextString = "BẢNG TỔNG HỢP KHỐI LƯỢNG ỐNG ĐIỆN & PHỤ KIỆN (BS 4607 / SINO-VANLOCK)";
 
                 string[] headers = new string[] { "STT", "Danh Mục Ống / Phụ Kiện", "ĐVT", "Số Lượng", "Quy Cách / Ghi Chú" };
                 for (int c = 0; c < 5; c++)
                 {
-                    tbl.Cells[1, c].TextHeight = 3.5;
+                    tbl.Cells[1, c].TextHeight = hdrH;
+                    tbl.Cells[1, c].Alignment = CellAlignment.MiddleCenter;
                     tbl.Cells[1, c].TextString = headers[c];
                 }
 
@@ -7209,6 +7219,11 @@ namespace TaiAiAddin.Services
                 {
                     ConduitBoqRow item = sorted[i].Value;
                     int rIdx = i + 2;
+                    for (int c = 0; c < 5; c++)
+                    {
+                        tbl.Cells[rIdx, c].TextHeight = dataH;
+                        tbl.Cells[rIdx, c].Alignment = (c == 1 || c == 4) ? CellAlignment.MiddleLeft : CellAlignment.MiddleCenter;
+                    }
                     tbl.Cells[rIdx, 0].TextString = (i + 1).ToString();
                     tbl.Cells[rIdx, 1].TextString = item.Name;
                     tbl.Cells[rIdx, 2].TextString = item.Unit;
@@ -7226,6 +7241,7 @@ namespace TaiAiAddin.Services
                         tbl.Cells[rIdx, 4].TextString = item.Note;
                     }
                 }
+                tbl.GenerateLayout();
 
                 ms.AppendEntity(tbl);
                 tr.AddNewlyCreatedDBObject(tbl, true);

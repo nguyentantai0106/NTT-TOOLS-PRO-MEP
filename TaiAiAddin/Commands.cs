@@ -2294,6 +2294,42 @@ namespace TaiAiAddin
             CableTrayService.ConnectTwoTraysWithZOffset(doc, p);
         }
 
+        /// <summary>
+        /// LỆNH CHÈN BLOCK AHU LOD 500 (5 model chuẩn catalogue + Custom LxWxH) & SINH THƯ VIỆN DWG AHU
+        /// </summary>
+        [CommandMethod("NTTAHU")]
+        [CommandMethod("NTT_AHU")]
+        public void InsertAhuLod500Command()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            HvacAhuService.InsertAhuInteractive(doc);
+        }
+
+        [CommandMethod("NTTAHUGENLIB")]
+        public void GenerateAhuLibraryCommand()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            int cnt = HvacAhuService.GenerateAllStandardAhuLibraryDwgs(true);
+            if (doc != null)
+            {
+                doc.Editor.WriteMessage(string.Format("\n[NTT AHU LOD 500] Đã tạo thành công {0} file Block DWG AHU chuẩn tại: {1}\n",
+                    cnt, HvacAhuService.GetAhuLibraryFolder()));
+            }
+        }
+
+        /// <summary>
+        /// LỆNH TỰ ĐỘNG VẼ CÁP ĐIỆN (Thiết bị -> Nối chuỗi 90° -> Thang máng/Ống điện Dijkstra -> Tủ điện)
+        /// </summary>
+        [CommandMethod("NTTCAP")]
+        [CommandMethod("NTT_CABLE")]
+        public void DrawAutoCableRoutingCommand()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            CableRoutingService.DrawCableAutoInteractive(doc, "L1", "Cu/PVC 3x2.5mm²", true, 200.0);
+        }
+
         #region XỬ LÝ MẶT BẰNG (TIỀN XỬ LÝ 7 BƯỚC)
 
         private static System.Windows.Window _activeLayoutDialog = null;

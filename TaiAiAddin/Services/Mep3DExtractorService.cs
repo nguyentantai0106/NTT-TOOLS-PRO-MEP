@@ -669,12 +669,13 @@ namespace TaiAiAddin.Services
 
                 if (bestTray != null && bestEndIdx >= 0)
                 {
-                    double exitNeck = wasDown ? (2.0 * h) : (1.0 * h);
+                    // Cổ bắt vít chuẩn nhà sản xuất tối thiểu 100mm cho cả đầu đứng & đầu ngang!
+                    double exitNeck = wasDown ? Math.Max(h + 100.0, 2.0 * h) : Math.Max(100.0, h);
                     double zNeck2 = wasDown ? (zEnd + exitNeck) : (zEnd - exitNeck);
                     double vRemaining = Math.Abs(pTop.Z - zNeck2);
                     if (vRemaining < 20.0) continue;
 
-                    double exitAdvance = 2.0 * h;
+                    double exitAdvance = wasDown ? Math.Max(h + 100.0, 2.0 * h) : Math.Max(0.5 * h + 100.0, 1.5 * h);
                     Mep3DPoint pExit = new Mep3DPoint(pBot.X + fx * exitAdvance, pBot.Y + fy * exitAdvance, zEnd);
 
                     // 1. Cắt gọn đầu đoạn máng đứng dừng ở zNeck2
@@ -2736,12 +2737,12 @@ namespace TaiAiAddin.Services
 
                         if (zKind == CableTrayZOffsetKind.Z45)
                         {
-                            double collar = Math.Min(100.0, horizLen * 0.22);
+                            double collar = Math.Min(100.0, horizLen * 0.25);
                             Point3d pC1 = pStart + uFwd * collar;
                             Point3d pC2 = pEnd - uFwd * collar;
                             Vector3d slopeVec = new Vector3d(pC2.X - pC1.X, pC2.Y - pC1.Y, z2Mm - z1Mm);
                             double slopeLen = slopeVec.Length;
-                            double slopeCollar = Math.Min(45.0, slopeLen * 0.22);
+                            double slopeCollar = Math.Min(100.0, slopeLen * 0.30);
 
                             if (slopeLen > slopeCollar * 2.0 + 25.0)
                             {
@@ -2782,21 +2783,36 @@ namespace TaiAiAddin.Services
                         }
                         else
                         {
-                            // Z 90°: dùng ĐÚNG 3 bộ cấu kiện chuẩn công nghiệp của NTT BIM 3D:
-                            // Cổ chuẩn: Co Lên = 2.0*H (đủ cổ đứng phía trên vát 45°), Co Xuống = 1.0*H (đủ cổ đứng phía dưới vát 45°)
+                            // Z 90°: Cổ bắt ốc vít chuẩn nhà sản xuất tối thiểu 100mm ở CẢ 2 ĐẦU (ngang & đứng):
+                            // - Co Lên 90°: cổ đứng = max(H + 100, 2*H), cổ ngang = max(H + 100, 2*H) (đảm bảo 100mm phẳng bắt vít)
+                            // - Co Xuống 90°: cổ đứng = max(100, H), cổ ngang = max(0.5*H + 100, 1.5*H) (đảm bảo 100mm phẳng bắt vít)
                             Point3d pMid = pStart + uFwd * (horizLen * 0.5);
                             double dz = z2Mm - z1Mm;
                             double absDz = Math.Abs(dz);
                             double sgn = dz >= 0.0 ? 1.0 : -1.0;
-                            double neck1 = (sgn > 0) ? (2.0 * heightMm) : (1.0 * heightMm);
-                            double neck2 = (sgn > 0) ? (1.0 * heightMm) : (2.0 * heightMm);
+                            double neck1 = (sgn > 0) ? Math.Max(heightMm + 100.0, 2.0 * heightMm) : Math.Max(100.0, heightMm);
+                            double neck2 = (sgn > 0) ? Math.Max(100.0, heightMm) : Math.Max(heightMm + 100.0, 2.0 * heightMm);
 
                             if (absDz > neck1 + neck2 + 25.0)
                             {
                                 double zJoin1 = z1Mm + sgn * neck1;
                                 double zJoin2 = z2Mm - sgn * neck2;
+                                double halfH = horizLen * 0.5;
+                                double co1Horiz = Math.Min(halfH, (sgn > 0) ? Math.Max(heightMm + 100.0, 2.0 * heightMm) : Math.Max(0.5 * heightMm + 100.0, 1.5 * heightMm));
+                                double co2Horiz = Math.Min(halfH, (sgn > 0) ? Math.Max(0.5 * heightMm + 100.0, 1.5 * heightMm) : Math.Max(heightMm + 100.0, 2.0 * heightMm));
+                                Point3d pCo1Start = pMid - uFwd * co1Horiz;
+                                Point3d pCo2End = pMid + uFwd * co2Horiz;
 
-                                // 1. Phụ kiện Co đứng 90° đầu vào (dùng buildTrayRiser chuẩn!)
+                                // Khúc máng thẳng đầu vào (nếu khoảng ngang dài hơn cổ Co chuẩn)
+                                if (halfH - co1Horiz >= 15.0)
+                                {
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
+                                        new Mep3DPoint(pCo1Start.X, pCo1Start.Y, z1Mm)
+                                    }, "Đoạn nối " + subType, z1Mm, z1Mm, halfH - co1Horiz);
+                                }
+
+                                // 1. Phụ kiện Co đứng 90° đầu vào (dùng buildTrayRiser chuẩn, cổ gọn đúng Block!)
                                 localSeq++;
                                 Mep3DItem co1 = new Mep3DItem
                                 {
@@ -2824,11 +2840,11 @@ namespace TaiAiAddin.Services
                                     RotationRad = bref.Rotation,
                                     PathPoints = new List<Mep3DPoint>
                                     {
-                                        new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
+                                        new Mep3DPoint(pCo1Start.X, pCo1Start.Y, z1Mm),
                                         new Mep3DPoint(pMid.X, pMid.Y, z1Mm),
                                         new Mep3DPoint(pMid.X, pMid.Y, zJoin1)
                                     },
-                                    LengthMm = horizLen * 0.5 + neck1
+                                    LengthMm = co1Horiz + neck1
                                 };
                                 ComputeItemBounds(co1);
                                 results.Add(co1);
@@ -2900,14 +2916,23 @@ namespace TaiAiAddin.Services
                                     RotationRad = bref.Rotation + Math.PI,
                                     PathPoints = new List<Mep3DPoint>
                                     {
-                                        new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm),
+                                        new Mep3DPoint(pCo2End.X, pCo2End.Y, z2Mm),
                                         new Mep3DPoint(pMid.X, pMid.Y, z2Mm),
                                         new Mep3DPoint(pMid.X, pMid.Y, zJoin2)
                                     },
-                                    LengthMm = horizLen * 0.5 + neck2
+                                    LengthMm = co2Horiz + neck2
                                 };
                                 ComputeItemBounds(co2);
                                 results.Add(co2);
+
+                                // Khúc máng thẳng đầu ra (nếu khoảng ngang dài hơn cổ Co chuẩn)
+                                if (halfH - co2Horiz >= 15.0)
+                                {
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pCo2End.X, pCo2End.Y, z2Mm),
+                                        new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm)
+                                    }, "Đoạn nối " + subType, z2Mm, z2Mm, halfH - co2Horiz);
+                                }
                             }
                             else
                             {

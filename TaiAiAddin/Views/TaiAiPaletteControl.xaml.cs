@@ -284,6 +284,7 @@ namespace TaiAiAddin.Views
             Instance = this;
             InitializeComponentFromCurrentAssembly();
             this.MouseLeave += TaiAiPaletteControl_MouseLeave;
+            try { HvacAhuService.GenerateAllStandardAhuLibraryDwgs(false); } catch { }
 
             _calculatorService = new LengthCalculatorService();
 

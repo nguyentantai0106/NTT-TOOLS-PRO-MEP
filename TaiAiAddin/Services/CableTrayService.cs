@@ -5789,9 +5789,9 @@ namespace TaiAiAddin.Services
                         btrId = bt.Add(newBtr);
                         tr.AddNewlyCreatedDBObject(newBtr, true);
 
-                        double len = 220.0;
-                        double col1 = 50.0;
-                        double col2 = 50.0;
+                        double len = 320.0;
+                        double col1 = 100.0;
+                        double col2 = 100.0;
                         double hw1 = w1Mm * 0.5;
                         double hw2 = w2Mm * 0.5;
 

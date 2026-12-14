@@ -208,9 +208,13 @@
 
     <Compile Include="Services\HvacService.cs" />
 
+    <Compile Include="Services\HvacAhuService.cs" />
+
     <Compile Include="Services\PlumbingService.cs" />
 
     <Compile Include="Services\CableTrayService.cs" />
+
+    <Compile Include="Services\CableRoutingService.cs" />
     <Compile Include="Services\ConduitService.cs" />
     <Compile Include="Services\ConduitAutoEraseService.cs" />
     <Compile Include="Services\Mep3DExtractorService.cs" />
