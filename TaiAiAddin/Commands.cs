@@ -41,6 +41,7 @@ namespace TaiAiAddin
                 Application.Idle -= OnIdleAutoRefreshPalette;
                 GasTrunkDragService.ForceUnhookAll();
                 ConduitAutoEraseService.ForceUnhookAll();
+                TmcAutoEraseService.ForceUnhookAll();
                 Mep3DStudioServer.StopServer();
                 if (TaiAiPaletteControl.Instance != null)
                 {
@@ -250,6 +251,7 @@ namespace TaiAiAddin
                 {
                     string aeConduitState = AppDomain.CurrentDomain.GetData(ConduitAutoEraseService.AutoEraseAppDomainSlot) as string;
                     ConduitAutoEraseService.SetEnabled(aeConduitState != "0");
+                    TmcAutoEraseService.SetEnabled(true);
                 }
                 catch { }
 
@@ -272,6 +274,7 @@ namespace TaiAiAddin
                     {
                         ConduitAutoEraseService.SetEnabled(true);
                     }
+                    TmcAutoEraseService.SetEnabled(true);
                 }
                 catch { }
 
@@ -806,6 +809,7 @@ namespace TaiAiAddin
                 {
                     string aeConduitState = AppDomain.CurrentDomain.GetData(ConduitAutoEraseService.AutoEraseAppDomainSlot) as string;
                     ConduitAutoEraseService.SetEnabled(aeConduitState != "0");
+                    TmcAutoEraseService.SetEnabled(true);
                 }
                 catch { }
 

@@ -1401,11 +1401,42 @@ namespace TaiAiAddin.Services
             string prefix = isLadder ? "NTT_Ladder" : (isPerforated ? "NTT_Tray" : "NTT_Trunking");
             string sizedName = string.Format("{0}_{1}x{2}", prefix, wInt, lInt);
 
+            EnsureLayer(db, tr, LayerElecTmcCenterline, 8);
             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             if (bt.Has(sizedName))
             {
                 ObjectId existingSegId = bt[sizedName];
-                if (existingSegId.IsValid && !existingSegId.IsErased) return existingSegId;
+                if (existingSegId.IsValid && !existingSegId.IsErased)
+                {
+                    try
+                    {
+                        BlockTableRecord exBtr = tr.GetObject(existingSegId, OpenMode.ForRead) as BlockTableRecord;
+                        if (exBtr != null && !exBtr.IsErased)
+                        {
+                            bool hasCl = false;
+                            foreach (ObjectId eid in exBtr)
+                            {
+                                Entity ee = tr.GetObject(eid, OpenMode.ForRead, false) as Entity;
+                                if (ee is Line && string.Equals(ee.Layer, LayerElecTmcCenterline, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    hasCl = true;
+                                    break;
+                                }
+                            }
+                            if (!hasCl)
+                            {
+                                exBtr.UpgradeOpen();
+                                Line clAdd = new Line(new Point3d(0.0, 0.0, 0.0), new Point3d(segL, 0.0, 0.0));
+                                clAdd.Layer = LayerElecTmcCenterline;
+                                clAdd.Color = Color.FromColorIndex(ColorMethod.ByAci, 8);
+                                exBtr.AppendEntity(clAdd);
+                                tr.AddNewlyCreatedDBObject(clAdd, true);
+                            }
+                        }
+                    }
+                    catch { }
+                    return existingSegId;
+                }
             }
 
             // Trích xuất đúng 1 đối tượng Polyline lỗ oval mẫu (30x15mm) và các AttributeDefinition từ NTT Cable tray.dwg
@@ -1483,6 +1514,14 @@ namespace TaiAiAddin.Services
                 newBtr.AppendEntity(frameLines[i]);
                 tr.AddNewlyCreatedDBObject(frameLines[i], true);
             }
+
+            // 1B. Đường tim định tâm nhúng trực tiếp vào trong Block thân máng (layer MEP_ELEC_TMC_TAM)
+            // -> Xóa / Di chuyển / Copy máng luôn kéo theo đường tim 100%, không bao giờ bị sót nét lẻ!
+            Line clInside = new Line(new Point3d(0.0, 0.0, 0.0), new Point3d(segL, 0.0, 0.0));
+            clInside.Layer = LayerElecTmcCenterline;
+            clInside.Color = Color.FromColorIndex(ColorMethod.ByAci, 8);
+            newBtr.AppendEntity(clInside);
+            tr.AddNewlyCreatedDBObject(clInside, true);
 
             // 2A. Tự nhân bậc thang (bản rộng 30mm, bước 300mm) cho Thang Điện (Ladder)
             if (isLadder)
@@ -2345,13 +2384,8 @@ namespace TaiAiAddin.Services
                 StampTmcXData(btr.Database, tr, bref, p);
             }
 
-            // 2. VẼ ĐƯỜNG TIM ĐỊNH TÂM (CENTERLINE)
-            Line cLine = new Line(startPt, endPt);
-            cLine.Layer = LayerElecTmcCenterline;
-            cLine.Color = Color.FromColorIndex(ColorMethod.ByAci, 8);
-            btr.AppendEntity(cLine);
-            tr.AddNewlyCreatedDBObject(cLine, true);
-            if (outCreatedIds != null) outCreatedIds.Add(cLine.ObjectId);
+            // 2. Đường tim định tâm đã được nhúng trực tiếp vào trong Block thân máng (LayerElecTmcCenterline)
+            //    để khi Xóa / Move / Copy đoạn máng thì đường tim tự động mất/đi theo 100%!
 
             // 3. RẢI GIÁ ĐỠ TREO TRẦN UNISTRUT (NTT-GIADO.dwg) DẠNG BLOCK TĨNH SCALE (1,1,1) VUÔNG GÓC VÀ NHÔ RA MỖI BÊN 100MM
             if (p.InsertSupports && !supportBlockId.IsNull && dist >= 250.0)
@@ -2830,13 +2864,27 @@ namespace TaiAiAddin.Services
         /// ĐỘNG CƠ ĐỊNH TUYẾN NỘI BỘ:
         /// Hỗ trợ xóa các đối tượng tạm từ bước pick trước và xuất danh sách các ObjectId vừa tạo để hiển thị ngay lập tức.
         /// </summary>
+        private static string GetElbowStyleShortVi(TmcElbowStyle st)
+        {
+            if (st == TmcElbowStyle.MiterInner) return "Vát trong";
+            if (st == TmcElbowStyle.Square) return "Vuông 90°";
+            if (st == TmcElbowStyle.Curved) return "Bo tròn";
+            return "Vát 2 bên";
+        }
+
+        private static string MakeCornerStyleKey(Point3d pt)
+        {
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F0}_{1:F0}", pt.X, pt.Y);
+        }
+
         public static CableTrayRouteResult RouteCableTrayAlongPointsInternal(
             Document doc,
             List<Point3d> pts,
             CableTrayParams p,
             List<ObjectId> oldEntitiesToErase = null,
             List<ObjectId> outCreatedIds = null,
-            bool writeMessage = true)
+            bool writeMessage = true,
+            Dictionary<string, TmcElbowStyle> cornerStyleMap = null)
         {
             if (doc == null || pts == null || pts.Count < 2 || p == null) return null;
             pts = MergeCollinearPoints(pts);
@@ -2895,17 +2943,20 @@ namespace TaiAiAddin.Services
                     // Xóa các thực thể tạm thời từ lần pick trước (nếu có)
                     if (oldEntitiesToErase != null && oldEntitiesToErase.Count > 0)
                     {
-                        for (int k = 0; k < oldEntitiesToErase.Count; k++)
+                        using (TmcAutoEraseService.BeginInternalScope())
                         {
-                            ObjectId id = oldEntitiesToErase[k];
-                            if (id.IsValid && !id.IsErased)
+                            for (int k = 0; k < oldEntitiesToErase.Count; k++)
                             {
-                                try
+                                ObjectId id = oldEntitiesToErase[k];
+                                if (id.IsValid && !id.IsErased)
                                 {
-                                    DBObject obj = tr.GetObject(id, OpenMode.ForWrite, false);
-                                    if (obj != null && !obj.IsErased) obj.Erase(true);
+                                    try
+                                    {
+                                        DBObject obj = tr.GetObject(id, OpenMode.ForWrite, false);
+                                        if (obj != null && !obj.IsErased) obj.Erase(true);
+                                    }
+                                    catch { }
                                 }
-                                catch { }
                             }
                         }
                     }
@@ -2928,7 +2979,9 @@ namespace TaiAiAddin.Services
                     int supportCount = 0;
                     double totalLengthMm = 0;
 
-                    // BƯỚC 1: TÍNH TOÁN KHOẢNG LÙI TẠI CÁC GÓC RẼ
+                    // BƯỚC 1: TÍNH TOÁN KHOẢNG LÙI TẠI CÁC GÓC RẼ (hỗ trợ kiểu Co riêng từng góc qua cornerStyleMap)
+                    TmcElbowStyle[] cornerStyles = new TmcElbowStyle[numPts];
+                    ObjectId[] cornerBlockIds = new ObjectId[numPts];
                     for (int i = 1; i < numPts - 1; i++)
                     {
                         Point3d pPrev = pts[i - 1];
@@ -2943,15 +2996,32 @@ namespace TaiAiAddin.Services
                         double defAngleRad = Math.Atan2(crossZ, cosA);
                         double defAngleDeg = Math.Abs(defAngleRad * (180.0 / Math.PI));
 
+                        TmcElbowStyle stCorner = p.ElbowStyle;
+                        if (cornerStyleMap != null)
+                        {
+                            string ck = MakeCornerStyleKey(pCur);
+                            if (cornerStyleMap.ContainsKey(ck))
+                                stCorner = cornerStyleMap[ck];
+                            else
+                                cornerStyleMap[ck] = stCorner;
+                        }
+                        cornerStyles[i] = stCorner;
+
                         if (defAngleDeg >= 65.0 && defAngleDeg <= 115.0)
                         {
-                            cutBefore[i] = fitDist90;
-                            cutAfter[i] = fitDist90;
+                            double cornerFit90;
+                            cornerBlockIds[i] = EnsureSizedCurvedElbowBlockInTransaction(
+                                db, tr, trayHoleTemplateId, p.Type, false, p.WidthMm, elbowRadiusMm, out cornerFit90, stCorner);
+                            cutBefore[i] = cornerFit90;
+                            cutAfter[i] = cornerFit90;
                         }
                         else if (defAngleDeg >= 25.0 && defAngleDeg <= 65.0)
                         {
-                            cutBefore[i] = fitDist45;
-                            cutAfter[i] = fitDist45;
+                            double cornerFit45;
+                            cornerBlockIds[i] = EnsureSizedCurvedElbowBlockInTransaction(
+                                db, tr, trayHoleTemplateId, p.Type, true, p.WidthMm, elbowRadiusMm, out cornerFit45, stCorner);
+                            cutBefore[i] = cornerFit45;
+                            cutAfter[i] = cornerFit45;
                         }
                         else if (defAngleDeg > 5.0)
                         {
@@ -2975,17 +3045,17 @@ namespace TaiAiAddin.Services
                         double crossZ = v1.X * v2.Y - v1.Y * v2.X;
                         double defAngleRad = Math.Atan2(crossZ, cosA);
                         double defAngleDeg = Math.Abs(defAngleRad * (180.0 / Math.PI));
-                        double alpha1 = Math.Atan2(v1.Y, v1.X);
 
                         Vector3d uIn = -v1;
                         Vector3d uOut = v2;
                         double rotStatic = (crossZ < 0) ? Math.Atan2(uIn.Y, uIn.X) : Math.Atan2(uOut.Y, uOut.X);
+                        ObjectId cornerBlk = !cornerBlockIds[i].IsNull ? cornerBlockIds[i] : ((defAngleDeg >= 65.0 && defAngleDeg <= 115.0) ? elbow90BlockId : elbow45BlockId);
 
-                        if (defAngleDeg >= 65.0 && defAngleDeg <= 115.0 && !elbow90BlockId.IsNull)
+                        if (defAngleDeg >= 65.0 && defAngleDeg <= 115.0 && !cornerBlk.IsNull)
                         {
                             elbow90Count++;
 
-                            BlockReference brefElbow = new BlockReference(pCur, elbow90BlockId);
+                            BlockReference brefElbow = new BlockReference(pCur, cornerBlk);
                             brefElbow.Layer = LayerElecTmc;
                             brefElbow.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
                             brefElbow.Rotation = rotStatic;
@@ -2995,14 +3065,14 @@ namespace TaiAiAddin.Services
                             tr.AddNewlyCreatedDBObject(brefElbow, true);
                             if (outCreatedIds != null) outCreatedIds.Add(brefElbow.ObjectId);
 
-                            AttachAttributesToBlockReference(brefElbow, elbow90BlockId, tr, p, p.WidthMm);
+                            AttachAttributesToBlockReference(brefElbow, cornerBlk, tr, p, p.WidthMm);
                             StampTmcXData(db, tr, brefElbow, p);
                         }
-                        else if (defAngleDeg >= 25.0 && defAngleDeg <= 65.0 && !elbow45BlockId.IsNull)
+                        else if (defAngleDeg >= 25.0 && defAngleDeg <= 65.0 && !cornerBlk.IsNull)
                         {
                             elbow45Count++;
 
-                            BlockReference brefElbow45 = new BlockReference(pCur, elbow45BlockId);
+                            BlockReference brefElbow45 = new BlockReference(pCur, cornerBlk);
                             brefElbow45.Layer = LayerElecTmc;
                             brefElbow45.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
                             brefElbow45.Rotation = rotStatic;
@@ -3012,7 +3082,7 @@ namespace TaiAiAddin.Services
                             tr.AddNewlyCreatedDBObject(brefElbow45, true);
                             if (outCreatedIds != null) outCreatedIds.Add(brefElbow45.ObjectId);
 
-                            AttachAttributesToBlockReference(brefElbow45, elbow45BlockId, tr, p, p.WidthMm);
+                            AttachAttributesToBlockReference(brefElbow45, cornerBlk, tr, p, p.WidthMm);
                             StampTmcXData(db, tr, brefElbow45, p);
                         }
                     }
@@ -5332,6 +5402,7 @@ namespace TaiAiAddin.Services
 
             List<Point3d> pathPts = new List<Point3d>();
             pathPts.Add(wcsStart);
+            Dictionary<string, TmcElbowStyle> cornerStyleMap = new Dictionary<string, TmcElbowStyle>();
 
             List<ObjectId> routeEntities = new List<ObjectId>();
             CableTrayRouteResult lastRes = null;
@@ -5350,18 +5421,29 @@ namespace TaiAiAddin.Services
                 Matrix3d wcsToUcs = ucsToWcs.Inverse();
 
                 PromptPointOptions ppoNext = new PromptPointOptions(string.Format(
-                    "\n[TMC LIVE | {0}] Click điểm tiếp theo, [W] Côn thu, [H] Trục đứng, [Z] Chữ Z, [TD] Tê mổ đáy, [PK] Kiểu phụ kiện, [A] Khóa góc (ENTER/ESC xong): ",
-                    MepAngleSnapHelper.GetModeShortLabel()));
+                    "\n[TMC LIVE | {0} | Co: {1}] Click điểm tiếp theo, [C] Đổi Co, [W] Côn thu, [H] Trục đứng, [Z] Chữ Z, [TD] Tê mổ đáy, [PK] Bảng PK, [A] Khóa góc: ",
+                    MepAngleSnapHelper.GetModeShortLabel(), GetElbowStyleShortVi(p.ElbowStyle)));
                 ppoNext.UseBasePoint = true;
                 ppoNext.BasePoint = lastWcs.TransformBy(wcsToUcs);
                 ppoNext.UseDashedLine = false;
                 ppoNext.AllowNone = true;
+                ppoNext.Keywords.Add("C");
                 ppoNext.Keywords.Add("W");
                 ppoNext.Keywords.Add("H");
                 ppoNext.Keywords.Add("Z");
                 ppoNext.Keywords.Add("TD");
                 ppoNext.Keywords.Add("PK");
                 ppoNext.Keywords.Add("A");
+
+                Vector3d? prevSegDirForSnap = null;
+                if (pathPts.Count >= 2)
+                {
+                    Vector3d pd = new Vector3d(
+                        pathPts[pathPts.Count - 1].X - pathPts[pathPts.Count - 2].X,
+                        pathPts[pathPts.Count - 1].Y - pathPts[pathPts.Count - 2].Y,
+                        0.0);
+                    if (pd.Length > 1e-4) prevSegDirForSnap = pd.GetNormal();
+                }
 
                 bool lastMonitorWasOsnapped = false;
                 PointMonitorEventHandler monitor = delegate(object sender, PointMonitorEventArgs e)
@@ -5373,11 +5455,19 @@ namespace TaiAiAddin.Services
                         Point3d rawWcs = isOsnapped
                             ? e.Context.ObjectSnappedPoint
                             : e.Context.ComputedPoint;
-                        bool isAngLocked;
+                        bool isAngLocked, isInvalidAng;
                         double angDeg;
-                        Point3d ptWcs = MepAngleSnapHelper.SnapPoint(lastWcs, rawWcs, out isAngLocked, out angDeg, isOsnapped);
-                        DrawCableTrayPointMonitorOverlay(e.Context.DrawContext, lastWcs, ptWcs, p);
-                        MepAngleSnapHelper.DrawOverlay(e.Context.DrawContext, lastWcs, ptWcs, p.WidthMm * 0.5, isAngLocked, angDeg);
+                        string invalidReason;
+                        Point3d ptWcs = MepAngleSnapHelper.SnapPointWithPrevDir(
+                            lastWcs, rawWcs, prevSegDirForSnap,
+                            out isAngLocked, out angDeg, out isInvalidAng, out invalidReason, isOsnapped);
+                        if (!isInvalidAng)
+                        {
+                            DrawCableTrayPointMonitorOverlay(e.Context.DrawContext, lastWcs, ptWcs, p);
+                        }
+                        MepAngleSnapHelper.DrawOverlay(
+                            e.Context.DrawContext, lastWcs, ptWcs, p.WidthMm * 0.5,
+                            isAngLocked, angDeg, isInvalidAng, invalidReason);
                     }
                     catch { }
                 };
@@ -5391,6 +5481,19 @@ namespace TaiAiAddin.Services
                 finally
                 {
                     ed.PointMonitor -= monitor;
+                }
+
+                if (prNext.Status == PromptStatus.Keyword &&
+                    string.Equals(prNext.StringResult, "C", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (p.ElbowStyle == TmcElbowStyle.MiterBoth) p.ElbowStyle = TmcElbowStyle.MiterInner;
+                    else if (p.ElbowStyle == TmcElbowStyle.MiterInner) p.ElbowStyle = TmcElbowStyle.Square;
+                    else if (p.ElbowStyle == TmcElbowStyle.Square) p.ElbowStyle = TmcElbowStyle.Curved;
+                    else p.ElbowStyle = TmcElbowStyle.MiterBoth;
+                    p.HasExplicitFittingStyle = true;
+                    ed.WriteMessage(string.Format("\n[ĐỔI KIỂU CO TMC] Đã chuyển Co kế tiếp sang: {0} (giữ nguyên các Co đã vẽ phía trước).\n",
+                        GetElbowStyleShortVi(p.ElbowStyle)));
+                    continue;
                 }
 
                 if (prNext.Status == PromptStatus.Keyword &&
@@ -5637,9 +5740,26 @@ namespace TaiAiAddin.Services
                 }
 
                 Point3d rawNextWcs = prNext.Value.TransformBy(ucsToWcs);
-                bool dummyLocked;
+                bool dummyLocked, clickInvalidAng;
                 double dummyDeg;
-                Point3d nextWcs = MepAngleSnapHelper.SnapPoint(lastWcs, rawNextWcs, out dummyLocked, out dummyDeg, lastMonitorWasOsnapped);
+                string clickInvalidReason;
+                Point3d nextWcs = MepAngleSnapHelper.SnapPointWithPrevDir(
+                    lastWcs, rawNextWcs, prevSegDirForSnap,
+                    out dummyLocked, out dummyDeg, out clickInvalidAng, out clickInvalidReason, lastMonitorWasOsnapped);
+                if (clickInvalidAng)
+                {
+                    // Chỉ cho phép ngoại lệ nếu điểm click nằm đúng trên thân máng/Tê hiện hữu để đấu nối
+                    HashSet<ObjectId> chkExcl = new HashSet<ObjectId>(routeEntities);
+                    bool hitExistingTray = (TryDetectMainTrayAtPoint(doc.Database, rawNextWcs, p, chkExcl) != null) ||
+                                           (TryDetectExistingTeeAtPoint(doc.Database, rawNextWcs, p, chkExcl) != null);
+                    if (!hitExistingTray)
+                    {
+                        ed.WriteMessage(string.Format(
+                            "\n  [CẢNH BÁO GÓC PHỤ KIỆN] {0} Vui lòng chọn hướng 0°, ±45° hoặc ±90° (hoặc gõ [A] để chuyển Tự do).\n",
+                            !string.IsNullOrEmpty(clickInvalidReason) ? clickInvalidReason : "Góc <45° / không có phụ kiện!"));
+                        continue;
+                    }
+                }
                 if (nextWcs.DistanceTo(lastWcs) < 5.0)
                 {
                     continue;
@@ -6008,10 +6128,12 @@ namespace TaiAiAddin.Services
                                     lastRes = RouteCableTrayAlongPointsInternal(doc, pathPts, p,
                                         oldEntitiesToErase: routeEntities,
                                         outCreatedIds: null,
-                                        writeMessage: false);
+                                        writeMessage: false,
+                                        cornerStyleMap: cornerStyleMap);
                                 }
                                 // Khởi tạo chuỗi mới tiếp tục từ miệng ra Chữ Thập
                                 pathPts.Clear();
+                                cornerStyleMap.Clear();
                                 pathPts.Add(exitMouthPt);
                                 routeEntities.Clear();
                                 ed.WriteMessage(string.Format(
@@ -6036,7 +6158,8 @@ namespace TaiAiAddin.Services
                 lastRes = RouteCableTrayAlongPointsInternal(doc, pathPts, p,
                     oldEntitiesToErase: routeEntities,
                     outCreatedIds: newCreatedIds,
-                    writeMessage: false);
+                    writeMessage: false,
+                    cornerStyleMap: cornerStyleMap);
 
                 if (lastRes != null)
                 {

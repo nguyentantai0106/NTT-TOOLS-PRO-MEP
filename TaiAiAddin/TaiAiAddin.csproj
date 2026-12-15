@@ -219,6 +219,7 @@
     <Compile Include="Services\CableRoutingService.cs" />
     <Compile Include="Services\ConduitService.cs" />
     <Compile Include="Services\ConduitAutoEraseService.cs" />
+    <Compile Include="Services\TmcAutoEraseService.cs" />
     <Compile Include="Services\Mep3DExtractorService.cs" />
     <Compile Include="Services\ElectricalLod300MeshBuilder.cs" />
     <Compile Include="Services\Mep3DStudioServer.cs" />

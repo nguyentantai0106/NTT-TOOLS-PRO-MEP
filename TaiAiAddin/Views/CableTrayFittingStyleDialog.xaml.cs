@@ -132,108 +132,157 @@ namespace TaiAiAddin.Views
             Brush orangeFill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#26FF9100"));
             Brush greenFill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2200E676"));
 
-            // --- LEFT HALF: CO NGANG 90° ---
-            double cx1 = w * 0.27;
-            double cy1 = h * 0.56;
-            double s = Math.Min(w * 0.16, h * 0.24);
-            double hw = s * 0.42;
-            double fit = s * 0.92;
+            // --- LEFT HALF: CO NGANG 90° (tâm góc tại (0,0), 2 cổ thẳng 100mm, tiếp tuyến 0.00mm) ---
+            AddLabel(14, 10, "Mặt bằng Co ngang 90° (Cổ nối 100mm)", cyan);
+            double scale1 = Math.Min((w * 0.44) / 620.0, (h - 56.0) / 620.0);
+            double ox1 = w * 0.20;
+            double oy1 = h * 0.68;
+            Func<double, double, Point> map1 = delegate(double xMm, double yMm)
+            {
+                return new Point(ox1 + xMm * scale1, oy1 - yMm * scale1);
+            };
 
-            AddLabel(14, 10, "Mặt bằng Co ngang 90°", cyan);
+            Brush flangeBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFB74D"));
+            DoubleCollection dashArr = new DoubleCollection { 4, 3 };
+            double W = 300.0, hw = 150.0, collar = 100.0, fl = 20.0;
 
             if (_elbowStyle == TmcElbowStyle.Curved)
             {
-                // Vẽ Co bo tròn bằng Polygon xấp xỉ mượt
-                PointCollection pts = new PointCollection();
-                double rIn = s * 0.35;
-                double rOut = rIn + 2.0 * hw;
-                double rMid = rIn + hw;
-                double acx = cx1 + rMid * 0.65;
-                double acy = cy1 - rMid * 0.65;
-                pts.Add(new Point(cx1 + fit, cy1 + hw));
-                pts.Add(new Point(cx1 + fit, cy1 - hw));
-                for (int i = 0; i <= 14; i++)
+                double rIn = 150.0, rMid = rIn + hw, rOut = rIn + W, fit = rMid + collar;
+                PointCollection bodyPts = new PointCollection();
+                bodyPts.Add(map1(fit, -hw));
+                bodyPts.Add(map1(fit, hw));
+                for (int i = 0; i <= 24; i++)
                 {
-                    double a = Math.PI * 0.5 + (Math.PI * 0.5) * (i / 14.0);
-                    pts.Add(new Point(acx + rIn * Math.Cos(a), acy + rIn * Math.Sin(a)));
+                    double a = 1.5 * Math.PI - 0.5 * Math.PI * (i / 24.0);
+                    bodyPts.Add(map1(rMid + rIn * Math.Cos(a), rMid + rIn * Math.Sin(a)));
                 }
-                pts.Add(new Point(cx1 + hw, cy1 - fit));
-                pts.Add(new Point(cx1 - hw, cy1 - fit));
-                for (int i = 14; i >= 0; i--)
+                bodyPts.Add(map1(hw, fit));
+                bodyPts.Add(map1(-hw, fit));
+                for (int i = 0; i <= 24; i++)
                 {
-                    double a = Math.PI * 0.5 + (Math.PI * 0.5) * (i / 14.0);
-                    pts.Add(new Point(acx + rOut * Math.Cos(a), acy + rOut * Math.Sin(a)));
+                    double a = Math.PI + 0.5 * Math.PI * (i / 24.0);
+                    bodyPts.Add(map1(rMid + rOut * Math.Cos(a), rMid + rOut * Math.Sin(a)));
                 }
-                previewCanvas.Children.Add(new Polygon { Points = pts, Fill = orangeFill, Stroke = orange, StrokeThickness = 2 });
+                previewCanvas.Children.Add(new Polygon { Points = bodyPts, Fill = orangeFill, Stroke = orange, StrokeThickness = 2 });
+
+                // Nẹp thành trong & đường tim đứt nét
+                PointCollection flIn = new PointCollection { map1(fit, hw - fl) };
+                PointCollection flOut = new PointCollection { map1(fit, -hw + fl) };
+                PointCollection clPts = new PointCollection { map1(fit, 0.0) };
+                for (int i = 0; i <= 24; i++)
+                {
+                    double a = 1.5 * Math.PI - 0.5 * Math.PI * (i / 24.0);
+                    flIn.Add(map1(rMid + (rIn + fl) * Math.Cos(a), rMid + (rIn + fl) * Math.Sin(a)));
+                    flOut.Add(map1(rMid + (rOut - fl) * Math.Cos(a), rMid + (rOut - fl) * Math.Sin(a)));
+                    clPts.Add(map1(rMid + rMid * Math.Cos(a), rMid + rMid * Math.Sin(a)));
+                }
+                flIn.Add(map1(hw - fl, fit));
+                flOut.Add(map1(-hw + fl, fit));
+                clPts.Add(map1(0.0, fit));
+                previewCanvas.Children.Add(new Polyline { Points = flIn, Stroke = flangeBrush, StrokeThickness = 1.1 });
+                previewCanvas.Children.Add(new Polyline { Points = flOut, Stroke = flangeBrush, StrokeThickness = 1.1 });
+                previewCanvas.Children.Add(new Polyline { Points = clPts, Stroke = cyan, StrokeThickness = 1.0, StrokeDashArray = dashArr });
             }
             else
             {
-                double chIn = (_elbowStyle == TmcElbowStyle.Square) ? 0.0 : (hw * 0.45);
-                PointCollection pts = new PointCollection
+                double chIn = (_elbowStyle == TmcElbowStyle.Square) ? 0.0 : 50.0;
+                double fit = hw + chIn + collar;
+                PointCollection bodyPts = new PointCollection
                 {
-                    new Point(cx1 + fit, cy1 + hw),
-                    new Point(cx1 + fit, cy1 - hw),
-                    new Point(cx1 + hw + chIn, cy1 - hw),
-                    new Point(cx1 + hw, cy1 - hw - chIn),
-                    new Point(cx1 + hw, cy1 - fit),
-                    new Point(cx1 - hw, cy1 - fit)
+                    map1(fit, -hw),
+                    map1(fit, hw),
+                    map1(hw + chIn, hw),
+                    map1(hw, hw + chIn),
+                    map1(hw, fit),
+                    map1(-hw, fit)
                 };
                 if (_elbowStyle == TmcElbowStyle.MiterBoth)
                 {
-                    pts.Add(new Point(cx1 - hw, cy1));
-                    pts.Add(new Point(cx1, cy1 + hw));
+                    bodyPts.Add(map1(-hw, 0.0));
+                    bodyPts.Add(map1(0.0, -hw));
                 }
                 else
                 {
-                    pts.Add(new Point(cx1 - hw, cy1 + hw));
+                    bodyPts.Add(map1(-hw, -hw));
                 }
-                previewCanvas.Children.Add(new Polygon { Points = pts, Fill = orangeFill, Stroke = orange, StrokeThickness = 2 });
+                previewCanvas.Children.Add(new Polygon { Points = bodyPts, Fill = orangeFill, Stroke = orange, StrokeThickness = 2 });
+
+                // Đường tim
+                PointCollection clPts = new PointCollection { map1(fit, 0.0), map1(0.0, 0.0), map1(0.0, fit) };
+                previewCanvas.Children.Add(new Polyline { Points = clPts, Stroke = cyan, StrokeThickness = 1.0, StrokeDashArray = dashArr });
             }
 
-            // --- RIGHT HALF: MẶT CẮT TRỤC ĐỨNG (CO LÊN/XUỐNG) ---
-            double cx2 = w * 0.72;
-            double cy2 = h * 0.56;
-            AddLabel(w * 0.54, 10, "Mặt cắt Trục đứng (Lên/Xuống)", green);
+            // --- RIGHT HALF: MẶT CẮT TRỤC ĐỨNG (CO LÊN/XUỐNG, CỔ 100mm) ---
+            AddLabel(w * 0.54, 10, "Mặt cắt Trục đứng (Cổ nối 100mm)", green);
+            double scale2 = Math.Min((w * 0.40) / 380.0, (h - 60.0) / 380.0);
+            double ox2 = w * 0.68;
+            double oy2 = h * 0.56;
+            Func<double, double, Point> map2 = delegate(double xMm, double yMm)
+            {
+                return new Point(ox2 + xMm * scale2, oy2 - yMm * scale2);
+            };
 
-            double hTray = s * 0.36;
+            double H = 100.0;
             PointCollection rPts = new PointCollection();
+            PointCollection rCl = new PointCollection();
             if (_riserStyle == TmcRiserStyle.Square90)
             {
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2 - hTray));
-                rPts.Add(new Point(cx2 + hTray, cy2 - hTray));
-                rPts.Add(new Point(cx2 + hTray, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.2, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.2, cy2));
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2));
+                rPts.Add(map2(-collar, H));
+                rPts.Add(map2(H, H));
+                rPts.Add(map2(H, -collar));
+                rPts.Add(map2(0.0, -collar));
+                rPts.Add(map2(0.0, 0.0));
+                rPts.Add(map2(-collar, 0.0));
+                rCl.Add(map2(-collar, H * 0.5));
+                rCl.Add(map2(H * 0.5, H * 0.5));
+                rCl.Add(map2(H * 0.5, -collar));
             }
             else if (_riserStyle == TmcRiserStyle.Curved)
             {
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2 - hTray));
-                rPts.Add(new Point(cx2 - hTray * 0.2, cy2 - hTray));
-                for (int i = 0; i <= 10; i++)
+                double rIn = 100.0, rOut = rIn + H, rm = rIn + H * 0.5;
+                rPts.Add(map2(-collar, rOut));
+                rPts.Add(map2(0.0, rOut));
+                for (int i = 0; i <= 20; i++)
                 {
-                    double a = -Math.PI * 0.5 + (Math.PI * 0.5) * (i / 10.0);
-                    rPts.Add(new Point(cx2 - hTray * 0.2 + (hTray * 1.2) * Math.Cos(a), cy2 + hTray * 0.2 + (hTray * 1.2) * Math.Sin(a)));
+                    double a = 0.5 * Math.PI - 0.5 * Math.PI * (i / 20.0);
+                    rPts.Add(map2(rOut * Math.Cos(a), rOut * Math.Sin(a)));
                 }
-                rPts.Add(new Point(cx2 + hTray, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.1, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.1, cy2 + hTray * 0.2));
-                rPts.Add(new Point(cx2 - hTray * 0.35, cy2));
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2));
+                rPts.Add(map2(rOut, -collar));
+                rPts.Add(map2(rIn, -collar));
+                for (int i = 0; i <= 20; i++)
+                {
+                    double a = 0.5 * Math.PI * (i / 20.0);
+                    rPts.Add(map2(rIn * Math.Cos(a), rIn * Math.Sin(a)));
+                }
+                rPts.Add(map2(-collar, rIn));
+
+                rCl.Add(map2(-collar, rm));
+                for (int i = 0; i <= 20; i++)
+                {
+                    double a = 0.5 * Math.PI - 0.5 * Math.PI * (i / 20.0);
+                    rCl.Add(map2(rm * Math.Cos(a), rm * Math.Sin(a)));
+                }
+                rCl.Add(map2(rm, -collar));
             }
             else
             {
-                // Miter 45°
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2 - hTray));
-                rPts.Add(new Point(cx2 + hTray * 0.3, cy2 - hTray));
-                rPts.Add(new Point(cx2 + hTray, cy2 - hTray * 0.3));
-                rPts.Add(new Point(cx2 + hTray, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.1, cy2 + fit * 0.78));
-                rPts.Add(new Point(cx2 - hTray * 0.1, cy2 + hTray * 0.25));
-                rPts.Add(new Point(cx2 - hTray * 0.35, cy2));
-                rPts.Add(new Point(cx2 - fit * 0.85, cy2));
+                double chIn = 35.0, chOut = 55.0;
+                rPts.Add(map2(-collar, H + chIn));
+                rPts.Add(map2(H + chIn - chOut, H + chIn));
+                rPts.Add(map2(H + chIn, H + chIn - chOut));
+                rPts.Add(map2(H + chIn, -collar));
+                rPts.Add(map2(chIn, -collar));
+                rPts.Add(map2(chIn, 0.0));
+                rPts.Add(map2(0.0, chIn));
+                rPts.Add(map2(-collar, chIn));
+
+                rCl.Add(map2(-collar, H * 0.5 + chIn));
+                rCl.Add(map2(H * 0.5 + chIn * 0.5, H * 0.5 + chIn));
+                rCl.Add(map2(H * 0.5 + chIn * 0.5, -collar));
             }
             previewCanvas.Children.Add(new Polygon { Points = rPts, Fill = greenFill, Stroke = green, StrokeThickness = 2 });
+            previewCanvas.Children.Add(new Polyline { Points = rCl, Stroke = cyan, StrokeThickness = 1.0, StrokeDashArray = dashArr });
         }
 
         private void AddLabel(double x, double y, string text, Brush fg)
