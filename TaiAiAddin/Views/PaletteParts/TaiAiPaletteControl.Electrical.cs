@@ -163,6 +163,69 @@ namespace TaiAiAddin.Views
         #endregion
 
         #region Nghiệp Vụ Thang Máng Cáp (TMC)
+        private void RegisterTmc3DSyncBridge()
+        {
+            CableTrayService.PaletteSettingsReader = delegate ()
+            {
+                if (this.Dispatcher == null) return null;
+                if (this.Dispatcher.CheckAccess()) return GetCableTrayParamsFromUi();
+                return (CableTrayParams)this.Dispatcher.Invoke(new Func<CableTrayParams>(GetCableTrayParamsFromUi));
+            };
+            CableTrayService.PaletteSettingsWriter = delegate (CableTrayParams p)
+            {
+                if (p == null || this.Dispatcher == null) return;
+                this.Dispatcher.BeginInvoke(new Action(delegate () { ApplyCableTrayParamsToUi(p); }));
+            };
+        }
+
+        private void ApplyCableTrayParamsToUi(CableTrayParams p)
+        {
+            if (p == null) return;
+            try
+            {
+                if (cbTmcType != null)
+                    cbTmcType.SelectedIndex = p.Type == CableTrayType.Ladder ? 1 : (p.Type == CableTrayType.Tray ? 2 : 0);
+                if (cbTmcWidth != null)
+                {
+                    string wStr = ((int)Math.Round(p.WidthMm)).ToString();
+                    cbTmcWidth.Text = wStr;
+                    foreach (object item in cbTmcWidth.Items)
+                    {
+                        ComboBoxItem cbi = item as ComboBoxItem;
+                        if (cbi != null && cbi.Content != null && cbi.Content.ToString().Trim() == wStr)
+                        {
+                            cbTmcWidth.SelectedItem = cbi;
+                            break;
+                        }
+                    }
+                }
+                if (cbTmcHeight != null)
+                {
+                    string hStr = ((int)Math.Round(p.HeightMm)).ToString();
+                    cbTmcHeight.Text = hStr;
+                    foreach (object item in cbTmcHeight.Items)
+                    {
+                        ComboBoxItem cbi = item as ComboBoxItem;
+                        if (cbi != null && cbi.Content != null && cbi.Content.ToString().Trim() == hStr)
+                        {
+                            cbTmcHeight.SelectedItem = cbi;
+                            break;
+                        }
+                    }
+                }
+                if (txtTmcElevation != null && !string.IsNullOrEmpty(p.ElevationText))
+                    txtTmcElevation.Text = p.ElevationText;
+                if (chkTmcInsertSupports != null)
+                    chkTmcInsertSupports.IsChecked = p.InsertSupports;
+                if (txtTmcSupportSpacing != null && p.SupportSpacingM > 0.1)
+                    txtTmcSupportSpacing.Text = p.SupportSpacingM.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                if (cbTmcMaterial != null)
+                    cbTmcMaterial.SelectedIndex = (int)p.Material;
+                SavePaletteSettings(false);
+            }
+            catch { }
+        }
+
         private CableTrayParams GetCableTrayParamsFromUi()
         {
             CableTrayType trayType = CableTrayType.Trunking;

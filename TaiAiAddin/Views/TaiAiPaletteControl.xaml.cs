@@ -283,6 +283,7 @@ namespace TaiAiAddin.Views
         {
             Instance = this;
             InitializeComponentFromCurrentAssembly();
+            RegisterTmc3DSyncBridge();
             this.MouseLeave += TaiAiPaletteControl_MouseLeave;
             try { HvacAhuService.GenerateAllStandardAhuLibraryDwgs(false); } catch { }
 

@@ -73,7 +73,11 @@ namespace TaiAiAddin.Models
         VrvOutdoorUnit = 40,
         VrvIndoorUnit = 41,
         SkyAirOutdoorUnit = 42,
-        HrvUnit = 43
+        HrvUnit = 43,
+        TrayWallTee = 44,
+        TrayWallElbow90 = 45,
+        TrayRiserHorizTee = 46,
+        TrayVerticalCross = 47
     }
 
     public class Mep3DPoint
@@ -140,6 +144,7 @@ namespace TaiAiAddin.Models
         public double EndHeightMm { get; set; }
         public Mep3DPoint Center { get; set; }
         public double RotationRad { get; set; }
+        public double RollDeg { get; set; }
         public double ScaleY { get; set; }
 
         public double MinX { get; set; }

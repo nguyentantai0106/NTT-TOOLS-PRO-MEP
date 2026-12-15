@@ -4177,6 +4177,8 @@ namespace TaiAiAddin.Services
             private readonly PlumbingPipeConfig _cfg;
             private readonly JigPromptPointOptions _opts;
             private Point3d _curPt;
+            private bool _isAngleLocked;
+            private double _lockedAngleDeg;
             public string LastKeyword;
 
             public Point3d PickedPoint { get { return _curPt; } }
@@ -4190,9 +4192,9 @@ namespace TaiAiAddin.Services
 
                 // Chuỗi nhắc lệnh siêu gọn 1 dòng duy nhất + tắt AppendKeywordsToMessage để Command Line ĐỨNG IM 100%, không nhảy loạn xạ!
                 string modeTag = _cfg.DrawMode == PlumbingDrawMode.DoubleLineLod400 ? "2N" : "ĐN";
-                string msg = string.Format("\n[VCTN {0}-{1} {2} {3}] Điểm tiếp (D/V/S/M/Z/I/F/L/U): ",
+                string msg = string.Format("\n[VCTN {0}-{1} {2} {3} | {4}] Điểm tiếp (D/V/S/M/Z/I/F/L/A/U): ",
                     GetPipeSystemCode(_cfg.SystemType), GetPipeMaterialShortCode(_cfg.Material),
-                    FormatDiameterTag(_cfg.Material, _cfg.DiameterMm), modeTag);
+                    FormatDiameterTag(_cfg.Material, _cfg.DiameterMm), modeTag, MepAngleSnapHelper.GetModeShortLabel());
 
                 _opts = new JigPromptPointOptions(msg);
                 _opts.BasePoint = _startPt;
@@ -4207,6 +4209,7 @@ namespace TaiAiAddin.Services
                 _opts.Keywords.Add("I");
                 _opts.Keywords.Add("F");
                 _opts.Keywords.Add("L");
+                _opts.Keywords.Add("A");
                 _opts.Keywords.Add("U");
             }
 
@@ -4221,7 +4224,8 @@ namespace TaiAiAddin.Services
                 if (ppr.Status == PromptStatus.Cancel || ppr.Status == PromptStatus.None)
                     return SamplerStatus.Cancel;
 
-                Point3d pt = new Point3d(ppr.Value.X, ppr.Value.Y, 0.0);
+                Point3d rawPt = new Point3d(ppr.Value.X, ppr.Value.Y, 0.0);
+                Point3d pt = MepAngleSnapHelper.SnapPoint(_startPt, rawPt, out _isAngleLocked, out _lockedAngleDeg, false);
                 if (pt.DistanceTo(_curPt) < 1.5) return SamplerStatus.NoChange;
                 _curPt = pt;
                 return SamplerStatus.OK;
@@ -4266,6 +4270,7 @@ namespace TaiAiAddin.Services
                     draw.Geometry.WorldLine(tip, tip - flowU * ah + n * (ah * 0.45));
                     draw.Geometry.WorldLine(tip, tip - flowU * ah - n * (ah * 0.45));
                 }
+                MepAngleSnapHelper.DrawOverlay(draw, _startPt, _curPt, Math.Max(25.0, r), _isAngleLocked, _lockedAngleDeg);
                 return true;
             }
         }
@@ -4356,6 +4361,11 @@ namespace TaiAiAddin.Services
                 if (pr.Status == PromptStatus.Keyword || !string.IsNullOrEmpty(jig.LastKeyword))
                 {
                     string kw = !string.IsNullOrEmpty(jig.LastKeyword) ? jig.LastKeyword : pr.StringResult;
+                    if (string.Equals(kw, "A", StringComparison.OrdinalIgnoreCase))
+                    {
+                        MepAngleSnapHelper.CycleMode(ed);
+                        continue;
+                    }
                     if (string.Equals(kw, "U", StringComparison.OrdinalIgnoreCase))
                     {
                         if (history.Count > 0)

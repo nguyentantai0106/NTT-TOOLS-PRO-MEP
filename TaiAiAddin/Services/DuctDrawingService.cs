@@ -363,6 +363,11 @@ namespace TaiAiAddin.Services
                         }
                         continue;
                     }
+                    if (kw == "A")
+                    {
+                        MepAngleSnapHelper.CycleMode(ed);
+                        continue;
+                    }
                     if (kw == "R")
                     {
                         double el1Mm = cfg.BopElevationMm;
@@ -3327,6 +3332,8 @@ namespace TaiAiAddin.Services
         {
             private readonly Point3d _startWcs;
             private readonly DuctDesignConfig _cfg;
+            private bool _isAngleLocked;
+            private double _lockedAngleDeg;
             public Point3d CurrentEndPointWcs { get; private set; }
 
             public DuctLiveJig(Point3d startWcs, DuctDesignConfig cfg)
@@ -3339,8 +3346,8 @@ namespace TaiAiAddin.Services
             protected override SamplerStatus Sampler(JigPrompts prompts)
             {
                 JigPromptPointOptions jppo = new JigPromptPointOptions(
-                    string.Format("\n[VOG {0} {1}] Điểm tiếp theo [W/H/D/S/J/B/E/C/I/L/R-Trục đứng/U/X-Nắp bịt]: ",
-                        SmacnaStandards.GetSystemCode(_cfg.SystemType), _cfg.GetSizeText()));
+                    string.Format("\n[VOG {0} {1} | {2}] Điểm tiếp theo [W/H/D/S/J/B/E/C/I/L/R-Trục đứng/A-Góc/U/X-Nắp bịt]: ",
+                        SmacnaStandards.GetSystemCode(_cfg.SystemType), _cfg.GetSizeText(), MepAngleSnapHelper.GetModeShortLabel()));
                 jppo.UseBasePoint = true;
                 jppo.BasePoint = _startWcs;
                 jppo.UserInputControls = UserInputControls.Accept3dCoordinates | UserInputControls.NullResponseAccepted;
@@ -3355,6 +3362,7 @@ namespace TaiAiAddin.Services
                 jppo.Keywords.Add("I", "I", "I-Bảo ôn");
                 jppo.Keywords.Add("L", "L", "L-Chia đoạn");
                 jppo.Keywords.Add("R", "R", "R-Trục đứng");
+                jppo.Keywords.Add("A", "A", "A-Góc");
                 jppo.Keywords.Add("U", "U", "U-Undo");
                 jppo.Keywords.Add("X", "X", "X-Nắp bịt");
 
@@ -3362,8 +3370,9 @@ namespace TaiAiAddin.Services
                 if (ppr.Status == PromptStatus.Keyword) return SamplerStatus.OK;
                 if (ppr.Status != PromptStatus.OK) return SamplerStatus.Cancel;
 
-                if (ppr.Value.DistanceTo(CurrentEndPointWcs) < 1.0) return SamplerStatus.NoChange;
-                CurrentEndPointWcs = ppr.Value;
+                Point3d snapped = MepAngleSnapHelper.SnapPoint(_startWcs, ppr.Value, out _isAngleLocked, out _lockedAngleDeg, false);
+                if (snapped.DistanceTo(CurrentEndPointWcs) < 1.0) return SamplerStatus.NoChange;
+                CurrentEndPointWcs = snapped;
                 return SamplerStatus.OK;
             }
 
@@ -3413,6 +3422,9 @@ namespace TaiAiAddin.Services
                 // Đường tim preview (đỏ nhạt)
                 draw.SubEntityTraits.Color = 1;
                 draw.Geometry.WorldLine(_startWcs, CurrentEndPointWcs);
+
+                // La bàn khóa góc 8 hướng + nhãn L=... màu xanh lá
+                MepAngleSnapHelper.DrawOverlay(draw, _startWcs, CurrentEndPointWcs, halfW, _isAngleLocked, _lockedAngleDeg);
 
                 return true;
             }

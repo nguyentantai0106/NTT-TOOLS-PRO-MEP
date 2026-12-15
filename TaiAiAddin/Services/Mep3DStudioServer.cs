@@ -285,6 +285,23 @@ namespace TaiAiAddin.Services
                     return;
                 }
 
+                if (path == "/api/move")
+                {
+                    string handle = ctx.Request.QueryString["handle"] ?? "";
+                    double dx = 0.0, dy = 0.0, dz = 0.0, baseEl = 3200.0;
+                    double.TryParse(ctx.Request.QueryString["dx"], NumberStyles.Any, CultureInfo.InvariantCulture, out dx);
+                    double.TryParse(ctx.Request.QueryString["dy"], NumberStyles.Any, CultureInfo.InvariantCulture, out dy);
+                    double.TryParse(ctx.Request.QueryString["dz"], NumberStyles.Any, CultureInfo.InvariantCulture, out dz);
+                    double.TryParse(ctx.Request.QueryString["baseEl"], NumberStyles.Any, CultureInfo.InvariantCulture, out baseEl);
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        return Mep3DExtractorService.MoveEntityInCad(handle, dx, dy, dz, baseEl, out msg);
+                    }, 5000);
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
                 if (path == "/api/rotate")
                 {
                     string handle = ctx.Request.QueryString["handle"] ?? "";
@@ -383,6 +400,7 @@ namespace TaiAiAddin.Services
                     double wMm = payload.ContainsKey("w") ? Convert.ToDouble(payload["w"], CultureInfo.InvariantCulture) : 300.0;
                     double hMm = payload.ContainsKey("h") ? Convert.ToDouble(payload["h"], CultureInfo.InvariantCulture) : 100.0;
                     double vRotDeg = payload.ContainsKey("vRotDeg") ? Convert.ToDouble(payload["vRotDeg"], CultureInfo.InvariantCulture) : 0.0;
+                    double rollDeg = payload.ContainsKey("rollDeg") ? Convert.ToDouble(payload["rollDeg"], CultureInfo.InvariantCulture) : 0.0;
 
                     List<Point3d> pts3d = new List<Point3d>();
                     System.Collections.IEnumerable rawPts = payload["pts"] as System.Collections.IEnumerable;
@@ -409,22 +427,27 @@ namespace TaiAiAddin.Services
                     if (string.Equals(typeStr, "Ladder", StringComparison.OrdinalIgnoreCase)) tType = CableTrayType.Ladder;
                     else if (string.Equals(typeStr, "Perforated", StringComparison.OrdinalIgnoreCase) || string.Equals(typeStr, "Tray", StringComparison.OrdinalIgnoreCase)) tType = CableTrayType.Tray;
 
-                    CableTrayParams baseP = CableTrayService.ActiveParams != null
+                    CableTrayParams curTmc = CableTrayService.GetCurrentTmcSettings();
+                    CableTrayParams baseP = curTmc != null
                         ? new CableTrayParams
                         {
                             Type = tType,
                             WidthMm = Math.Max(50.0, wMm),
                             HeightMm = Math.Max(40.0, hMm),
-                            ThicknessMm = CableTrayService.ActiveParams.ThicknessMm,
-                            SupportSpacingM = CableTrayService.ActiveParams.SupportSpacingM,
-                            BendRadiusMm = CableTrayService.ActiveParams.BendRadiusMm,
-                            InsertSupports = CableTrayService.ActiveParams.InsertSupports,
+                            ThicknessMm = curTmc.ThicknessMm,
+                            SupportSpacingM = curTmc.SupportSpacingM,
+                            BendRadiusMm = curTmc.BendRadiusMm,
+                            InsertSupports = curTmc.InsertSupports,
                             AddAnnotations = false,
-                            RungSpacingMm = CableTrayService.ActiveParams.RungSpacingMm,
-                            StandardLengthM = CableTrayService.ActiveParams.StandardLengthM,
-                            TextHeightMm = CableTrayService.ActiveParams.TextHeightMm,
-                            Material = CableTrayService.ActiveParams.Material,
-                            StdColorHex = CableTrayService.ActiveParams.StdColorHex
+                            RungSpacingMm = curTmc.RungSpacingMm,
+                            StandardLengthM = curTmc.StandardLengthM,
+                            TextHeightMm = curTmc.TextHeightMm,
+                            Material = curTmc.Material,
+                            StdColorHex = curTmc.StdColorHex,
+                            ElbowStyle = curTmc.ElbowStyle,
+                            JunctionStyle = curTmc.JunctionStyle,
+                            RiserStyle = curTmc.RiserStyle,
+                            HasExplicitFittingStyle = curTmc.HasExplicitFittingStyle
                         }
                         : new CableTrayParams
                         {
@@ -441,6 +464,29 @@ namespace TaiAiAddin.Services
                             TextHeightMm = 200.0
                         };
 
+                    // Áp dụng các tùy chọn đồng bộ 2 chiều từ thanh Vẽ TMC 3D (nếu có gửi lên)
+                    if (payload.ContainsKey("insertSupports") && payload["insertSupports"] != null)
+                        baseP.InsertSupports = Convert.ToBoolean(payload["insertSupports"], CultureInfo.InvariantCulture);
+                    if (payload.ContainsKey("supportSpacingM") && payload["supportSpacingM"] != null)
+                        baseP.SupportSpacingM = Math.Max(0.5, Convert.ToDouble(payload["supportSpacingM"], CultureInfo.InvariantCulture));
+                    if (payload.ContainsKey("material") && payload["material"] != null)
+                    {
+                        int matInt = Convert.ToInt32(payload["material"], CultureInfo.InvariantCulture);
+                        if (matInt >= 0 && matInt <= 2) baseP.Material = (CableTrayMaterial)matInt;
+                    }
+                    if (payload.ContainsKey("fittingStyle") && payload["fittingStyle"] != null)
+                    {
+                        int stInt = Convert.ToInt32(payload["fittingStyle"], CultureInfo.InvariantCulture);
+                        if (stInt == 1) { baseP.RiserStyle = TmcRiserStyle.Square90; baseP.ElbowStyle = TmcElbowStyle.Square; baseP.JunctionStyle = TmcJunctionStyle.Square90; }
+                        else if (stInt == 2) { baseP.RiserStyle = TmcRiserStyle.Curved; baseP.ElbowStyle = TmcElbowStyle.Curved; baseP.JunctionStyle = TmcJunctionStyle.Bevel45; }
+                        else { baseP.RiserStyle = TmcRiserStyle.Miter45; baseP.ElbowStyle = TmcElbowStyle.MiterBoth; baseP.JunctionStyle = TmcJunctionStyle.Bevel45; }
+                        baseP.HasExplicitFittingStyle = true;
+                    }
+
+                    // Lưu ngược về Add-in Palette (đồng bộ 2 chiều live)
+                    baseP.ElevationText = (pts3d[0].Z >= 0 ? "+" : "") + (pts3d[0].Z / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + "m";
+                    CableTrayService.SaveCurrentTmcSettings(baseP, true);
+
                     string msg = "";
                     int created = 0;
                     bool ok = (bool)InvokeOnCadMainThread(delegate ()
@@ -449,12 +495,87 @@ namespace TaiAiAddin.Services
                         if (doc == null) { msg = "Chưa có bản vẽ AutoCAD nào đang mở."; return false; }
                         using (DocumentLock dl = doc.LockDocument())
                         {
-                            bool res = CableTrayService.RouteCableTray3DFromStudio(doc, pts3d, baseP, out created, out msg, vRotDeg);
+                            bool res = CableTrayService.RouteCableTray3DFromStudio(doc, pts3d, baseP, out created, out msg, vRotDeg, rollDeg);
                             try { doc.Editor.UpdateScreen(); } catch { }
                             return res;
                         }
                     }, 15000);
 
+                    WriteJsonResult(ctx, ok, msg);
+                    return;
+                }
+
+                if (path == "/api/sync_tmc_settings")
+                {
+                    string body = "";
+                    using (StreamReader sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        body = sr.ReadToEnd();
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> payload = ser.Deserialize<Dictionary<string, object>>(body);
+                    if (payload != null)
+                    {
+                        CableTrayParams pSync = CableTrayService.GetCurrentTmcSettings() ?? new CableTrayParams();
+                        if (payload.ContainsKey("type") && payload["type"] != null)
+                        {
+                            string ts = payload["type"].ToString();
+                            if (string.Equals(ts, "Ladder", StringComparison.OrdinalIgnoreCase)) pSync.Type = CableTrayType.Ladder;
+                            else if (string.Equals(ts, "Tray", StringComparison.OrdinalIgnoreCase) || string.Equals(ts, "Perforated", StringComparison.OrdinalIgnoreCase)) pSync.Type = CableTrayType.Tray;
+                            else pSync.Type = CableTrayType.Trunking;
+                        }
+                        if (payload.ContainsKey("w") && payload["w"] != null)
+                            pSync.WidthMm = Math.Max(50.0, Convert.ToDouble(payload["w"], CultureInfo.InvariantCulture));
+                        if (payload.ContainsKey("h") && payload["h"] != null)
+                            pSync.HeightMm = Math.Max(40.0, Convert.ToDouble(payload["h"], CultureInfo.InvariantCulture));
+                        if (payload.ContainsKey("elMm") && payload["elMm"] != null)
+                        {
+                            double elM = Convert.ToDouble(payload["elMm"], CultureInfo.InvariantCulture) / 1000.0;
+                            pSync.ElevationText = (elM >= 0 ? "+" : "") + elM.ToString("0.00", CultureInfo.InvariantCulture) + "m";
+                        }
+                        if (payload.ContainsKey("insertSupports") && payload["insertSupports"] != null)
+                            pSync.InsertSupports = Convert.ToBoolean(payload["insertSupports"], CultureInfo.InvariantCulture);
+                        if (payload.ContainsKey("supportSpacingM") && payload["supportSpacingM"] != null)
+                            pSync.SupportSpacingM = Math.Max(0.5, Convert.ToDouble(payload["supportSpacingM"], CultureInfo.InvariantCulture));
+                        if (payload.ContainsKey("material") && payload["material"] != null)
+                        {
+                            int matInt = Convert.ToInt32(payload["material"], CultureInfo.InvariantCulture);
+                            if (matInt >= 0 && matInt <= 2) pSync.Material = (CableTrayMaterial)matInt;
+                        }
+                        if (payload.ContainsKey("fittingStyle") && payload["fittingStyle"] != null)
+                        {
+                            int stInt = Convert.ToInt32(payload["fittingStyle"], CultureInfo.InvariantCulture);
+                            if (stInt == 1) { pSync.RiserStyle = TmcRiserStyle.Square90; pSync.ElbowStyle = TmcElbowStyle.Square; pSync.JunctionStyle = TmcJunctionStyle.Square90; }
+                            else if (stInt == 2) { pSync.RiserStyle = TmcRiserStyle.Curved; pSync.ElbowStyle = TmcElbowStyle.Curved; pSync.JunctionStyle = TmcJunctionStyle.Bevel45; }
+                            else { pSync.RiserStyle = TmcRiserStyle.Miter45; pSync.ElbowStyle = TmcElbowStyle.MiterBoth; pSync.JunctionStyle = TmcJunctionStyle.Bevel45; }
+                            pSync.HasExplicitFittingStyle = true;
+                        }
+                        CableTrayService.SaveCurrentTmcSettings(pSync, true);
+                    }
+                    WriteJsonResult(ctx, true, "Đã đồng bộ cài đặt TMC về Add-in.");
+                    return;
+                }
+
+                if (path == "/api/connect_wall_trays")
+                {
+                    string body = "";
+                    using (StreamReader sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                        body = sr.ReadToEnd();
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    Dictionary<string, object> payload = ser.Deserialize<Dictionary<string, object>>(body);
+                    string h1 = payload != null && payload.ContainsKey("h1") && payload["h1"] != null ? payload["h1"].ToString() : "";
+                    string h2 = payload != null && payload.ContainsKey("h2") && payload["h2"] != null ? payload["h2"].ToString() : "";
+
+                    string msg = "";
+                    bool ok = (bool)InvokeOnCadMainThread(delegate ()
+                    {
+                        Document doc = Application.DocumentManager.MdiActiveDocument;
+                        if (doc == null) { msg = "Chưa có bản vẽ AutoCAD nào đang mở."; return false; }
+                        using (DocumentLock dl = doc.LockDocument())
+                        {
+                            bool res = CableTrayService.ConnectWallTraysFromStudio(doc, h1, h2, out msg);
+                            try { doc.Editor.UpdateScreen(); } catch { }
+                            return res;
+                        }
+                    }, 10000);
                     WriteJsonResult(ctx, ok, msg);
                     return;
                 }

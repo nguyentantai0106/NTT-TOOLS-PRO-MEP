@@ -193,6 +193,7 @@
     <Compile Include="Services\ElectricalDrawingService.cs" />
 
     <Compile Include="Core\CadHelper.cs" />
+    <Compile Include="Core\MepAngleSnapHelper.cs" />
     <Compile Include="Services\ExcelExportService.cs" />
 
     <Compile Include="Services\ExcelImportService.cs" />

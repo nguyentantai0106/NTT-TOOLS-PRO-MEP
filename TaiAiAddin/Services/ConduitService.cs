@@ -5966,15 +5966,23 @@ namespace TaiAiAddin.Services
                 ppoNext.Keywords.Add("CaoDo");
                 ppoNext.Keywords.Add("DaZ");
                 ppoNext.Keywords.Add("CRG");
+                ppoNext.Keywords.Add("A");
 
+                bool lastConduitWasOsnapped = false;
                 PointMonitorEventHandler monitor = delegate(object sender, PointMonitorEventArgs e)
                 {
                     try
                     {
-                        Point3d ptWcs = ((e.Context.History & PointHistoryBits.ObjectSnapped) != 0)
+                        bool isOsnapped = ((e.Context.History & PointHistoryBits.ObjectSnapped) != 0);
+                        lastConduitWasOsnapped = isOsnapped;
+                        Point3d rawWcs = isOsnapped
                             ? e.Context.ObjectSnappedPoint
                             : e.Context.ComputedPoint;
+                        bool isAngLocked;
+                        double angDeg;
+                        Point3d ptWcs = MepAngleSnapHelper.SnapPoint(lastWcs, rawWcs, out isAngLocked, out angDeg, isOsnapped);
                         DrawConduitOverlay(e.Context.DrawContext, lastWcs, ptWcs, p);
+                        MepAngleSnapHelper.DrawOverlay(e.Context.DrawContext, lastWcs, ptWcs, Math.Max(20.0, p.DiameterMm * 0.5), isAngLocked, angDeg);
                         DetectedBoxPortHit hoverEndBox = FindBestSquareBoxPortHit(cachedSquareBoxes, ptWcs, p.DiameterMm);
                         if (hoverEndBox != null)
                         {
@@ -6011,6 +6019,11 @@ namespace TaiAiAddin.Services
                 if (prNext.Status == PromptStatus.Keyword)
                 {
                     string kwUpper = prNext.StringResult.Trim().ToUpperInvariant();
+                    if (kwUpper == "A")
+                    {
+                        MepAngleSnapHelper.CycleMode(ed);
+                        continue;
+                    }
                     if (kwUpper == "CRG")
                     {
                         // Chuyển đổi trực tiếp Ống Cứng <-> Khớp nối Cứng-RG (NTT_NoiCungRuotGa_D*) <-> Ống Ruột Gà (RG) không thoát lệnh!
@@ -6206,7 +6219,10 @@ namespace TaiAiAddin.Services
                 }
                 if (prNext.Status != PromptStatus.OK) break;
 
-                Point3d nextWcs = prNext.Value.TransformBy(ucsToWcs);
+                Point3d rawNextWcs = prNext.Value.TransformBy(ucsToWcs);
+                bool dummyCLocked;
+                double dummyCDeg;
+                Point3d nextWcs = MepAngleSnapHelper.SnapPoint(lastWcs, rawNextWcs, out dummyCLocked, out dummyCDeg, lastConduitWasOsnapped);
                 if (nextWcs.DistanceTo(lastWcs) < 5.0) continue;
 
                 // Chốt điểm đầu trên cổng Hộp Vuông -> chèn Đầu nối E258 / Ruột gà ngay mép hộp & khóa kẹp đầu 100mm từ mép hộp!

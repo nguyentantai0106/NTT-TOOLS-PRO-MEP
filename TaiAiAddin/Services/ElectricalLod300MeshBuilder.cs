@@ -808,7 +808,8 @@ namespace TaiAiAddin.Services
             AddPartBox(parts, span * 0.5 + 0.003, 0, -0.020, 0.006, 0.044, 0.044, "#334155", false);
 
             // 2 Ty ren M10 + long đền + tán lục giác kẹp trên/dưới thanh Unistrut + bát nở trần
-            double halfSpan = span * 0.42;
+            // Mỗi bên thanh Unistrut chừa 100mm -> tâm ty ren đặt giữa khoảng 100mm (cách đầu thanh 50mm = W/2 + 50mm)
+            double halfSpan = Math.Max(0.10, span * 0.5 - 0.050);
             AddPartCyl(parts, -halfSpan, 0, -0.055, -halfSpan, 0, rodTop, 0.006, 8, "#CBD5E1", false);
             AddPartCyl(parts, halfSpan, 0, -0.055, halfSpan, 0, rodTop, 0.006, 8, "#CBD5E1", false);
             // Long đền + Tán lục giác M10 dưới & trên thanh Unistrut
