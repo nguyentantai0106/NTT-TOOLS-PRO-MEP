@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
@@ -211,7 +211,21 @@ namespace TaiAiAddin.Views
 
         private void BtnRunSync_Click(object sender, RoutedEventArgs e)
         {
-            DispatchTagCommandToCad("ATAGSYNC", "ATAGSYNC", "Đang đồng bộ cập nhật toàn bộ Tag trên bản vẽ...");
+            try
+            {
+                Autodesk.AutoCAD.ApplicationServices.Document doc =
+                    Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+                if (doc != null)
+                {
+                    Autodesk.AutoCAD.EditorInput.PromptSelectionResult imp = doc.Editor.SelectImplied();
+                    TaiAiAddin.Services.SmartTagService.PreCapturedSelectionIds =
+                        (imp.Status == Autodesk.AutoCAD.EditorInput.PromptStatus.OK && imp.Value != null && imp.Value.Count > 0)
+                        ? imp.Value.GetObjectIds()
+                        : null;
+                }
+            }
+            catch { TaiAiAddin.Services.SmartTagService.PreCapturedSelectionIds = null; }
+            DispatchTagCommandToCad("ATAGSYNC", "ATAGSYNC", "Đang đồng bộ Tag cũ, xóa Tag mồ côi & gắn Tag phần CAD vừa vẽ...");
         }
 
         private void CvPreview_SizeChanged(object sender, SizeChangedEventArgs e)

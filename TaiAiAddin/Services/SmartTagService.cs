@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -626,6 +626,42 @@ namespace TaiAiAddin.Services
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, payload));
         }
 
+        private static void ApplyTagLayerAndColor(Entity ent, Database db, Transaction tr, DisciplineTagRule rule, ref bool changed)
+        {
+            if (ent == null || rule == null) return;
+            string targetLayer = string.IsNullOrWhiteSpace(rule.LayerName) ? "MEP_TAG" : rule.LayerName;
+            int targetAci = (rule.ColorIndex > 0 && rule.ColorIndex <= 255) ? rule.ColorIndex : 4;
+            EnsureTagLayer(db, tr, targetLayer, targetAci);
+
+            if (!string.Equals(ent.Layer, targetLayer, StringComparison.OrdinalIgnoreCase))
+            {
+                ent.Layer = targetLayer;
+                changed = true;
+            }
+
+            short layerAci = (short)targetAci;
+            try
+            {
+                LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                if (lt.Has(targetLayer))
+                {
+                    LayerTableRecord ltr = tr.GetObject(lt[targetLayer], OpenMode.ForRead) as LayerTableRecord;
+                    if (ltr != null) layerAci = ltr.Color.ColorIndex;
+                }
+            }
+            catch { }
+
+            Color desiredColor = (layerAci == (short)targetAci)
+                ? Color.FromColorIndex(ColorMethod.ByAci, 256)
+                : Color.FromColorIndex(ColorMethod.ByAci, (short)targetAci);
+
+            if (ent.Color == null || ent.Color.ColorIndex != desiredColor.ColorIndex || ent.Color.ColorMethod != desiredColor.ColorMethod)
+            {
+                ent.Color = desiredColor;
+                changed = true;
+            }
+        }
+
         private static Entity CreateTagEntityInTransaction(
             Database db,
             Transaction tr,
@@ -651,7 +687,8 @@ namespace TaiAiAddin.Services
             {
                 MText mt = new MText();
                 mt.SetDatabaseDefaults(db);
-                mt.Layer = rule.LayerName;
+                bool dummyChanged = false;
+                ApplyTagLayerAndColor(mt, db, tr, rule, ref dummyChanged);
                 mt.TextHeight = textH;
                 mt.Attachment = AttachmentPoint.BottomCenter;
                 mt.Location = textPt;
@@ -671,7 +708,8 @@ namespace TaiAiAddin.Services
             {
                 MLeader ml = new MLeader();
                 ml.SetDatabaseDefaults(db);
-                ml.Layer = rule.LayerName;
+                bool dummyChanged = false;
+                ApplyTagLayerAndColor(ml, db, tr, rule, ref dummyChanged);
                 ml.ContentType = ContentType.MTextContent;
                 ml.Scale = 1.0;
                 ml.EnableLanding = true;
@@ -1141,90 +1179,168 @@ namespace TaiAiAddin.Services
                 }
 
                 double textH = 2.5 * (cfg.ScaleRatio > 0 ? cfg.ScaleRatio : 100);
-                double pad = textH * 0.75;
                 List<Extents3d> placedTagBoxes = new List<Extents3d>();
                 List<KeyValuePair<Point3d, Point3d>> placedLeaderSegs = new List<KeyValuePair<Point3d, Point3d>>();
-
-                Func<Extents3d, Extents3d, bool> boxesOverlap = delegate(Extents3d a, Extents3d b)
-                {
-                    return !(a.MaxPoint.X < b.MinPoint.X || a.MinPoint.X > b.MaxPoint.X ||
-                             a.MaxPoint.Y < b.MinPoint.Y || a.MinPoint.Y > b.MaxPoint.Y);
-                };
-
-                Func<Point3d, Extents3d, double, bool> pointInBox = delegate(Point3d p, Extents3d b, double tol)
-                {
-                    return p.X >= b.MinPoint.X - tol && p.X <= b.MaxPoint.X + tol &&
-                           p.Y >= b.MinPoint.Y - tol && p.Y <= b.MaxPoint.Y + tol;
-                };
-
-                Func<Point3d, Point3d, Point3d, Point3d, bool> segmentsIntersect = delegate(Point3d a1, Point3d a2, Point3d b1, Point3d b2)
-                {
-                    // Bỏ qua nếu chung 1 đầu mút (ví dụ 2 đoạn nối tiếp của cùng 1 leader)
-                    if (a1.DistanceTo(b1) < 2.0 || a1.DistanceTo(b2) < 2.0 ||
-                        a2.DistanceTo(b1) < 2.0 || a2.DistanceTo(b2) < 2.0) return false;
-                    double d1x = a2.X - a1.X, d1y = a2.Y - a1.Y;
-                    double d2x = b2.X - b1.X, d2y = b2.Y - b1.Y;
-                    double cross = d1x * d2y - d1y * d2x;
-                    if (Math.Abs(cross) < 1e-6) return false;
-                    double t = ((b1.X - a1.X) * d2y - (b1.Y - a1.Y) * d2x) / cross;
-                    double u = ((b1.X - a1.X) * d1y - (b1.Y - a1.Y) * d1x) / cross;
-                    return (t >= -0.01 && t <= 1.01 && u >= -0.01 && u <= 1.01);
-                };
-
-                Func<Point3d, Point3d, Extents3d, bool> segmentIntersectsBox = delegate(Point3d p1, Point3d p2, Extents3d b)
-                {
-                    if (Math.Max(p1.X, p2.X) < b.MinPoint.X || Math.Min(p1.X, p2.X) > b.MaxPoint.X ||
-                        Math.Max(p1.Y, p2.Y) < b.MinPoint.Y || Math.Min(p1.Y, p2.Y) > b.MaxPoint.Y)
-                        return false;
-                    if (pointInBox(p1, b, 0.0) || pointInBox(p2, b, 0.0)) return true;
-                    Point3d bl = new Point3d(b.MinPoint.X, b.MinPoint.Y, 0.0);
-                    Point3d br = new Point3d(b.MaxPoint.X, b.MinPoint.Y, 0.0);
-                    Point3d trP = new Point3d(b.MaxPoint.X, b.MaxPoint.Y, 0.0);
-                    Point3d tl = new Point3d(b.MinPoint.X, b.MaxPoint.Y, 0.0);
-                    return segmentsIntersect(p1, p2, bl, br) || segmentsIntersect(p1, p2, br, trP) ||
-                           segmentsIntersect(p1, p2, trP, tl) || segmentsIntersect(p1, p2, tl, bl);
-                };
 
                 BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
-                // Sắp xếp từ Trên xuống Dưới, Trái sang Phải để đặt Tag cục bộ ngắn gọn (chữ L 90° / 45°), 0 cắt chéo leader, tự né 100% đối tượng & Tag khác!
-                items.Sort(delegate(BatchTagItem a, BatchTagItem b)
+                PlaceBatchTagItems(db, tr, ms, cfg, items, obstacleBoxes, placedTagBoxes, placedLeaderSegs, selMinX, selMaxX, selMinY, selMaxY, textH);
+
+                tr.Commit();
+            }
+
+            ed.WriteMessage(string.Format(
+                "\n[ATAGAUTO — CHUẨN TCVN] Đã tự động gắn {0} Tag thẳng hàng (0 cắt chéo, chống đè chữ)!\n", items.Count));
+        }
+
+        private static bool IsFittingTagLine(string line1)
+        {
+            if (string.IsNullOrEmpty(line1)) return false;
+            return line1.StartsWith("Tê ") || line1.StartsWith("Chữ thập ") ||
+                   line1.StartsWith("Co ") || line1.StartsWith("Côn thu ") || line1.StartsWith("Thập ");
+        }
+
+        private static bool IsDuplicateTagCandidate(
+            List<BatchTagItem> existingList,
+            SmartTagDiscipline disc,
+            string l1,
+            string l2,
+            Point3d anch,
+            Vector3d rDir,
+            bool isFitEnt)
+        {
+            if (existingList == null || existingList.Count == 0) return false;
+            Vector3d nDir = (rDir.Length > 1e-4) ? rDir.GetNormal() : Vector3d.XAxis;
+
+            for (int j = 0; j < existingList.Count; j++)
+            {
+                BatchTagItem ex = existingList[j];
+                if (ex.Disc != disc) continue;
+                double d = ex.AnchorPt.DistanceTo(anch);
+                if (d < 150.0) return true;
+
+                if (disc != SmartTagDiscipline.Equipment &&
+                    string.Equals(ex.Line1, l1, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(ex.Line2, l2, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (Math.Abs(a.AnchorPt.Y - b.AnchorPt.Y) > 300.0) return b.AnchorPt.Y.CompareTo(a.AnchorPt.Y);
-                    return a.AnchorPt.X.CompareTo(b.AnchorPt.X);
-                });
+                    if (isFitEnt)
+                    {
+                        if (d < 1200.0) return true;
+                    }
+                    else
+                    {
+                        Vector3d exDir = (ex.RunDir.Length > 1e-4) ? ex.RunDir.GetNormal() : Vector3d.XAxis;
+                        double dot = Math.Abs(nDir.X * exDir.X + nDir.Y * exDir.Y);
+                        bool sameAxis = false;
+                        if (dot > 0.92)
+                        {
+                            double vx = anch.X - ex.AnchorPt.X;
+                            double vy = anch.Y - ex.AnchorPt.Y;
+                            double perpDist = Math.Abs(vx * (-exDir.Y) + vy * exDir.X);
+                            sameAxis = (perpDist < 300.0);
+                        }
+                        double dedupRadius = sameAxis ? 4500.0 : 900.0;
+                        if (d < dedupRadius) return true;
+                    }
+                }
+            }
+            return false;
+        }
 
-                for (int i = 0; i < items.Count; i++)
+        private static void PlaceBatchTagItems(
+            Database db,
+            Transaction tr,
+            BlockTableRecord ms,
+            SmartTagConfig cfg,
+            List<BatchTagItem> items,
+            List<Extents3d> obstacleBoxes,
+            List<Extents3d> placedTagBoxes,
+            List<KeyValuePair<Point3d, Point3d>> placedLeaderSegs,
+            double selMinX,
+            double selMaxX,
+            double selMinY,
+            double selMaxY,
+            double textH)
+        {
+            if (items == null || items.Count == 0) return;
+
+            double pad = textH * 0.75;
+
+            Func<Extents3d, Extents3d, bool> boxesOverlap = delegate(Extents3d a, Extents3d b)
+            {
+                return !(a.MaxPoint.X < b.MinPoint.X || a.MinPoint.X > b.MaxPoint.X ||
+                         a.MaxPoint.Y < b.MinPoint.Y || a.MinPoint.Y > b.MaxPoint.Y);
+            };
+
+            Func<Point3d, Extents3d, double, bool> pointInBox = delegate(Point3d p, Extents3d b, double tol)
+            {
+                return p.X >= b.MinPoint.X - tol && p.X <= b.MaxPoint.X + tol &&
+                       p.Y >= b.MinPoint.Y - tol && p.Y <= b.MaxPoint.Y + tol;
+            };
+
+            Func<Point3d, Point3d, Point3d, Point3d, bool> segmentsIntersect = delegate(Point3d a1, Point3d a2, Point3d b1, Point3d b2)
+            {
+                if (a1.DistanceTo(b1) < 2.0 || a1.DistanceTo(b2) < 2.0 ||
+                    a2.DistanceTo(b1) < 2.0 || a2.DistanceTo(b2) < 2.0) return false;
+                double d1x = a2.X - a1.X, d1y = a2.Y - a1.Y;
+                double d2x = b2.X - b1.X, d2y = b2.Y - b1.Y;
+                double cross = d1x * d2y - d1y * d2x;
+                if (Math.Abs(cross) < 1e-6) return false;
+                double t = ((b1.X - a1.X) * d2y - (b1.Y - a1.Y) * d2x) / cross;
+                double u = ((b1.X - a1.X) * d1y - (b1.Y - a1.Y) * d1x) / cross;
+                return (t >= -0.01 && t <= 1.01 && u >= -0.01 && u <= 1.01);
+            };
+
+            Func<Point3d, Point3d, Extents3d, bool> segmentIntersectsBox = delegate(Point3d p1, Point3d p2, Extents3d b)
+            {
+                if (Math.Max(p1.X, p2.X) < b.MinPoint.X || Math.Min(p1.X, p2.X) > b.MaxPoint.X ||
+                    Math.Max(p1.Y, p2.Y) < b.MinPoint.Y || Math.Min(p1.Y, p2.Y) > b.MaxPoint.Y)
+                    return false;
+                if (pointInBox(p1, b, 0.0) || pointInBox(p2, b, 0.0)) return true;
+                Point3d bl = new Point3d(b.MinPoint.X, b.MinPoint.Y, 0.0);
+                Point3d br = new Point3d(b.MaxPoint.X, b.MinPoint.Y, 0.0);
+                Point3d trP = new Point3d(b.MaxPoint.X, b.MaxPoint.Y, 0.0);
+                Point3d tl = new Point3d(b.MinPoint.X, b.MaxPoint.Y, 0.0);
+                return segmentsIntersect(p1, p2, bl, br) || segmentsIntersect(p1, p2, br, trP) ||
+                       segmentsIntersect(p1, p2, trP, tl) || segmentsIntersect(p1, p2, tl, bl);
+            };
+
+            // Sắp xếp từ Trên xuống Dưới, Trái sang Phải để đặt Tag cục bộ ngắn gọn (chữ L 90° / 45°), 0 cắt chéo leader, tự né 100% đối tượng & Tag khác!
+            items.Sort(delegate(BatchTagItem a, BatchTagItem b)
+            {
+                if (Math.Abs(a.AnchorPt.Y - b.AnchorPt.Y) > 300.0) return b.AnchorPt.Y.CompareTo(a.AnchorPt.Y);
+                return a.AnchorPt.X.CompareTo(b.AnchorPt.X);
+            });
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                BatchTagItem it = items[i];
+                int maxChars = Math.Max(it.Line1 != null ? it.Line1.Length : 0, it.Line2 != null ? it.Line2.Length : 0);
+                double estW = Math.Max(textH * 11.0, maxChars * textH * 0.90);
+                double estH = textH * 3.6;
+                bool isHorizRun = Math.Abs(it.RunDir.X) >= Math.Abs(it.RunDir.Y);
+                bool isFittingTag = IsFittingTagLine(it.Line1);
+                bool isRiserFitting = (it.Line1 != null) && (
+                    it.Line1.StartsWith("Co lên ") || it.Line1.StartsWith("Co xuống "));
+
+                Point3d autoCenter = (selMinX < selMaxX)
+                    ? new Point3d((selMinX + selMaxX) * 0.5, (selMinY + selMaxY) * 0.5, 0.0)
+                    : it.AnchorPt;
+                bool preferRight = (it.AnchorPt.X >= autoCenter.X - 100.0);
+                bool preferUp = (it.AnchorPt.Y >= autoCenter.Y - 100.0);
+                double sX = preferRight ? 1.0 : -1.0;
+                double sY = preferUp ? 1.0 : -1.0;
+
+                Point3d bestTextPt = new Point3d(it.AnchorPt.X + sX * textH * 4.5, it.AnchorPt.Y + sY * textH * 3.5, 0.0);
+                Point3d? bestMidPt = null;
+                Extents3d bestBox = new Extents3d();
+                bool bestTxtRight = preferRight;
+                int bestScore = int.MaxValue;
+
+                if (cfg.AntiOverlap)
                 {
-                    BatchTagItem it = items[i];
-                    int maxChars = Math.Max(it.Line1 != null ? it.Line1.Length : 0, it.Line2 != null ? it.Line2.Length : 0);
-                    double estW = Math.Max(textH * 11.0, maxChars * textH * 0.90);
-                    double estH = textH * 3.6;
-                    bool isHorizRun = Math.Abs(it.RunDir.X) >= Math.Abs(it.RunDir.Y);
-                    bool isFittingTag = (it.Line1 != null) && (
-                        it.Line1.StartsWith("Tê ") || it.Line1.StartsWith("Chữ thập ") ||
-                        it.Line1.StartsWith("Co ") || it.Line1.StartsWith("Côn thu ") || it.Line1.StartsWith("Thập "));
-                    bool isRiserFitting = (it.Line1 != null) && (
-                        it.Line1.StartsWith("Co lên ") || it.Line1.StartsWith("Co xuống "));
-
-                    // Hướng ưu tiên tự động tỏa ra phía ngoài tâm vùng chọn (mặc định Trên-Phải gọn đẹp, tự lật đối xứng khi hẹp!)
-                    Point3d autoCenter = (selMinX < selMaxX)
-                        ? new Point3d((selMinX + selMaxX) * 0.5, (selMinY + selMaxY) * 0.5, 0.0)
-                        : it.AnchorPt;
-                    bool preferRight = (it.AnchorPt.X >= autoCenter.X - 100.0);
-                    bool preferUp = (it.AnchorPt.Y >= autoCenter.Y - 100.0);
-                    double sX = preferRight ? 1.0 : -1.0;
-                    double sY = preferUp ? 1.0 : -1.0;
-
                     double[] radii = new double[] { textH * 3.2, textH * 5.0, textH * 7.2, textH * 10.0, textH * 13.5, textH * 17.5 };
-                    Point3d bestTextPt = new Point3d(it.AnchorPt.X + sX * textH * 4.5, it.AnchorPt.Y + sY * textH * 3.5, 0.0);
-                    Point3d? bestMidPt = null;
-                    Extents3d bestBox = new Extents3d();
-                    bool bestTxtRight = preferRight;
-                    int bestScore = int.MaxValue;
-
-                    // Duyệt ứng viên: ưu tiên tuyệt đối (score == 0): 0 đè chữ + 0 đè máng + 0 cắt chéo leader + 0 nhảy qua máng khác!
                     for (int ri = 0; ri < radii.Length && bestScore > 0; ri++)
                     {
                         double r = radii[ri];
@@ -1232,7 +1348,6 @@ namespace TaiAiAddin.Services
                         List<double[]> cands = new List<double[]>();
                         if (isRiserFitting)
                         {
-                            // Co lên / Co xuống trên trục đứng: ưu tiên kéo ngang ra khoảng trống (Trái/Phải) hoặc chéo 45°
                             cands.Add(new double[] { sX * r, 0, 0, sX });
                             cands.Add(new double[] { -sX * r, 0, 0, -sX });
                             cands.Add(new double[] { sX * r * 0.7, -sY * r * 0.7, sX * stub, sX });
@@ -1242,7 +1357,6 @@ namespace TaiAiAddin.Services
                         }
                         else if (isFittingTag)
                         {
-                            // Phụ kiện (Tê/Chữ thập/Co/Côn): ưu tiên chéo 45° ra 4 góc phần tư trống rồi tới L-90°
                             cands.Add(new double[] { sX * r * 0.7, sY * r * 0.7, sX * stub, sX });
                             cands.Add(new double[] { sX * r * 0.7, -sY * r * 0.7, sX * stub, sX });
                             cands.Add(new double[] { -sX * r * 0.7, sY * r * 0.7, -sX * stub, -sX });
@@ -1254,7 +1368,6 @@ namespace TaiAiAddin.Services
                         }
                         else if (isHorizRun)
                         {
-                            // Tuyến ngang -> ưu tiên chữ L vuông góc LÊN/XUỐNG rồi dự phòng 45°
                             cands.Add(new double[] { 0, sY * r, sX * stub, sX });
                             cands.Add(new double[] { 0, -sY * r, sX * stub, sX });
                             cands.Add(new double[] { 0, sY * r, -sX * stub, -sX });
@@ -1266,7 +1379,6 @@ namespace TaiAiAddin.Services
                         }
                         else
                         {
-                            // Tuyến đứng -> ưu tiên kéo thẳng NGANG Phải/Trái (0°) rồi dự phòng góc 45°
                             cands.Add(new double[] { sX * r, 0, 0, sX });
                             cands.Add(new double[] { -sX * r, 0, 0, -sX });
                             cands.Add(new double[] { sX * r * 0.7, sY * r * 0.7, sX * stub, sX });
@@ -1283,7 +1395,6 @@ namespace TaiAiAddin.Services
                             Point3d txtP = hasMid ? new Point3d(midP.X + cd[2], midP.Y, 0.0) : midP;
                             bool txtRight = (cd[3] >= 0.0);
 
-                            // Tính đúng điểm đặt Mép/Tâm trước và đảm bảo đoạn dẫn đầu >= 2.4 * textH để 100% hiện mũi tên rõ nét!
                             Point3d candAnchor = ResolveAnchorPoint(it.AnchorPt, it.EntityBox, it.HasBox, it.RunDir, hasMid ? midP : txtP, cfg.AnchorAtEdge, isFittingTag);
                             Point3d seg1Target = hasMid ? midP : txtP;
                             double minStem = textH * 2.4;
@@ -1302,7 +1413,6 @@ namespace TaiAiAddin.Services
                             double byMax = txtP.Y + estH * 0.68 + pad;
                             Extents3d candBox = new Extents3d(new Point3d(bxMin, byMin, 0.0), new Point3d(bxMax, byMax, 0.0));
 
-                            // LUẬT CỨNG: Tuyệt đối KHÔNG BAO GIỜ đè chữ Tag khác (+100000)! Luôn chấm điểm tách bạch cả 4 tiêu chí.
                             int score = 0;
                             for (int pi = 0; pi < placedTagBoxes.Count; pi++)
                             {
@@ -1352,7 +1462,6 @@ namespace TaiAiAddin.Services
                         }
                     }
 
-                    // NẾU CHỖ HẸP VẪN BỊ CHẠM CHỮ / VẬT CẢN: Tự động LẬT ĐỐI XỨNG (Trái <-> Phải) HOẶC KÉO LÊN / KÉO XUỐNG theo bước chữ đến khi 0% đè Tag!
                     if (bestScore >= 10000)
                     {
                         double[] sideDirs = new double[] { -sX, sX };
@@ -1401,41 +1510,36 @@ namespace TaiAiAddin.Services
                             }
                         }
                     }
-
-                    if (bestScore == int.MaxValue)
-                    {
-                        double fx = bestTextPt.X;
-                        double fy = bestTextPt.Y;
-                        bestBox = new Extents3d(new Point3d(fx - estW, fy - estH, 0.0), new Point3d(fx + estW, fy + estH, 0.0));
-                    }
-
-                    Point3d finalAnchorPt = ResolveAnchorPoint(it.AnchorPt, it.EntityBox, it.HasBox, it.RunDir, bestMidPt.HasValue ? bestMidPt.Value : bestTextPt, cfg.AnchorAtEdge, isFittingTag);
-
-                    placedTagBoxes.Add(bestBox);
-                    if (bestMidPt.HasValue)
-                    {
-                        placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(finalAnchorPt, bestMidPt.Value));
-                        placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(bestMidPt.Value, bestTextPt));
-                    }
-                    else
-                    {
-                        placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(finalAnchorPt, bestTextPt));
-                    }
-                    Point3d underlineEnd = new Point3d(bestTxtRight ? bestTextPt.X + estW : bestTextPt.X - estW, bestTextPt.Y, 0.0);
-                    placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(bestTextPt, underlineEnd));
-
-                    CreateTagEntityInTransaction(db, tr, ms, cfg, it.Disc, it.Line1, it.Line2, finalAnchorPt, bestTextPt, it.RunDir, it.HandleHex, it.SeqNum, bestMidPt);
                 }
 
-                tr.Commit();
-            }
+                if (bestScore == int.MaxValue)
+                {
+                    double fx = bestTextPt.X;
+                    double fy = bestTextPt.Y;
+                    bestBox = new Extents3d(new Point3d(fx - estW, fy - estH, 0.0), new Point3d(fx + estW, fy + estH, 0.0));
+                }
 
-            ed.WriteMessage(string.Format(
-                "\n[ATAGAUTO — CHUẨN TCVN] Đã tự động gắn {0} Tag thẳng hàng (0 cắt chéo, chống đè chữ)!\n", items.Count));
+                Point3d finalAnchorPt = ResolveAnchorPoint(it.AnchorPt, it.EntityBox, it.HasBox, it.RunDir, bestMidPt.HasValue ? bestMidPt.Value : bestTextPt, cfg.AnchorAtEdge, isFittingTag);
+
+                placedTagBoxes.Add(bestBox);
+                if (bestMidPt.HasValue)
+                {
+                    placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(finalAnchorPt, bestMidPt.Value));
+                    placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(bestMidPt.Value, bestTextPt));
+                }
+                else
+                {
+                    placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(finalAnchorPt, bestTextPt));
+                }
+                Point3d underlineEnd = new Point3d(bestTxtRight ? bestTextPt.X + estW : bestTextPt.X - estW, bestTextPt.Y, 0.0);
+                placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(bestTextPt, underlineEnd));
+
+                CreateTagEntityInTransaction(db, tr, ms, cfg, it.Disc, it.Line1, it.Line2, finalAnchorPt, bestTextPt, it.RunDir, it.HandleHex, it.SeqNum, bestMidPt);
+            }
         }
 
         // =========================================================================
-        // 3. ATAGSYNC — ĐỒNG BỘ 1-CLICK TOÀN BỘ TAG KHI SỬA CỠ / CAO ĐỘ EL
+        // 3. ATAGSYNC — ĐỒNG BỘ TOÀN DIỆN: CẬP NHẬT TAG CŨ + XÓA MỒ CÔI + GẮN TAG CAD MỚI VẼ
         // =========================================================================
         public static void RunSyncSmartTags(Document doc)
         {
@@ -1444,17 +1548,53 @@ namespace TaiAiAddin.Services
             Editor ed = doc.Editor;
             SmartTagConfig cfg = GetConfig();
 
+            ObjectId[] scopedIds = PreCapturedSelectionIds;
+            PreCapturedSelectionIds = null;
+            if (scopedIds == null || scopedIds.Length == 0)
+            {
+                try
+                {
+                    PromptSelectionResult imp = ed.SelectImplied();
+                    if (imp.Status == PromptStatus.OK && imp.Value != null && imp.Value.Count > 0)
+                        scopedIds = imp.Value.GetObjectIds();
+                }
+                catch { }
+            }
+
+            HashSet<ObjectId> scopeSet = (scopedIds != null && scopedIds.Length > 0)
+                ? new HashSet<ObjectId>(scopedIds)
+                : null;
+
             int updated = 0;
-            int orphans = 0;
+            int deletedOrphans = 0;
+            int addedNew = 0;
+            double textH = 2.5 * (cfg.ScaleRatio > 0 ? cfg.ScaleRatio : 100);
 
             using (DocumentLock dl = doc.LockDocument())
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
                 BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
 
+                HashSet<string> taggedHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<BatchTagItem> existingTaggedItems = new List<BatchTagItem>();
+                List<Extents3d> placedTagBoxes = new List<Extents3d>();
+                List<KeyValuePair<Point3d, Point3d>> placedLeaderSegs = new List<KeyValuePair<Point3d, Point3d>>();
+                int nextEqSeq = cfg.GetRule(SmartTagDiscipline.Equipment).StartNumber;
+
+                // Thu thập danh sách ObjectId hiện hữu trong ModelSpace trước khi sửa/thêm
+                List<ObjectId> allMsIds = new List<ObjectId>();
                 foreach (ObjectId oid in ms)
                 {
+                    if (oid.IsValid && !oid.IsErased) allMsIds.Add(oid);
+                }
+
+                // -----------------------------------------------------------------
+                // BƯỚC 1: DỌN TAG MỒ CÔI & CẬP NHẬT TOÀN DIỆN CÁC TAG HIỆN CÓ
+                // -----------------------------------------------------------------
+                for (int i = 0; i < allMsIds.Count; i++)
+                {
+                    ObjectId oid = allMsIds[i];
                     if (!oid.IsValid || oid.IsErased) continue;
                     Entity tagEnt = tr.GetObject(oid, OpenMode.ForRead, false) as Entity;
                     if (tagEnt == null || !(tagEnt is MLeader || tagEnt is MText)) continue;
@@ -1487,49 +1627,383 @@ namespace TaiAiAddin.Services
                     }
                     catch { }
 
-                    if (srcId.IsNull || !srcId.IsValid || srcId.IsErased)
+                    bool isOrphan = (srcId.IsNull || !srcId.IsValid || srcId.IsErased);
+                    Entity srcEnt = null;
+                    if (!isOrphan)
                     {
-                        orphans++;
+                        srcEnt = tr.GetObject(srcId, OpenMode.ForRead, false) as Entity;
+                        if (srcEnt == null || srcEnt.IsErased) isOrphan = true;
+                    }
+
+                    bool inScope = (scopeSet == null) ||
+                                   scopeSet.Contains(oid) ||
+                                   (!srcId.IsNull && scopeSet.Contains(srcId));
+
+                    if (isOrphan)
+                    {
+                        if (inScope)
+                        {
+                            tagEnt.UpgradeOpen();
+                            tagEnt.Erase();
+                            deletedOrphans++;
+                        }
                         continue;
                     }
 
-                    Entity srcEnt = tr.GetObject(srcId, OpenMode.ForRead, false) as Entity;
+                    taggedHandles.Add(srcEnt.Handle.ToString());
+
                     SmartTagDiscipline disc;
                     string l1, l2;
                     Point3d anch;
                     Vector3d rDir;
-                    if (!TryExtractTagInfo(srcEnt, tr, cfg, seqNum, out disc, out l1, out l2, out anch, out rDir))
-                        continue;
+                    bool extracted = TryExtractTagInfo(srcEnt, tr, cfg, seqNum, out disc, out l1, out l2, out anch, out rDir);
+                    if (extracted && disc == SmartTagDiscipline.Equipment && seqNum >= nextEqSeq)
+                        nextEqSeq = seqNum + 1;
 
-                    string newText = string.IsNullOrWhiteSpace(l2) ? l1 : (l1 + "\\P" + l2);
-                    tagEnt.UpgradeOpen();
-                    MLeader ml = tagEnt as MLeader;
-                    if (ml != null && ml.ContentType == ContentType.MTextContent)
+                    Extents3d srcBox = new Extents3d();
+                    bool hasSrcBox = false;
+                    try { srcBox = srcEnt.GeometricExtents; hasSrcBox = true; } catch { }
+
+                    if (extracted && inScope)
                     {
-                        MText mt = ml.MText;
-                        if (mt != null && !string.Equals(mt.Contents, newText, StringComparison.Ordinal))
+                        DisciplineTagRule rule = cfg.GetRule(disc);
+                        string newText = string.IsNullOrWhiteSpace(l2) ? l1 : (l1 + "\\P" + l2);
+                        bool isFitTag = IsFittingTagLine(l1);
+                        bool tagChanged = false;
+
+                        tagEnt.UpgradeOpen();
+                        ApplyTagLayerAndColor(tagEnt, db, tr, rule, ref tagChanged);
+
+                        MLeader ml = tagEnt as MLeader;
+                        if (ml != null)
                         {
-                            mt.Contents = newText;
-                            ml.MText = mt;
-                            updated++;
+                            if (Math.Abs(ml.TextHeight - textH) > 0.1)
+                            {
+                                ml.TextHeight = textH;
+                                ml.LandingGap = textH * 0.2;
+                                tagChanged = true;
+                            }
+
+                            SmartTagArrowStyle effArrow = cfg.ArrowStyle;
+                            if (cfg.TcvnStandard && cfg.ArrowStyle == SmartTagArrowStyle.Dot &&
+                                (disc == SmartTagDiscipline.Conduit || disc == SmartTagDiscipline.Plumbing))
+                            {
+                                effArrow = SmartTagArrowStyle.Arrow;
+                            }
+                            double targetArrowSize = (effArrow == SmartTagArrowStyle.Dot) ? (textH * 0.55) : (textH * 0.9);
+                            ObjectId targetArrowId = EnsureArrowBlockId(db, tr, effArrow);
+                            if (Math.Abs(ml.ArrowSize - targetArrowSize) > 0.1)
+                            {
+                                ml.ArrowSize = targetArrowSize;
+                                tagChanged = true;
+                            }
+                            if (ml.ArrowSymbolId != targetArrowId)
+                            {
+                                ml.ArrowSymbolId = targetArrowId;
+                                tagChanged = true;
+                            }
+
+                            if (ml.ContentType == ContentType.MTextContent)
+                            {
+                                MText mt = ml.MText;
+                                if (mt != null && (!string.Equals(mt.Contents, newText, StringComparison.Ordinal) || Math.Abs(mt.TextHeight - textH) > 0.1))
+                                {
+                                    mt.Contents = newText;
+                                    mt.TextHeight = textH;
+                                    ml.MText = mt;
+                                    tagChanged = true;
+                                }
+                            }
+
+                            // Đồng bộ điểm đầu chấm Anchor khi CAD bị di chuyển, đổi bề rộng W hoặc đổi Vào tâm/Vào mép
+                            try
+                            {
+                                System.Collections.ArrayList ldIdxs = ml.GetLeaderIndexes();
+                                if (ldIdxs != null && ldIdxs.Count > 0)
+                                {
+                                    int ldIdx = (int)ldIdxs[0];
+                                    System.Collections.ArrayList lineIdxs = ml.GetLeaderLineIndexes(ldIdx);
+                                    if (lineIdxs != null && lineIdxs.Count > 0)
+                                    {
+                                        int lineIdx = (int)lineIdxs[0];
+                                        Point3d curFirst = ml.GetFirstVertex(lineIdx);
+                                        Point3d curLast = ml.GetLastVertex(lineIdx);
+                                        Point3d nextPt = curLast;
+                                        try
+                                        {
+                                            Point3d v1 = ml.GetVertex(lineIdx, 1);
+                                            if (v1.DistanceTo(curFirst) > 1.0) nextPt = v1;
+                                        }
+                                        catch { }
+
+                                        bool nearEntity = hasSrcBox &&
+                                            curFirst.X >= srcBox.MinPoint.X - 300.0 && curFirst.X <= srcBox.MaxPoint.X + 300.0 &&
+                                            curFirst.Y >= srcBox.MinPoint.Y - 300.0 && curFirst.Y <= srcBox.MaxPoint.Y + 300.0;
+
+                                        Point3d baseAnchor = anch;
+                                        if (nearEntity && !isFitTag && hasSrcBox)
+                                        {
+                                            bool isHoriz = Math.Abs(rDir.X) >= Math.Abs(rDir.Y);
+                                            if (isHoriz && curFirst.X >= srcBox.MinPoint.X && curFirst.X <= srcBox.MaxPoint.X)
+                                                baseAnchor = new Point3d(curFirst.X, anch.Y, 0.0);
+                                            else if (!isHoriz && curFirst.Y >= srcBox.MinPoint.Y && curFirst.Y <= srcBox.MaxPoint.Y)
+                                                baseAnchor = new Point3d(anch.X, curFirst.Y, 0.0);
+                                        }
+
+                                        Point3d targetAnchor = ResolveAnchorPoint(baseAnchor, srcBox, hasSrcBox, rDir, nextPt, cfg.AnchorAtEdge, isFitTag);
+                                        if (curFirst.DistanceTo(targetAnchor) > 2.0)
+                                        {
+                                            if (!nearEntity)
+                                            {
+                                                ml.TransformBy(Matrix3d.Displacement(targetAnchor - curFirst));
+                                            }
+                                            else
+                                            {
+                                                ml.SetFirstVertex(lineIdx, targetAnchor);
+                                            }
+                                            tagChanged = true;
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                        else if (tagEnt is MText)
+                        {
+                            MText mt = (MText)tagEnt;
+                            if (Math.Abs(mt.TextHeight - textH) > 0.1)
+                            {
+                                mt.TextHeight = textH;
+                                tagChanged = true;
+                            }
+                            if (!string.Equals(mt.Contents, newText, StringComparison.Ordinal))
+                            {
+                                mt.Contents = newText;
+                                tagChanged = true;
+                            }
+                            if (hasSrcBox)
+                            {
+                                double padNear = Math.Max(textH * 6.0, 500.0);
+                                bool nearEnt = mt.Location.X >= srcBox.MinPoint.X - padNear && mt.Location.X <= srcBox.MaxPoint.X + padNear &&
+                                               mt.Location.Y >= srcBox.MinPoint.Y - padNear && mt.Location.Y <= srcBox.MaxPoint.Y + padNear;
+                                if (!nearEnt)
+                                {
+                                    mt.Location = new Point3d(anch.X, anch.Y + textH * 1.5, 0.0);
+                                    tagChanged = true;
+                                }
+                            }
+                        }
+
+                        if (tagChanged) updated++;
+                    }
+
+                    // Ghi nhận vùng chiếm chỗ của Tag cũ để Bước 2 gắn Tag mới TUYỆT ĐỐI không đè chữ / không cắt chéo
+                    try
+                    {
+                        MLeader mlRec = tagEnt as MLeader;
+                        if (mlRec != null)
+                        {
+                            Extents3d mlEx = mlRec.GeometricExtents;
+                            placedTagBoxes.Add(mlEx);
+                            System.Collections.ArrayList ldIdxs = mlRec.GetLeaderIndexes();
+                            if (ldIdxs != null)
+                            {
+                                for (int li = 0; li < ldIdxs.Count; li++)
+                                {
+                                    System.Collections.ArrayList lineIdxs = mlRec.GetLeaderLineIndexes((int)ldIdxs[li]);
+                                    if (lineIdxs == null) continue;
+                                    for (int lni = 0; lni < lineIdxs.Count; lni++)
+                                    {
+                                        int lIdx = (int)lineIdxs[lni];
+                                        Point3d pStart = mlRec.GetFirstVertex(lIdx);
+                                        Point3d pEnd = mlRec.GetLastVertex(lIdx);
+                                        Point3d prevV = pStart;
+                                        bool addedMid = false;
+                                        try
+                                        {
+                                            Point3d v1 = mlRec.GetVertex(lIdx, 1);
+                                            if (v1.DistanceTo(pStart) > 1.0 && v1.DistanceTo(pEnd) > 1.0)
+                                            {
+                                                placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(pStart, v1));
+                                                prevV = v1;
+                                                addedMid = true;
+                                            }
+                                        }
+                                        catch { }
+                                        if (addedMid || pStart.DistanceTo(pEnd) > 1.0)
+                                            placedLeaderSegs.Add(new KeyValuePair<Point3d, Point3d>(prevV, pEnd));
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            placedTagBoxes.Add(tagEnt.GeometricExtents);
                         }
                     }
-                    else if (tagEnt is MText)
+                    catch { }
+
+                    if (extracted)
                     {
-                        MText mt = (MText)tagEnt;
-                        if (!string.Equals(mt.Contents, newText, StringComparison.Ordinal))
+                        existingTaggedItems.Add(new BatchTagItem
                         {
-                            mt.Contents = newText;
-                            updated++;
-                        }
+                            Disc = disc,
+                            Line1 = l1,
+                            Line2 = l2,
+                            AnchorPt = anch,
+                            RunDir = rDir,
+                            HandleHex = srcEnt.Handle.ToString(),
+                            SeqNum = seqNum,
+                            EntityBox = srcBox,
+                            HasBox = hasSrcBox
+                        });
                     }
                 }
+
+                // -----------------------------------------------------------------
+                // BƯỚC 2: QUÉT ĐỐI TƯỢNG CAD MỚI VẼ (CHƯA CÓ TAG) VÀ TỰ GẮN TAG MỚI
+                // -----------------------------------------------------------------
+                List<KeyValuePair<Entity, Point3d>> rawNewEnts = new List<KeyValuePair<Entity, Point3d>>();
+                List<ObjectId> scanPool = (scopeSet != null) ? new List<ObjectId>(scopeSet) : allMsIds;
+
+                for (int i = 0; i < scanPool.Count; i++)
+                {
+                    ObjectId oid = scanPool[i];
+                    if (!oid.IsValid || oid.IsErased) continue;
+                    Entity ent = tr.GetObject(oid, OpenMode.ForRead, false) as Entity;
+                    if (ent == null || ent.IsErased) continue;
+                    if (ent is MLeader || ent is MText || ent is DBText || ent is Hatch || ent is Dimension) continue;
+                    if (ent.GetXDataForApplication(RegAppSmartTag) != null) continue;
+                    if (taggedHandles.Contains(ent.Handle.ToString())) continue;
+
+                    Point3d c = Point3d.Origin;
+                    try
+                    {
+                        Extents3d ex = ent.GeometricExtents;
+                        c = new Point3d((ex.MinPoint.X + ex.MaxPoint.X) * 0.5, (ex.MinPoint.Y + ex.MaxPoint.Y) * 0.5, 0.0);
+                    }
+                    catch { continue; }
+                    rawNewEnts.Add(new KeyValuePair<Entity, Point3d>(ent, c));
+                }
+
+                rawNewEnts.Sort(delegate(KeyValuePair<Entity, Point3d> a, KeyValuePair<Entity, Point3d> b)
+                {
+                    double la = 0, lb = 0;
+                    try { Extents3d ea = a.Key.GeometricExtents; la = Math.Max(ea.MaxPoint.X - ea.MinPoint.X, ea.MaxPoint.Y - ea.MinPoint.Y); } catch { }
+                    try { Extents3d eb = b.Key.GeometricExtents; lb = Math.Max(eb.MaxPoint.X - eb.MinPoint.X, eb.MaxPoint.Y - eb.MinPoint.Y); } catch { }
+                    return lb.CompareTo(la);
+                });
+
+                List<BatchTagItem> newItems = new List<BatchTagItem>();
+                List<BatchTagItem> allKnownItems = new List<BatchTagItem>(existingTaggedItems);
+
+                for (int i = 0; i < rawNewEnts.Count; i++)
+                {
+                    Entity ent = rawNewEnts[i].Key;
+                    BlockReference brChk = ent as BlockReference;
+                    bool isFitEnt = false;
+                    if (brChk != null)
+                    {
+                        string bChkU = GetEffectiveBlockName(brChk, tr).ToUpperInvariant();
+                        isFitEnt = bChkU.Contains("ELBOW") || bChkU.Contains("TEE") || bChkU.Contains("CROSS") ||
+                                   bChkU.Contains("REDUCER") || bChkU.Contains("RISER") || bChkU.Contains("WALL");
+                        if (isFitEnt && !cfg.IncludeFittingsInBatch)
+                            continue;
+                    }
+                    try
+                    {
+                        Extents3d exLen = ent.GeometricExtents;
+                        double spanLen = Math.Max(exLen.MaxPoint.X - exLen.MinPoint.X, exLen.MaxPoint.Y - exLen.MinPoint.Y);
+                        if (!isFitEnt && brChk != null && CableTrayService.IsStraightCableTrayEntity(db, brChk.ObjectId) && spanLen < 600.0)
+                            continue;
+                    }
+                    catch { }
+
+                    SmartTagDiscipline disc;
+                    string l1, l2;
+                    Point3d anch;
+                    Vector3d rDir;
+                    if (!TryExtractTagInfo(ent, tr, cfg, nextEqSeq, out disc, out l1, out l2, out anch, out rDir))
+                        continue;
+                    if (!cfg.GetRule(disc).Enabled) continue;
+
+                    if (IsDuplicateTagCandidate(allKnownItems, disc, l1, l2, anch, rDir, isFitEnt))
+                        continue;
+
+                    int usedSeq = nextEqSeq;
+                    if (disc == SmartTagDiscipline.Equipment) nextEqSeq++;
+
+                    Extents3d itBox = new Extents3d();
+                    bool itHasBox = false;
+                    try { itBox = ent.GeometricExtents; itHasBox = true; } catch { }
+
+                    BatchTagItem newItem = new BatchTagItem
+                    {
+                        Disc = disc,
+                        Line1 = l1,
+                        Line2 = l2,
+                        AnchorPt = anch,
+                        RunDir = rDir,
+                        HandleHex = ent.Handle.ToString(),
+                        SeqNum = usedSeq,
+                        EntityBox = itBox,
+                        HasBox = itHasBox
+                    };
+                    newItems.Add(newItem);
+                    allKnownItems.Add(newItem);
+                }
+
+                if (newItems.Count > 0)
+                {
+                    List<Extents3d> obstacleBoxes = new List<Extents3d>();
+                    double selMinX = double.MaxValue, selMaxX = double.MinValue;
+                    double selMinY = double.MaxValue, selMaxY = double.MinValue;
+                    for (int i = 0; i < newItems.Count; i++)
+                    {
+                        if (!newItems[i].HasBox) continue;
+                        Extents3d ex = newItems[i].EntityBox;
+                        obstacleBoxes.Add(ex);
+                        if (ex.MinPoint.X < selMinX) selMinX = ex.MinPoint.X;
+                        if (ex.MaxPoint.X > selMaxX) selMaxX = ex.MaxPoint.X;
+                        if (ex.MinPoint.Y < selMinY) selMinY = ex.MinPoint.Y;
+                        if (ex.MaxPoint.Y > selMaxY) selMaxY = ex.MaxPoint.Y;
+                    }
+                    if (selMinX < selMaxX)
+                    {
+                        Extents3d searchArea = new Extents3d(
+                            new Point3d(selMinX - 8000.0, selMinY - 8000.0, 0.0),
+                            new Point3d(selMaxX + 8000.0, selMaxY + 8000.0, 0.0));
+                        for (int i = 0; i < allMsIds.Count; i++)
+                        {
+                            ObjectId oid = allMsIds[i];
+                            if (!oid.IsValid || oid.IsErased) continue;
+                            Entity eObs = tr.GetObject(oid, OpenMode.ForRead, false) as Entity;
+                            if (eObs == null || eObs is MLeader || eObs is Hatch) continue;
+                            try
+                            {
+                                Extents3d ex = eObs.GeometricExtents;
+                                if (ex.MaxPoint.X >= searchArea.MinPoint.X && ex.MinPoint.X <= searchArea.MaxPoint.X &&
+                                    ex.MaxPoint.Y >= searchArea.MinPoint.Y && ex.MinPoint.Y <= searchArea.MaxPoint.Y)
+                                {
+                                    double w = ex.MaxPoint.X - ex.MinPoint.X;
+                                    double h = ex.MaxPoint.Y - ex.MinPoint.Y;
+                                    if (w < 40000.0 && h < 40000.0) obstacleBoxes.Add(ex);
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+
+                    PlaceBatchTagItems(db, tr, ms, cfg, newItems, obstacleBoxes, placedTagBoxes, placedLeaderSegs, selMinX, selMaxX, selMinY, selMaxY, textH);
+                    addedNew = newItems.Count;
+                }
+
                 tr.Commit();
             }
 
             ed.WriteMessage(string.Format(
-                "\n[ATAGSYNC] Đã đồng bộ cập nhật {0} Tag theo dữ liệu mới nhất (phát hiện {1} Tag mất đối tượng gốc).\n",
-                updated, orphans));
+                "\n[ATAGSYNC] Cập nhật {0} Tag cũ | Gắn mới {1} Tag CAD mới | Xóa {2} Tag mồ côi.\n",
+                updated, addedNew, deletedOrphans));
         }
     }
 }
