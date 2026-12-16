@@ -197,5 +197,147 @@ namespace TaiAiAddin.Views
                 UpdateStatus(statusMsg);
             }
         }
+
+        // =========================================================================
+        // AUTO DIM THÔNG MINH MEP (CÂY TIỆN ÍCH)
+        // =========================================================================
+
+        private bool _isLoadingAutoDimStyles = false;
+
+        private void ExpUtilitiesAutoDim_Expanded(object sender, RoutedEventArgs e)
+        {
+            if (cbAutoDimStyle != null && cbAutoDimStyle.Items.Count == 0)
+                RefreshAutoDimStylesList(null);
+        }
+
+        private void BtnRefreshDimStyles_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshAutoDimStylesList(null);
+        }
+
+        private void RefreshAutoDimStylesList(string selectStyleName)
+        {
+            if (cbAutoDimStyle == null) return;
+            _isLoadingAutoDimStyles = true;
+            try
+            {
+                Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+                string prevSel = selectStyleName ?? (cbAutoDimStyle.SelectedItem as string);
+                cbAutoDimStyle.Items.Clear();
+                cbAutoDimStyle.Items.Add("(DimStyle hiện hành)");
+                if (doc != null)
+                {
+                    var styles = AutoDimService.GetAvailableDimStyles(doc);
+                    for (int i = 0; i < styles.Count; i++) cbAutoDimStyle.Items.Add(styles[i]);
+                }
+                if (!string.IsNullOrEmpty(prevSel) && cbAutoDimStyle.Items.Contains(prevSel))
+                    cbAutoDimStyle.SelectedItem = prevSel;
+                else
+                    cbAutoDimStyle.SelectedIndex = 0;
+            }
+            catch { }
+            finally { _isLoadingAutoDimStyles = false; }
+            PushAutoDimOptionsFromUi();
+        }
+
+        private int GetSelectedAutoDimScale()
+        {
+            if (cbAutoDimScale != null)
+            {
+                var item = cbAutoDimScale.SelectedItem as System.Windows.Controls.ComboBoxItem;
+                if (item != null && item.Tag != null)
+                {
+                    int sc;
+                    if (int.TryParse(item.Tag.ToString(), out sc) && sc > 0) return sc;
+                }
+            }
+            return 100;
+        }
+
+        private void PushAutoDimOptionsFromUi()
+        {
+            if (_isLoadingAutoDimStyles) return;
+            try
+            {
+                string styleSel = (cbAutoDimStyle != null && cbAutoDimStyle.SelectedIndex > 0)
+                    ? (cbAutoDimStyle.SelectedItem as string ?? "")
+                    : "";
+                AutoDimOptions opts = new AutoDimOptions
+                {
+                    DimStyleName = styleSel,
+                    ScaleRatio = GetSelectedAutoDimScale(),
+                    MeasureMode = (rbAutoDimEdge != null && rbAutoDimEdge.IsChecked == true)
+                        ? AutoDimMeasureMode.Edge
+                        : AutoDimMeasureMode.Centerline,
+                    AddOverallDim = (chkAutoDimOverall == null || chkAutoDimOverall.IsChecked == true),
+                    AntiOverlap = (chkAutoDimAntiOverlap == null || chkAutoDimAntiOverlap.IsChecked == true),
+                    LayerName = AutoDimService.DefaultDimLayer
+                };
+                AutoDimService.SaveCurrentOptions(opts);
+            }
+            catch { }
+        }
+
+        private void OnAutoDimOptionChanged(object sender, RoutedEventArgs e)
+        {
+            PushAutoDimOptionsFromUi();
+        }
+
+        private void BtnCreateNttDimStyle_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+                if (doc == null)
+                {
+                    UpdateStatus("Không có bản vẽ AutoCAD nào đang mở.");
+                    return;
+                }
+                int sc = GetSelectedAutoDimScale();
+                string created = AutoDimService.EnsureNttDimStyle(doc, sc);
+                if (!string.IsNullOrEmpty(created))
+                {
+                    RefreshAutoDimStylesList(created);
+                    UpdateStatus(string.Format("Đã tạo & chọn DimStyle chuẩn {0} (tỷ lệ 1/{1}).", created, sc));
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("Lỗi tạo DimStyle NTT: " + ex.Message);
+            }
+        }
+
+        private void BtnAutoDimFence_Click(object sender, RoutedEventArgs e)
+        {
+            PushAutoDimOptionsFromUi();
+            DispatchUtilitiesCommand("ADIM", "ADIM", "ADIM — Kéo đường cắt ngang qua các tuyến MEP / Trục lưới để tạo chuỗi DIM...");
+        }
+
+        private void BtnAutoDimEquip_Click(object sender, RoutedEventArgs e)
+        {
+            PushAutoDimOptionsFromUi();
+            DispatchUtilitiesCommand("ADIMTB", "ADIMTB", "ADIMTB — Quét chọn cụm Block thiết bị (Đèn/Đầu phun/Miệng gió) để DIM chuỗi...");
+        }
+
+        private void BtnAutoDimMep_Click(object sender, RoutedEventArgs e)
+        {
+            PushAutoDimOptionsFromUi();
+            DispatchUtilitiesCommand("ADIMMEP", "ADIMMEP", "ADIMMEP — Quét chọn các tuyến MEP song song để DIM định vị...");
+        }
+
+        private void BtnAutoDimAlign_Click(object sender, RoutedEventArgs e)
+        {
+            PushAutoDimOptionsFromUi();
+            DispatchUtilitiesCommand("ADIMALIGN", "ADIMALIGN", "ADIMALIGN — Quét chọn các đường DIM cần gióng thẳng hàng & chống đè chữ...");
+        }
+
+        // =========================================================================
+        // ĐÁNH TAG THÔNG MINH MEP — CHUẨN TCVN (CỬA SỔ MODELESS 1 NÚT ATAG)
+        // =========================================================================
+
+        private void BtnSmartTagOpen_Click(object sender, RoutedEventArgs e)
+        {
+            DispatchUtilitiesCommand("ATAG", "ATAG", "Mở cửa sổ Đánh Tag Thông Minh MEP [ATAG] (Modeless — thao tác trực tiếp trên CAD)...");
+        }
     }
 }

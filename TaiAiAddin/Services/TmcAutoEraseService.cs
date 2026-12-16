@@ -23,6 +23,13 @@ namespace TaiAiAddin.Services
         private static bool _isEraseCmdActive = false;
         private static Document _hookedDoc = null;
         private static readonly List<ErasedTmcSegmentSnapshot> _pendingSegments = new List<ErasedTmcSegmentSnapshot>();
+        private static readonly List<ErasedTmcJunctionSnapshot> _pendingJunctions = new List<ErasedTmcJunctionSnapshot>();
+
+        private class ErasedTmcJunctionSnapshot
+        {
+            public Point3d CenterPt;
+            public double SearchRadiusMm;
+        }
 
         private class ErasedTmcSegmentSnapshot
         {
@@ -85,6 +92,7 @@ namespace TaiAiAddin.Services
             _enabled = false;
             _isEraseCmdActive = false;
             _pendingSegments.Clear();
+            _pendingJunctions.Clear();
             try { Application.DocumentManager.DocumentActivated -= OnDocumentActivated; } catch { }
             UnhookDocument();
         }
@@ -139,6 +147,7 @@ namespace TaiAiAddin.Services
             {
                 _isEraseCmdActive = true;
                 _pendingSegments.Clear();
+                _pendingJunctions.Clear();
             }
         }
 
@@ -146,6 +155,7 @@ namespace TaiAiAddin.Services
         {
             _isEraseCmdActive = false;
             _pendingSegments.Clear();
+            _pendingJunctions.Clear();
         }
 
         private static string GetEffectiveBlockNameSafe(BlockReference br, Transaction tr)
@@ -184,7 +194,32 @@ namespace TaiAiAddin.Services
                 }
 
                 if (string.IsNullOrEmpty(bnUpper)) return;
-                // Loại trừ phụ kiện (Co, Tê, Chữ Thập, Côn thu, Giá đỡ, Trục đứng)
+                // Nếu xóa phụ kiện Tê hoặc Chữ Thập phẳng -> ghi nhận để tự động hàn liền 2 máng thẳng hàng 2 bên!
+                if ((bnUpper.Contains("TEE") || bnUpper.Contains("CROSS")) &&
+                    !bnUpper.Contains("WALL") && !bnUpper.Contains("VTEE") && !bnUpper.Contains("RISER"))
+                {
+                    Point3d jCenter = new Point3d(br.Position.X, br.Position.Y, 0.0);
+                    double searchR = 450.0;
+                    try
+                    {
+                        Extents3d ext = br.GeometricExtents;
+                        jCenter = new Point3d(
+                            (ext.MinPoint.X + ext.MaxPoint.X) * 0.5,
+                            (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5,
+                            0.0);
+                        double span = Math.Max(ext.MaxPoint.X - ext.MinPoint.X, ext.MaxPoint.Y - ext.MinPoint.Y);
+                        searchR = Math.Max(350.0, span * 0.85);
+                    }
+                    catch { }
+                    _pendingJunctions.Add(new ErasedTmcJunctionSnapshot
+                    {
+                        CenterPt = jCenter,
+                        SearchRadiusMm = searchR
+                    });
+                    return;
+                }
+
+                // Loại trừ phụ kiện khác (Co, Côn thu, Giá đỡ, Trục đứng)
                 if (bnUpper.Contains("ELBOW") || bnUpper.Contains("TEE") || bnUpper.Contains("CROSS") ||
                     bnUpper.Contains("REDUCER") || bnUpper.Contains("GIADO") || bnUpper.Contains("WALL"))
                     return;
@@ -240,19 +275,24 @@ namespace TaiAiAddin.Services
             if (!_isEraseCmdActive) return;
             _isEraseCmdActive = false;
 
-            if (!_enabled || _internalDepth > 0 || _pendingSegments.Count == 0 || _hookedDoc == null)
+            if (!_enabled || _internalDepth > 0 || (_pendingSegments.Count == 0 && _pendingJunctions.Count == 0) || _hookedDoc == null)
             {
                 _pendingSegments.Clear();
+                _pendingJunctions.Clear();
                 return;
             }
 
             List<ErasedTmcSegmentSnapshot> snapshots = new List<ErasedTmcSegmentSnapshot>(_pendingSegments);
+            List<ErasedTmcJunctionSnapshot> juncSnapshots = new List<ErasedTmcJunctionSnapshot>(_pendingJunctions);
             _pendingSegments.Clear();
+            _pendingJunctions.Clear();
 
             Document doc = _hookedDoc;
             Database db = doc.Database;
             if (db == null) return;
 
+            if (snapshots.Count > 0)
+            {
             using (BeginInternalScope())
             using (DocumentLock dl = doc.LockDocument())
             using (Transaction tr = db.TransactionManager.StartTransaction())
@@ -368,6 +408,23 @@ namespace TaiAiAddin.Services
                     tr.Commit();
                 }
                 catch { }
+            }
+            }
+
+            // Tự động hàn liền 2 đoạn máng thẳng hàng 2 phía sau khi xóa Tê / Chữ Thập
+            if (juncSnapshots.Count > 0)
+            {
+                using (BeginInternalScope())
+                {
+                    for (int j = 0; j < juncSnapshots.Count; j++)
+                    {
+                        try
+                        {
+                            CableTrayService.TryAutoHealCollinearTraysAroundPoint(doc, juncSnapshots[j].CenterPt, juncSnapshots[j].SearchRadiusMm);
+                        }
+                        catch { }
+                    }
+                }
             }
         }
     }

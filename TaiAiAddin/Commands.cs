@@ -133,6 +133,15 @@ namespace TaiAiAddin
                     case "MEP3D_SEL": cmd.Mep3DViewerSelectionCommand(); return true;
                     case "MEP3D_WEB": cmd.Mep3DWebGLCommand(); return true;
                     case "MEP3D_EL": cmd.Mep3DBatchElevationCommand(); return true;
+                    case "ADIM": cmd.AutoDimFenceCommand(); return true;
+                    case "ADIMTB": cmd.AutoDimEquipmentCommand(); return true;
+                    case "ADIMMEP": cmd.AutoDimParallelMepCommand(); return true;
+                    case "ADIMALIGN": cmd.AutoDimAlignCommand(); return true;
+                    case "ATAGSET": cmd.SmartTagSettingsCommand(); return true;
+                    case "ATAG": cmd.SmartTagSettingsCommand(); return true;
+                    case "ATAG1": cmd.SmartTagSingleCommand(); return true;
+                    case "ATAGAUTO": cmd.SmartTagBatchTcvnCommand(); return true;
+                    case "ATAGSYNC": cmd.SmartTagSyncCommand(); return true;
                     case "MEP3D_LAYER": cmd.ToggleCad3DLayerCommand(); return true;
                     case "TD": cmd.DrawEnclosureLayoutCommand(); return true;
                     case "TDBATCH": cmd.DrawEnclosureLayoutBatchCommand(); return true;
@@ -2538,6 +2547,95 @@ namespace TaiAiAddin
             string msg;
             Services.Mep3DExtractorService.ToggleCad3DLayer(out isVis, out msg);
             if (doc != null) doc.Editor.WriteMessage("\n[NTT 3D LAYER] " + msg + "\n");
+        }
+
+        [CommandMethod("ADIM")]
+        [CommandMethod("NTTADIM")]
+        public void AutoDimFenceCommand()
+        {
+            if (TryForwardToLatest("ADIM")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.AutoDimService.RunFenceChainDim(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ADIM", ex); }
+        }
+
+        [CommandMethod("ADIMTB")]
+        [CommandMethod("NTTADIMTB")]
+        public void AutoDimEquipmentCommand()
+        {
+            if (TryForwardToLatest("ADIMTB")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.AutoDimService.RunEquipmentChainDim(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ADIMTB", ex); }
+        }
+
+        [CommandMethod("ADIMMEP")]
+        [CommandMethod("NTTADIMMEP")]
+        public void AutoDimParallelMepCommand()
+        {
+            if (TryForwardToLatest("ADIMMEP")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.AutoDimService.RunParallelMepDim(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ADIMMEP", ex); }
+        }
+
+        [CommandMethod("ADIMALIGN")]
+        [CommandMethod("NTTADIMALIGN")]
+        public void AutoDimAlignCommand()
+        {
+            if (TryForwardToLatest("ADIMALIGN")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.AutoDimService.RunAlignAndFixOverlapDim(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ADIMALIGN", ex); }
+        }
+
+        [CommandMethod("ATAG", CommandFlags.NoHistory)]
+        [CommandMethod("NTTATAG", CommandFlags.NoHistory)]
+        [CommandMethod("ATAGSET", CommandFlags.NoHistory)]
+        [CommandMethod("NTTATAGSET", CommandFlags.NoHistory)]
+        public void SmartTagSettingsCommand()
+        {
+            if (TryForwardToLatest("ATAG")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.SmartTagService.ShowSmartTagDialog(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ATAG", ex); }
+        }
+
+        [CommandMethod("ATAG1")]
+        public void SmartTagSingleCommand()
+        {
+            if (TryForwardToLatest("ATAG1")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.SmartTagService.RunSingleSmartTag(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ATAG1", ex); }
+        }
+
+        [CommandMethod("ATAGAUTO")]
+        [CommandMethod("NTTATAGAUTO")]
+        public void SmartTagBatchTcvnCommand()
+        {
+            if (TryForwardToLatest("ATAGAUTO")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.SmartTagService.RunBatchTcvnAutoTag(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ATAGAUTO", ex); }
+        }
+
+        [CommandMethod("ATAGSYNC")]
+        [CommandMethod("NTTATAGSYNC")]
+        public void SmartTagSyncCommand()
+        {
+            if (TryForwardToLatest("ATAGSYNC")) return;
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            try { Services.SmartTagService.RunSyncSmartTags(doc); }
+            catch (System.Exception ex) { WriteSafeCadError("ATAGSYNC", ex); }
         }
 
         #region LỆNH ỐNG GIÓ BLOCK SMACNA (LISP NAM / HVAC 15)

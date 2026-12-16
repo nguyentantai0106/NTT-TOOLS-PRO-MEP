@@ -57,7 +57,7 @@ namespace TaiAiAddin.Models
             DiameterMm = 20;
             JunctionMode = ConduitJunctionMode.ElbowAndTee;
             ClampKind = ConduitClampKind.ClipC_V280;
-            ElevationText = "+3.20m";
+            ElevationText = "+3200mm";
             ClampSpacingM = 1.2;
             StickLengthM = 2.92;
             InsertCouplings = true;

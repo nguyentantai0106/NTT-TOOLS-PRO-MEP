@@ -2772,6 +2772,140 @@ namespace TaiAiAddin.Services
             public int HitSegmentIndex { get; set; }
             public bool CapStart { get; set; }
             public bool CapEnd { get; set; }
+            public bool IsArcBendHit { get; set; }
+            public Vector3d ArcLegInDir { get; set; }
+            public Vector3d ArcLegOutDir { get; set; }
+        }
+
+        private static bool TryDetectArcBendAtSegment(
+            Polyline pl,
+            Matrix3d xform,
+            int k,
+            Point3d pt2d,
+            int diamMm,
+            out Point3d cornerPt,
+            out Vector3d legInDir,
+            out Vector3d legOutDir,
+            out double hitScoreDist)
+        {
+            cornerPt = Point3d.Origin;
+            legInDir = Vector3d.XAxis;
+            legOutDir = Vector3d.YAxis;
+            hitScoreDist = double.MaxValue;
+            if (pl == null || k < 0 || k >= pl.NumberOfVertices - 1) return false;
+            if (pl.GetSegmentType(k) != SegmentType.Arc) return false;
+
+            try
+            {
+                CircularArc2d arc2d = pl.GetArcSegment2dAt(k);
+                double bulge = Math.Abs(pl.GetBulgeAt(k));
+                double sweep = 4.0 * Math.Atan(bulge);
+                if (arc2d == null || arc2d.Radius < 10.0) return false;
+                if (sweep < 1.0 || sweep > 2.15) return false; // chỉ áp dụng cho cung bo ~90° (57°..123°)
+
+                double tanHalf = Math.Tan(sweep * 0.5);
+                if (tanHalf < 1e-4) return false;
+
+                Vector2d rStart = arc2d.StartPoint - arc2d.Center;
+                Vector2d rEnd = arc2d.EndPoint - arc2d.Center;
+                Vector2d tanIn2 = arc2d.IsClockWise
+                    ? new Vector2d(rStart.Y, -rStart.X)
+                    : new Vector2d(-rStart.Y, rStart.X);
+                Vector2d tanOut2 = arc2d.IsClockWise
+                    ? new Vector2d(rEnd.Y, -rEnd.X)
+                    : new Vector2d(-rEnd.Y, rEnd.X);
+                if (tanIn2.Length < 1e-6 || tanOut2.Length < 1e-6) return false;
+
+                tanIn2 = tanIn2.GetNormal();
+                tanOut2 = tanOut2.GetNormal();
+                double setback = arc2d.Radius * tanHalf;
+                Point3d locCorner = new Point3d(
+                    arc2d.StartPoint.X + tanIn2.X * setback,
+                    arc2d.StartPoint.Y + tanIn2.Y * setback,
+                    0.0);
+                Point3d wCorner = locCorner.TransformBy(xform);
+                cornerPt = new Point3d(wCorner.X, wCorner.Y, 0.0);
+
+                Point3d wArcStart = new Point3d(arc2d.StartPoint.X, arc2d.StartPoint.Y, 0.0).TransformBy(xform);
+                Point3d wArcEnd = new Point3d(arc2d.EndPoint.X, arc2d.EndPoint.Y, 0.0).TransformBy(xform);
+                Point3d wArcStart2 = new Point3d(wArcStart.X, wArcStart.Y, 0.0);
+                Point3d wArcEnd2 = new Point3d(wArcEnd.X, wArcEnd.Y, 0.0);
+
+                Vector3d vIn = wArcStart2 - cornerPt;
+                Vector3d vOut = wArcEnd2 - cornerPt;
+                if (vIn.Length < 1e-4 || vOut.Length < 1e-4) return false;
+                legInDir = vIn.GetNormal();
+                legOutDir = vOut.GetNormal();
+
+                // Khoảng cách từ pt2d tới cung tròn (chỉ tính nếu nằm trong góc quét của cung)
+                Point3d wCenter = new Point3d(arc2d.Center.X, arc2d.Center.Y, 0.0).TransformBy(xform);
+                Point3d wCenter2 = new Point3d(wCenter.X, wCenter.Y, 0.0);
+                double wRadius = wCenter2.DistanceTo(wArcStart2);
+                double dCorner = pt2d.DistanceTo(cornerPt);
+
+                double dArc = double.MaxValue;
+                Point3d wMid = new Point3d(
+                    arc2d.Center.X + (rStart.X + rEnd.X) * 0.5,
+                    arc2d.Center.Y + (rStart.Y + rEnd.Y) * 0.5,
+                    0.0);
+                Vector2d midDir = new Vector2d(wMid.X - arc2d.Center.X, wMid.Y - arc2d.Center.Y);
+                if (midDir.Length > 1e-6)
+                {
+                    midDir = midDir.GetNormal();
+                    Point3d wMidPt = new Point3d(
+                        arc2d.Center.X + midDir.X * arc2d.Radius,
+                        arc2d.Center.Y + midDir.Y * arc2d.Radius,
+                        0.0).TransformBy(xform);
+                    Point3d wMidPt2 = new Point3d(wMidPt.X, wMidPt.Y, 0.0);
+                    Vector3d relC = pt2d - wCenter2;
+                    Vector3d midVec = (wMidPt2 - wCenter2).GetNormal();
+                    if (relC.Length > 1e-3 && relC.GetNormal().DotProduct(midVec) >= Math.Cos(sweep * 0.55))
+                    {
+                        dArc = Math.Abs(relC.Length - wRadius);
+                    }
+                    else
+                    {
+                        dArc = Math.Min(pt2d.DistanceTo(wArcStart2), Math.Min(pt2d.DistanceTo(wArcEnd2), pt2d.DistanceTo(wMidPt2)));
+                    }
+                }
+
+                double arcTol = Math.Max(45.0, diamMm * 2.0);
+                double cornerTol = Math.Max(55.0, wRadius * 0.72);
+                if (dArc <= arcTol || dCorner <= cornerTol)
+                {
+                    // Ưu tiên bắt cung bo tròn hơn đoạn thẳng kề khi người dùng click trực tiếp trên/gần cung
+                    hitScoreDist = Math.Min(dArc, dCorner * 0.45) * 0.85;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool TryResolveArcBendBranchDir(DetectedConduitHit arcHit, Vector3d desiredOutDir, out Vector3d snappedBranchDir)
+        {
+            snappedBranchDir = Vector3d.XAxis;
+            if (arcHit == null || !arcHit.IsArcBendHit || desiredOutDir.Length < 1e-6) return false;
+            Vector3d u = new Vector3d(desiredOutDir.X, desiredOutDir.Y, 0.0).GetNormal();
+            // Tránh trùng hướng với 2 nhánh cũ đã tồn tại
+            if (u.DotProduct(arcHit.ArcLegInDir) > 0.7 || u.DotProduct(arcHit.ArcLegOutDir) > 0.7)
+                return false;
+
+            Vector3d cand1 = -arcHit.ArcLegInDir;
+            Vector3d cand2 = -arcHit.ArcLegOutDir;
+            double d1 = u.DotProduct(cand1);
+            double d2 = u.DotProduct(cand2);
+            if (d1 >= d2 && d1 > 0.45)
+            {
+                snappedBranchDir = cand1;
+                return true;
+            }
+            if (d2 > 0.45)
+            {
+                snappedBranchDir = cand2;
+                return true;
+            }
+            return false;
         }
 
         private static Polyline FindCenterlinePolylineInBlock(BlockReference br, Transaction tr)
@@ -2836,6 +2970,42 @@ namespace TaiAiAddin.Services
                                 int segTotal = pl.NumberOfVertices - 1;
                                 for (int k = 0; k < segTotal; k++)
                                 {
+                                    if (pl.GetSegmentType(k) == SegmentType.Arc && xdKind == ConduitKind.Rigid)
+                                    {
+                                        Point3d arcCorner;
+                                        Vector3d legIn, legOut;
+                                        double arcScore;
+                                        if (TryDetectArcBendAtSegment(pl, Matrix3d.Identity, k, pt2d, xdDiam, out arcCorner, out legIn, out legOut, out arcScore) &&
+                                            arcScore < bestDist)
+                                        {
+                                            bestDist = arcScore;
+                                            best = new DetectedConduitHit
+                                            {
+                                                BlockId = id,
+                                                Kind = xdKind,
+                                                DiameterMm = xdDiam,
+                                                ElevationText = xdElev ?? "",
+                                                StartPt = arcCorner,
+                                                EndPt = arcCorner,
+                                                Dir = legOut,
+                                                Normal = legIn,
+                                                LengthMm = 2000.0,
+                                                ProjAlong = 1000.0,
+                                                CenterPt = arcCorner,
+                                                IsAtEndpoint = false,
+                                                IsAtEnd = false,
+                                                IsContinuousPolyline = true,
+                                                RunId = runId,
+                                                HitSegmentIndex = k,
+                                                CapStart = capS,
+                                                CapEnd = capE,
+                                                IsArcBendHit = true,
+                                                ArcLegInDir = legIn,
+                                                ArcLegOutDir = legOut
+                                            };
+                                        }
+                                        continue;
+                                    }
                                     if (pl.GetSegmentType(k) != SegmentType.Line) continue;
                                     Point3d pA = pl.GetPoint3dAt(k);
                                     Point3d pB = pl.GetPoint3dAt(k + 1);
@@ -2932,6 +3102,42 @@ namespace TaiAiAddin.Services
                             int segTotal = blkPl.NumberOfVertices - 1;
                             for (int k = 0; k < segTotal; k++)
                             {
+                                if (blkPl.GetSegmentType(k) == SegmentType.Arc && lienKind == ConduitKind.Rigid)
+                                {
+                                    Point3d arcCorner;
+                                    Vector3d legIn, legOut;
+                                    double arcScore;
+                                    if (TryDetectArcBendAtSegment(blkPl, xform, k, pt2d, diamL, out arcCorner, out legIn, out legOut, out arcScore) &&
+                                        arcScore < bestDist)
+                                    {
+                                        bestDist = arcScore;
+                                        best = new DetectedConduitHit
+                                        {
+                                            BlockId = id,
+                                            Kind = lienKind,
+                                            DiameterMm = diamL,
+                                            ElevationText = xdElevL ?? "",
+                                            StartPt = arcCorner,
+                                            EndPt = arcCorner,
+                                            Dir = legOut,
+                                            Normal = legIn,
+                                            LengthMm = 2000.0,
+                                            ProjAlong = 1000.0,
+                                            CenterPt = arcCorner,
+                                            IsAtEndpoint = false,
+                                            IsAtEnd = false,
+                                            IsContinuousPolyline = true,
+                                            RunId = runIdL,
+                                            HitSegmentIndex = k,
+                                            CapStart = capSL,
+                                            CapEnd = capEL,
+                                            IsArcBendHit = true,
+                                            ArcLegInDir = legIn,
+                                            ArcLegOutDir = legOut
+                                        };
+                                    }
+                                    continue;
+                                }
                                 if (blkPl.GetSegmentType(k) != SegmentType.Line) continue;
                                 Point3d pA = blkPl.GetPoint3dAt(k).TransformBy(xform);
                                 Point3d pB = blkPl.GetPoint3dAt(k + 1).TransformBy(xform);
@@ -3406,9 +3612,21 @@ namespace TaiAiAddin.Services
             // Khoảng cắt khớp 0.00mm theo kích thước thực tế Hộp tròn V240 / Hộp thép tròn: rb + s
             double halfCut = Math.Max(32.5, 1.32 * dMain) + 0.85 * dMain;
 
-            // Xoay Hộp tròn 3 ngả sao cho nhánh +Y trùng branchDir (2 ngả thẳng 0° & 180° nằm dọc thân ống chính)
-            double rotJunc = Math.Atan2(branchDir.Y, branchDir.X) - Math.PI / 2.0;
+            // Xoay Hộp tròn 3 ngả sao cho nhánh +Y trùng cổ rẽ 90° (2 ngả thẳng 0° & 180° nằm dọc 2 ống thẳng hàng)
+            Vector3d boxBranchPortDir = branchDir;
+            if (hit.IsArcBendHit)
+            {
+                if (branchDir.DotProduct(hit.ArcLegInDir) < -0.7)
+                    boxBranchPortDir = hit.ArcLegOutDir;
+                else if (branchDir.DotProduct(hit.ArcLegOutDir) < -0.7)
+                    boxBranchPortDir = hit.ArcLegInDir;
+            }
+            double rotJunc = Math.Atan2(boxBranchPortDir.Y, boxBranchPortDir.X) - Math.PI / 2.0;
             branchMouthPt = hit.CenterPt + branchDir * halfCut;
+
+            string branchRedName = (branchParams.Kind == ConduitKind.Rigid && branchParams.DiameterMm != dMain)
+                ? GetReducerBlockName(dMain, branchParams.DiameterMm)
+                : null;
 
             ConduitParams mainP = branchParams.Clone();
             mainP.Material = mainMat;
@@ -3422,6 +3640,7 @@ namespace TaiAiAddin.Services
             {
                 ObjectId juncBtrId = EnsureConduitBlockImported(doc.Database, juncBlockName);
                 ObjectId pipeBtrId = hit.IsContinuousPolyline ? ObjectId.Null : EnsureConduitBlockImported(doc.Database, GetStraightPipeBlockName(mainP, dMain));
+                ObjectId branchRedBtrId = !string.IsNullOrEmpty(branchRedName) ? EnsureConduitBlockImported(doc.Database, branchRedName) : ObjectId.Null;
                 if (juncBtrId.IsNull || (!hit.IsContinuousPolyline && pipeBtrId.IsNull)) return false;
 
                 string savedRouteId = _currentRouteId;
@@ -3457,8 +3676,12 @@ namespace TaiAiAddin.Services
 
                         if (centerPl != null)
                         {
-                            Point3d cutL = hit.CenterPt - hit.Dir * halfCut;
-                            Point3d cutR = hit.CenterPt + hit.Dir * halfCut;
+                            Point3d cutL = hit.IsArcBendHit
+                                ? (hit.CenterPt + hit.ArcLegInDir * halfCut)
+                                : (hit.CenterPt - hit.Dir * halfCut);
+                            Point3d cutR = hit.IsArcBendHit
+                                ? (hit.CenterPt + hit.ArcLegOutDir * halfCut)
+                                : (hit.CenterPt + hit.Dir * halfCut);
                             SplitCenterlinePolylineCorners(centerPl, xform, hit.HitSegmentIndex, cutL, cutR, out leftPts, out rightPts);
                         }
 
@@ -3619,6 +3842,20 @@ namespace TaiAiAddin.Services
                     _currentRouteId = null;
                     InsertBlockWithAtts(ms, tr, juncBtrId, hit.CenterPt, rotJunc,
                         new Scale3d(1.0, 1.0, 1.0), GetFitLayer(mainP), mainP, 0.0);
+
+                    // Nếu nhánh mới lệch cỡ với ống chính -> tự chèn nối giảm khít 0.00mm tại miệng nhánh
+                    if (!branchRedBtrId.IsNull)
+                    {
+                        int bigD = Math.Max(dMain, branchParams.DiameterMm);
+                        double halfRedL = (2.1 * bigD + 12.0) / 2.0;
+                        Point3d redCenter = branchMouthPt + branchDir * halfRedL;
+                        double redRot = (dMain > branchParams.DiameterMm)
+                            ? Math.Atan2(branchDir.Y, branchDir.X)
+                            : Math.Atan2(-branchDir.Y, -branchDir.X);
+                        InsertBlockWithAtts(ms, tr, branchRedBtrId, redCenter, redRot,
+                            new Scale3d(1.0, 1.0, 1.0), GetFitLayer(mainP), branchParams, 0.0);
+                        branchMouthPt = branchMouthPt + branchDir * (2.0 * halfRedL);
+                    }
 
                     tr.Commit();
                 }
@@ -5178,8 +5415,8 @@ namespace TaiAiAddin.Services
             {
                 string rDesc = (customRadiusMm > 10.0) ? string.Format("R={0:0.#}mm", customRadiusMm) : "R chuẩn (6D/3D)";
                 PromptEntityOptions peo1 = new PromptEntityOptions(string.Format(
-                    "\n[FI — NỐI BO CONG ỐNG | {0}] Chọn đoạn ống điện thứ 1 (ESC thoát) [R]: ", rDesc));
-                peo1.SetRejectMessage("\nVui lòng chọn Block ống điện cứng hoặc ống ruột gà!");
+                    "\n[FI — NỐI ỐNG ĐIỆN / THANG MÁNG CÁP | {0}] Chọn Ống điện hoặc Thang Máng Cáp thứ 1 (ESC thoát) [R]: ", rDesc));
+                peo1.SetRejectMessage("\nVui lòng chọn Block Ống điện hoặc Thang Máng Cáp!");
                 peo1.AddAllowedClass(typeof(BlockReference), false);
                 peo1.Keywords.Add("R");
                 peo1.AllowNone = true;
@@ -5195,6 +5432,14 @@ namespace TaiAiAddin.Services
                     continue;
                 }
                 if (per1.Status != PromptStatus.OK) break;
+
+                // Nếu đối tượng thứ 1 là Thang Máng Cáp -> chuyển sang động cơ nối đa năng 2 máng cùng cao độ!
+                if (CableTrayService.IsStraightCableTrayEntity(db, per1.ObjectId))
+                {
+                    Point3d tmcPick1 = per1.PickedPoint.TransformBy(ed.CurrentUserCoordinateSystem);
+                    CableTrayService.ConnectTwoTraysSameElevation(doc, per1.ObjectId, tmcPick1);
+                    break;
+                }
 
                 PromptEntityOptions peo2 = new PromptEntityOptions("\n[FI — NỐI BO CONG ỐNG] Chọn đoạn ống điện thứ 2: ");
                 peo2.SetRejectMessage("\nVui lòng chọn Block ống điện cứng hoặc ống ruột gà!");
@@ -6360,6 +6605,22 @@ namespace TaiAiAddin.Services
                             }
                         }
                     }
+                    else if (startConduitHit.IsArcBendHit && startConduitHit.Kind == ConduitKind.Rigid)
+                    {
+                        // Bắt đầu vẽ nhánh thứ 3 từ cung bo tròn 90° -> tự động xóa cung cũ & chèn Hộp chia ngả 3!
+                        Vector3d branchDir;
+                        Point3d mouthPt;
+                        if (TryResolveArcBendBranchDir(startConduitHit, segDir, out branchDir) &&
+                            SplitRigidConduitAndInsertBranchJunction(doc, startConduitHit, branchDir, p, out mouthPt))
+                        {
+                            extraBoxes++;
+                            startedOnJunction = true;
+                            startOffsetFromEdgeMm = 0.0;
+                            pathPts[0] = mouthPt;
+                            ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Đã chuyển cung bo tròn Ø{0} thành Hộp tròn chia ngả 3 (khít 0.00mm)!\n",
+                                startConduitHit.DiameterMm));
+                        }
+                    }
                     else if (!startConduitHit.IsAtEndpoint && startConduitHit.Kind == ConduitKind.Rigid && alignDot < 0.7)
                     {
                         // Chỉ chèn Hộp chia ngả 3 ngả V240 khi rẽ nhánh từ GIỮA thân ống chính!
@@ -6695,6 +6956,22 @@ namespace TaiAiAddin.Services
                         {
                             ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Khác cao độ ống chính (EL {0} ≠ EL {1}) -> Không đấu nối Tê/Box!\n",
                                 endCondHit.ElevationText, p.ElevationText));
+                        }
+                        else if (endCondHit.IsArcBendHit)
+                        {
+                            Vector3d incomingDir = (endCondHit.CenterPt - lastWcs).GetNormal();
+                            Vector3d bDir;
+                            Point3d mouthPt;
+                            if (TryResolveArcBendBranchDir(endCondHit, -incomingDir, out bDir) &&
+                                SplitRigidConduitAndInsertBranchJunction(doc, endCondHit, bDir, p, out mouthPt))
+                            {
+                                extraBoxes++;
+                                nextWcs = mouthPt;
+                                endedOnJunction = true;
+                                endOffsetFromEdgeMm = 0.0;
+                                ed.WriteMessage(string.Format("\n[ỐNG ĐIỆN] Đã chuyển cung bo tròn Ø{0} thành Hộp tròn chia ngả 3 (khít 0.00mm)!\n",
+                                    endCondHit.DiameterMm));
+                            }
                         }
                         else
                         {
@@ -7574,8 +7851,8 @@ namespace TaiAiAddin.Services
 
         private static string FormatElevMeters(double zMm)
         {
-            double m = zMm / 1000.0;
-            return (m >= 0.0 ? "+" : "") + m.ToString("0.00", CultureInfo.InvariantCulture) + "m";
+            double r = Math.Round(zMm);
+            return (r >= 0.0 ? "+" : "") + r.ToString("0", CultureInfo.InvariantCulture) + "mm";
         }
 
         private static void InsertSlopedZOffsetExact(

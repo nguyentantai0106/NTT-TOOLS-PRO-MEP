@@ -263,6 +263,8 @@ namespace TaiAiAddin.Views
                 }
                 if (heightMm <= 0) heightMm = 100;
             }
+            // Quy chuẩn kỹ thuật TMC: Chiều cao H luôn luôn <= Bề rộng W (VD: 50W -> tự bóp H=50)
+            if (heightMm > widthMm) heightMm = widthMm;
 
             double supportSpacingM = 1.5;
             if (txtTmcSupportSpacing != null)
@@ -278,7 +280,7 @@ namespace TaiAiAddin.Views
                 if (thicknessMm <= 0) thicknessMm = 1.5;
             }
 
-            string elevationText = "+3.20m";
+            string elevationText = "+3200mm";
             if (txtTmcElevation != null)
             {
                 elevationText = (txtTmcElevation.Text ?? "").Trim();
@@ -396,6 +398,8 @@ namespace TaiAiAddin.Views
             }
         }
 
+        private bool _isClampingTmcDim = false;
+
         public void OnTmcDimensionSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             OnTmcDimensionChanged(sender, e);
@@ -403,8 +407,51 @@ namespace TaiAiAddin.Views
 
         public void OnTmcDimensionChanged(object sender, RoutedEventArgs e)
         {
+            if (_isClampingTmcDim) return;
             try
             {
+                // Quy chuẩn kỹ thuật TMC: Chiều cao H luôn luôn <= Bề rộng W (VD: 100Wx100H nhảy sang 50W -> tự bóp 50Wx50H)
+                if (cbTmcWidth != null && cbTmcHeight != null)
+                {
+                    double wVal = 300.0, hVal = 100.0;
+                    ComboBoxItem iw = cbTmcWidth.SelectedItem as ComboBoxItem;
+                    string wt = (sender == cbTmcWidth && iw != null && iw.Content != null) ? iw.Content.ToString() : cbTmcWidth.Text;
+                    if (string.IsNullOrEmpty(wt) && iw != null && iw.Content != null) wt = iw.Content.ToString();
+                    System.Text.RegularExpressions.Match mw = System.Text.RegularExpressions.Regex.Match(wt ?? "", @"\d+");
+                    if (mw.Success) double.TryParse(mw.Value, out wVal);
+
+                    ComboBoxItem ih = cbTmcHeight.SelectedItem as ComboBoxItem;
+                    string ht = (sender == cbTmcHeight && ih != null && ih.Content != null) ? ih.Content.ToString() : cbTmcHeight.Text;
+                    if (string.IsNullOrEmpty(ht) && ih != null && ih.Content != null) ht = ih.Content.ToString();
+                    System.Text.RegularExpressions.Match mh = System.Text.RegularExpressions.Regex.Match(ht ?? "", @"\d+");
+                    if (mh.Success) double.TryParse(mh.Value, out hVal);
+
+                    if (wVal > 0 && hVal > wVal)
+                    {
+                        _isClampingTmcDim = true;
+                        try
+                        {
+                            string clampedH = ((int)Math.Round(wVal)).ToString();
+                            bool matched = false;
+                            foreach (object item in cbTmcHeight.Items)
+                            {
+                                ComboBoxItem cbi = item as ComboBoxItem;
+                                if (cbi != null && cbi.Content != null && cbi.Content.ToString().Trim() == clampedH)
+                                {
+                                    cbTmcHeight.SelectedItem = cbi;
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if (!matched) cbTmcHeight.SelectedIndex = -1;
+                            cbTmcHeight.Text = clampedH;
+                            if (txtStatus != null)
+                                txtStatus.Text = string.Format("📏 Quy chuẩn H ≤ W: tự động bóp chiều cao H xuống {0}mm theo W={0}mm.", clampedH);
+                        }
+                        finally { _isClampingTmcDim = false; }
+                    }
+                }
+
                 Document doc = Application.DocumentManager.MdiActiveDocument;
                 if (doc == null) return;
                 Editor ed = doc.Editor;
@@ -1002,7 +1049,7 @@ namespace TaiAiAddin.Views
 
             string elev = (txtConduitElevation != null && !string.IsNullOrWhiteSpace(txtConduitElevation.Text))
                 ? txtConduitElevation.Text.Trim()
-                : "+3.20m";
+                : "+3200mm";
 
             double clampSp = 1.2;
             if (txtConduitClampSpacing != null)

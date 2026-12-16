@@ -138,7 +138,7 @@ namespace TaiAiAddin.Models
             InsertSupports = true;
             AddAnnotations = true;
             RungSpacingMm = 250.0;
-            ElevationText = "+3.20m";
+            ElevationText = "+3200mm";
             StandardLengthM = 2.5;
             TextHeightMm = 200.0;
             Material = CableTrayMaterial.PowderCoatedStd;

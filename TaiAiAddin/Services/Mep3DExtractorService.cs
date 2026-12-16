@@ -1996,8 +1996,8 @@ namespace TaiAiAddin.Services
 
         public static string FormatElevationText(double elevMm)
         {
-            double m = elevMm / 1000.0;
-            return string.Format(CultureInfo.InvariantCulture, "{0}{1:0.00}m", m >= 0 ? "+" : "", m);
+            double r = Math.Round(elevMm);
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1:0}mm", r >= 0 ? "+" : "", r);
         }
 
         public static bool TryParseElevationMm(string text, out double mmVal)
@@ -4176,6 +4176,8 @@ namespace TaiAiAddin.Services
                 {
                     double w1 = Math.Max(50.0, widthMm);
                     double w2 = Math.Max(50.0, widthMm * 0.6);
+                    double h1 = Math.Max(40.0, heightMm);
+                    double h2 = h1;
                     Match mRed = Regex.Match(bUpper, @"_(\d{2,4})X(\d{2,4})");
                     if (mRed.Success)
                     {
@@ -4187,9 +4189,61 @@ namespace TaiAiAddin.Services
                             w1 = pw1; w2 = pw2;
                         }
                     }
+                    Match mRedH = Regex.Match(bUpper, @"_H(\d{2,4})X(\d{2,4})");
+                    if (mRedH.Success)
+                    {
+                        double ph1, ph2;
+                        if (double.TryParse(mRedH.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out ph1) &&
+                            double.TryParse(mRedH.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out ph2) &&
+                            ph1 >= 30.0 && ph2 >= 30.0)
+                        {
+                            h1 = ph1; h2 = ph2;
+                        }
+                    }
+                    bool hasHeightTaper = (Math.Abs(h1 - h2) > 1.0);
                     double hw1 = w1 * 0.5, hw2 = w2 * 0.5;
                     double redLen = 300.0;
                     Matrix3d rxf = bref.BlockTransform;
+                    Point3d pR0 = Point3d.Origin.TransformBy(rxf);
+                    Point3d pR1 = new Point3d(redLen, 0.0, 0.0).TransformBy(rxf);
+                    Point3d pRMid = new Point3d(redLen * 0.5, 0.0, 0.0).TransformBy(rxf);
+
+                    seq++;
+                    if (hasHeightTaper)
+                    {
+                        // Côn thu đổi cả W & H (VD: 100/50Wx100/50H): dùng bộ dựng 3D 3 đoạn vát mượt phẳng đáy BOP (col1=100mm -> vát 100mm -> col2=100mm)!
+                        Mep3DItem redWH = new Mep3DItem
+                        {
+                            Id = "M3D_" + seq,
+                            EntityHandle = bref.Handle.ToString(),
+                            System = Mep3DSystem.CableTray,
+                            Shape = Mep3DShapeType.RectChannel,
+                            LodKind = ElectricalLod300Kind.TrayReducer,
+                            SubType = string.Format("Côn thu {0} ({1:0}/{2:0}Wx{3:0}/{4:0}H)", subType, w1, w2, h1, h2),
+                            LayerName = bref.Layer,
+                            BlockName = bName,
+                            ColorHex = colorHex,
+                            WidthMm = w1,
+                            BranchWidthMm = w2,
+                            HeightMm = h1,
+                            EndHeightMm = h2,
+                            ElevationMm = elevMm,
+                            ElevationText = FormatElevationText(elevMm),
+                            HasExplicitElevation = hasEl,
+                            IsLadder = isLadder,
+                            IsTrayPerforated = isTray,
+                            IsSteel = true,
+                            Center = new Mep3DPoint(pRMid.X, pRMid.Y, elevMm),
+                            RotationRad = bref.Rotation,
+                            LengthMm = redLen
+                        };
+                        redWH.PathPoints.Add(new Mep3DPoint(pR0.X, pR0.Y, elevMm));
+                        redWH.PathPoints.Add(new Mep3DPoint(pR1.X, pR1.Y, elevMm));
+                        ComputeItemBounds(redWH);
+                        results.Add(redWH);
+                        return results;
+                    }
+
                     Point3d[] localRed = new Point3d[]
                     {
                         new Point3d(0.0, -hw1, 0.0),
@@ -4207,11 +4261,7 @@ namespace TaiAiAddin.Services
                         Point3d vp = localRed[vi].TransformBy(rxf);
                         redPoly.Add(new Mep3DPoint(vp.X, vp.Y, elevMm));
                     }
-                    Point3d pR0 = Point3d.Origin.TransformBy(rxf);
-                    Point3d pR1 = new Point3d(redLen, 0.0, 0.0).TransformBy(rxf);
-                    Point3d pRMid = new Point3d(redLen * 0.5, 0.0, 0.0).TransformBy(rxf);
 
-                    seq++;
                     Mep3DItem redItem = new Mep3DItem
                     {
                         Id = "M3D_" + seq,

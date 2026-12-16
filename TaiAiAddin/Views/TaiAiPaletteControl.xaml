@@ -2911,8 +2911,8 @@
                                                 <ColumnDefinition Width="4"/>
                                                 <ColumnDefinition Width="30"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0" x:Name="txtSmacnaElev" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                                     ToolTip="Cao độ đáy ống gió BOP (VD: 3.2, +3.20m hoặc 3200)"/>
+                                            <TextBox Grid.Column="0" x:Name="txtSmacnaElev" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"
+                                                     ToolTip="Cao độ đáy ống gió BOP (VD: +3200mm, 3200 hoặc 3.2)"/>
                                             <Button Grid.Column="2" x:Name="btnPickSmacnaElev" Content="💧"
                                                     Style="{StaticResource FluidConfigButtonStyle}" Click="BtnPickSmacnaElev_Click" Padding="0,3"
                                                     ToolTip="Hút cao độ &amp; kích thước từ 1 đoạn ống gió hiện hữu trên bản vẽ"/>
@@ -5193,11 +5193,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Thang máng cáp (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevTmc" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"/>
+                                                <TextBox x:Name="txt3DElevTmc" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Ống điện (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevConduit" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"/>
+                                                <TextBox x:Name="txt3DElevConduit" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"/>
                                             </StackPanel>
                                         </Grid>
 
@@ -5209,11 +5209,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Ống gió ĐHKK (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevDuct" Style="{StaticResource DarkTextBoxStyle}" Text="+3.00m"/>
+                                                <TextBox x:Name="txt3DElevDuct" Style="{StaticResource DarkTextBoxStyle}" Text="+3000mm"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Ống đồng ĐHKK (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevHvacPipe" Style="{StaticResource DarkTextBoxStyle}" Text="+3.10m"/>
+                                                <TextBox x:Name="txt3DElevHvacPipe" Style="{StaticResource DarkTextBoxStyle}" Text="+3100mm"/>
                                             </StackPanel>
                                         </Grid>
 
@@ -5225,11 +5225,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Ống PCCC (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevFire" Style="{StaticResource DarkTextBoxStyle}" Text="+3.40m"/>
+                                                <TextBox x:Name="txt3DElevFire" Style="{StaticResource DarkTextBoxStyle}" Text="+3400mm"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Cấp nước CTN (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevSupply" Style="{StaticResource DarkTextBoxStyle}" Text="+3.30m"/>
+                                                <TextBox x:Name="txt3DElevSupply" Style="{StaticResource DarkTextBoxStyle}" Text="+3300mm"/>
                                             </StackPanel>
                                         </Grid>
 
@@ -5241,11 +5241,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Thoát nước CTN (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DElevDrain" Style="{StaticResource DarkTextBoxStyle}" Text="+2.85m"/>
+                                                <TextBox x:Name="txt3DElevDrain" Style="{StaticResource DarkTextBoxStyle}" Text="+2850mm"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Trần tham chiếu (EL):" FontSize="9" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                                <TextBox x:Name="txt3DCeilingHeight" Style="{StaticResource DarkTextBoxStyle}" Text="+3.60m"/>
+                                                <TextBox x:Name="txt3DCeilingHeight" Style="{StaticResource DarkTextBoxStyle}" Text="+3600mm"/>
                                             </StackPanel>
                                         </Grid>
 
@@ -5275,12 +5275,121 @@
                                         <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" x:Name="txtBatchElevAssign" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                             ToolTip="Nhập cao độ cần gán (VD: +3.20m, +2.85m, +3400mm)"/>
+                                    <TextBox Grid.Column="0" x:Name="txtBatchElevAssign" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"
+                                             ToolTip="Nhập cao độ cần gán (VD: +3200mm, +2850mm, 3400 hoặc 3.2)"/>
                                     <Button Grid.Column="2" x:Name="btnBatchAssignElev" Content="📌 Quét Chọn &amp; Gán"
                                             Style="{StaticResource FluidConfigButtonStyle}" Padding="10,6" FontSize="10.5" FontWeight="SemiBold"
                                             Click="BtnBatchAssignElev_Click"/>
                                 </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Nhóm 3: Auto DIM Thông Minh MEP -->
+                        <Expander x:Name="expUtilitiesAutoDim" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True" Expanded="ExpUtilitiesAutoDim_Expanded">
+                            <Expander.Header>
+                                <TextBlock Text="📏 AUTO DIM THÔNG MINH MEP [ADIM]" FontWeight="Bold" FontSize="10.5" Foreground="{DynamicResource AccentCyan}"/>
+                            </Expander.Header>
+                            <StackPanel>
+                                <!-- Hàng 1: Chọn DimStyle + Tỷ lệ + Nút tạo nhanh NTT_DIM -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" x:Name="cbAutoDimStyle" Style="{StaticResource DarkComboBoxStyle}"
+                                              SelectionChanged="OnAutoDimOptionChanged"
+                                              ToolTip="Chọn DimStyle có sẵn trong bản vẽ (mặc định dùng DimStyle hiện hành)"/>
+                                    <ComboBox Grid.Column="2" x:Name="cbAutoDimScale" Style="{StaticResource DarkComboBoxStyle}"
+                                              SelectionChanged="OnAutoDimOptionChanged"
+                                              ToolTip="Tỷ lệ bản vẽ để tính cỡ chữ &amp; khoảng lùi DIM">
+                                        <ComboBoxItem Content="1/50" Tag="50"/>
+                                        <ComboBoxItem Content="1/100" Tag="100" IsSelected="True"/>
+                                        <ComboBoxItem Content="1/200" Tag="200"/>
+                                    </ComboBox>
+                                    <Button Grid.Column="4" x:Name="btnRefreshDimStyles" Content="↻"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,4" FontSize="10"
+                                            Click="BtnRefreshDimStyles_Click" ToolTip="Tải lại danh sách DimStyle từ bản vẽ hiện hành"/>
+                                    <Button Grid.Column="6" x:Name="btnCreateNttDimStyle" Content="+ NTT_DIM"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,4" FontSize="9.5" FontWeight="SemiBold"
+                                            Click="BtnCreateNttDimStyle_Click" ToolTip="Tạo nhanh DimStyle chuẩn NTT theo tỷ lệ đang chọn (Architectural Tick, chữ 2.5mm)"/>
+                                </Grid>
+
+                                <!-- Hàng 2: Chế độ đo Tâm/Mép + Checkbox DIM Tổng & Né chữ -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton Grid.Column="0" x:Name="rbAutoDimCenter" Content="Tâm" IsChecked="True"
+                                                 Foreground="{DynamicResource TextPrimary}" FontSize="10" VerticalAlignment="Center"
+                                                 Checked="OnAutoDimOptionChanged" ToolTip="Đo theo tim tuyến MEP (phím tắt [T])"/>
+                                    <RadioButton Grid.Column="2" x:Name="rbAutoDimEdge" Content="Mép"
+                                                 Foreground="{DynamicResource TextPrimary}" FontSize="10" VerticalAlignment="Center"
+                                                 Checked="OnAutoDimOptionChanged" ToolTip="Đo theo mép ngoài tuyến MEP (phím tắt [M])"/>
+                                    <CheckBox Grid.Column="4" x:Name="chkAutoDimOverall" Content="DIM Tổng" IsChecked="True"
+                                              Foreground="{DynamicResource TextPrimary}" FontSize="9.5" VerticalAlignment="Center"
+                                              Checked="OnAutoDimOptionChanged" Unchecked="OnAutoDimOptionChanged"
+                                              ToolTip="Tự động thêm đường DIM tổng ở tầng ngoài"/>
+                                    <CheckBox Grid.Column="6" x:Name="chkAutoDimAntiOverlap" Content="Né chữ" IsChecked="True"
+                                              Foreground="{DynamicResource TextPrimary}" FontSize="9.5" VerticalAlignment="Center"
+                                              Checked="OnAutoDimOptionChanged" Unchecked="OnAutoDimOptionChanged"
+                                              ToolTip="Tự động đẩy chữ so le khi đoạn nhỏ hơn bề rộng chữ"/>
+                                </Grid>
+
+                                <!-- Hàng 3: 4 Nút 1-Click Auto DIM -->
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnAutoDimFence" Content="✂️ Cắt Quét [ADIM]"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,6" FontSize="10" FontWeight="SemiBold"
+                                            Click="BtnAutoDimFence_Click"
+                                            ToolTip="Kéo 1 đường cắt ngang qua Trục, TMC, Ống gió, Ống nước để tự động tạo chuỗi DIM (Lệnh ADIM)"/>
+                                    <Button Grid.Column="2" x:Name="btnAutoDimEquip" Content="💡 Thiết Bị [ADIMTB]"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,6" FontSize="10" FontWeight="SemiBold"
+                                            Click="BtnAutoDimEquip_Click"
+                                            ToolTip="Quét cụm Block Đèn/Đầu phun/Miệng gió/Ổ cắm -> tự gom hàng/cột &amp; DIM tâm-tâm tới tường (Lệnh ADIMTB)"/>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="btnAutoDimMep" Content="📐 Tuyến MEP [ADIMMEP]"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,6" FontSize="10" FontWeight="SemiBold"
+                                            Click="BtnAutoDimMep_Click"
+                                            ToolTip="Quét các tuyến TMC/Ống gió/CTN song song -> DIM khoảng cách giữa các tuyến &amp; định vị tới Trục/Tường (Lệnh ADIMMEP)"/>
+                                    <Button Grid.Column="2" x:Name="btnAutoDimAlign" Content="📏 Gióng DIM [ADIMALIGN]"
+                                            Style="{StaticResource FluidConfigButtonStyle}" Padding="6,6" FontSize="10" FontWeight="SemiBold"
+                                            Click="BtnAutoDimAlign_Click"
+                                            ToolTip="Quét các DIM cũ bị lệch/đè số -> tự gióng thẳng hàng &amp; đẩy chữ so le chống chồng chéo (Lệnh ADIMALIGN)"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Nhóm 4: Đánh Tag Thông Minh MEP (Chuẩn TCVN — Cửa sổ Modeless) -->
+                        <Expander x:Name="expUtilitiesSmartTag" Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="True">
+                            <Expander.Header>
+                                <TextBlock Text="🏷️ ĐÁNH TAG THÔNG MINH MEP [ATAG]" FontWeight="Bold" FontSize="10.5" Foreground="#00E676"/>
+                            </Expander.Header>
+                            <StackPanel>
+                                <Button x:Name="btnSmartTagOpen" Content="🏷️ Đánh Tag Thông Minh [ATAG]"
+                                        Style="{StaticResource FluidConfigButtonStyle}" Padding="8,7" FontSize="10.5" FontWeight="SemiBold"
+                                        Click="BtnSmartTagOpen_Click"
+                                        ToolTip="Mở cửa sổ Đánh Tag Thông Minh (Modeless — vừa thao tác CAD vừa cấu hình 5 phân hệ, quét tự động chuẩn TCVN 8-22:2002 &amp; TCVN 7284)"/>
                             </StackPanel>
                         </Expander>
                     </StackPanel>
@@ -5325,6 +5434,7 @@
                                     <TextBlock Text="Bề rộng W (mm):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
                                     <ComboBox x:Name="cbTmcWidth" Style="{StaticResource DarkComboBoxStyle}" IsEditable="True"
                                               SelectionChanged="OnTmcDimensionSelectionChanged" LostFocus="OnTmcDimensionChanged">
+                                        <ComboBoxItem Content="50"/>
                                         <ComboBoxItem Content="100"/>
                                         <ComboBoxItem Content="150"/>
                                         <ComboBoxItem Content="200"/>
@@ -5367,8 +5477,8 @@
                                             <ColumnDefinition Width="4"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBox Grid.Column="0" x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                                 ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3.20m, +3200, BOP +3.50m)"/>
+                                        <TextBox Grid.Column="0" x:Name="txtTmcElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"
+                                                 ToolTip="Cao độ lắp đặt thang máng cáp theo spec điện (VD: +3200mm, 3200, +3500mm)"/>
                                         <Button Grid.Column="2" x:Name="btnPickTmcElev" Content="💧" Width="28" Padding="0"
                                                 Style="{StaticResource FluidConfigButtonStyle}" Click="BtnPickTmcElev_Click"
                                                 ToolTip="Hút cao độ EL từ máng/Tê hiện hữu trên CAD (tự đóng dấu XData nếu máng cũ chưa có)"/>
@@ -5891,8 +6001,8 @@
                             <!-- Hàng 2: Cao độ (EL) đưa ra ngoài ngay dưới Đường kính ống -->
                             <StackPanel Margin="0,0,0,8">
                                 <TextBlock Text="Cao độ (EL):" FontSize="9.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
-                                <TextBox x:Name="txtConduitElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3.20m"
-                                         ToolTip="Cao độ tuyến ống điện (mặc định +3.20m khớp với TMC) — chỉ đấu nối &amp; chèn đầu răng TMC khi cùng cao độ"/>
+                                <TextBox x:Name="txtConduitElevation" Style="{StaticResource DarkTextBoxStyle}" Text="+3200mm"
+                                         ToolTip="Cao độ tuyến ống điện (mặc định +3200mm khớp với TMC) — chỉ đấu nối &amp; chèn đầu răng TMC khi cùng cao độ"/>
                             </StackPanel>
 
                             <!-- Ngăn kéo thu gọn: Tùy chọn nâng cao (Góc cua, Kẹp, Bước kẹp, Dài cây, Nhãn, Cỡ chữ) -->

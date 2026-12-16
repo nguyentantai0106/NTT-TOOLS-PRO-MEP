@@ -177,6 +177,8 @@
     <Compile Include="Models\CableTrayModels.cs" />
     <Compile Include="Models\ConduitModels.cs" />
     <Compile Include="Models\Mep3DModels.cs" />
+    <Compile Include="Models\AutoDimModels.cs" />
+    <Compile Include="Models\SmartTagModels.cs" />
 
     <Compile Include="Models\CadLayoutProcessorModels.cs" />
     <Compile Include="Models\RoomBoundaryModels.cs" />
@@ -220,6 +222,8 @@
     <Compile Include="Services\ConduitService.cs" />
     <Compile Include="Services\ConduitAutoEraseService.cs" />
     <Compile Include="Services\TmcAutoEraseService.cs" />
+    <Compile Include="Services\AutoDimService.cs" />
+    <Compile Include="Services\SmartTagService.cs" />
     <Compile Include="Services\Mep3DExtractorService.cs" />
     <Compile Include="Services\ElectricalLod300MeshBuilder.cs" />
     <Compile Include="Services\Mep3DStudioServer.cs" />
@@ -330,6 +334,10 @@
 
       <DependentUpon>CableTrayFittingStyleDialog.xaml</DependentUpon>
 
+    </Compile>
+
+    <Compile Include="Views\SmartTagDialog.xaml.cs">
+      <DependentUpon>SmartTagDialog.xaml</DependentUpon>
     </Compile>
 
     <Compile Include="Views\QuickBatchBlockDialog.xaml.cs">
@@ -448,6 +456,11 @@
 
       <SubType>Designer</SubType>
 
+    </Page>
+
+    <Page Include="Views\SmartTagDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
     </Page>
 
     <Page Include="Views\QuickBatchBlockDialog.xaml">

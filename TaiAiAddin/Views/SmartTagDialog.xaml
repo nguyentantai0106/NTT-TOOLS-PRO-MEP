@@ -1,0 +1,287 @@
+<Window x:Class="TaiAiAddin.Views.SmartTagDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cấu Hình Đánh Tag Thông Minh MEP (Chuẩn TCVN)"
+        Width="980" Height="640" MinWidth="900" MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="#12161F" Foreground="#F8FAFC"
+        FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif">
+    <Window.Resources>
+        <Style x:Key="TagBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#00E5FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="VarPillStyle" TargetType="Button" BasedOn="{StaticResource TagBtnStyle}">
+            <Setter Property="Background" Value="#163244"/>
+            <Setter Property="Foreground" Value="#00E5FF"/>
+            <Setter Property="BorderBrush" Value="#2B4C63"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="Margin" Value="0,0,5,5"/>
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Code, monospace"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style x:Key="DarkBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#12161F"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="CaretBrush" Value="#00E5FF"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,5"/>
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Code, monospace"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="🏷️ TÙY CHỈNH ĐÁNH TAG THÔNG MINH MEP — CHUẨN THIẾT KẾ TCVN" FontSize="14.5" FontWeight="Bold" Foreground="#00E5FF"/>
+                <TextBlock Text="Tùy biến mẫu Tag 2 dòng, Layer, Màu ACI &amp; Tiền tố riêng cho 5 phân hệ MEP — Tự động lưu JSON vĩnh viễn" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- MAIN BODY -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="265"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT SIDEBAR: 5 DISCIPLINES + GLOBAL OPTIONS -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="PHÂN HỆ MEP (BẬT/TẮT KHI QUÉT)" FontSize="10.5" FontWeight="Bold" Foreground="#00E5FF" Margin="2,0,0,8"/>
+                        <ListBox x:Name="lstDisciplines" Background="Transparent" BorderThickness="0"
+                                 Foreground="#F8FAFC" SelectionChanged="LstDisciplines_SelectionChanged">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="6,6"/>
+                                    <Setter Property="Margin" Value="0,0,0,4"/>
+                                    <Setter Property="Background" Value="#151B28"/>
+                                    <Setter Property="BorderBrush" Value="#333D54"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="#163244"/>
+                                            <Setter Property="BorderBrush" Value="#00E5FF"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="11.5" Foreground="#F8FAFC"/>
+                                            <TextBlock Text="{Binding Line1Template}" FontSize="9.5" Foreground="#94A3B8" FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+
+                <Border Grid.Row="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="CẤU HÌNH CHUNG (TCVN)" FontSize="10.5" FontWeight="Bold" Foreground="#FF9100" Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="75"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Tỷ lệ in:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11"/>
+                            <ComboBox Grid.Column="1" x:Name="cbScale" SelectionChanged="OnGlobalOptionChanged"
+                                      Background="#12161F" Foreground="#12161F">
+                                <ComboBoxItem Content="1/50 (Chữ 125mm)" Tag="50"/>
+                                <ComboBoxItem Content="1/100 (Chữ 250mm)" Tag="100" IsSelected="True"/>
+                                <ComboBoxItem Content="1/200 (Chữ 500mm)" Tag="200"/>
+                            </ComboBox>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="75"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Kiểu Tag:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11"/>
+                            <RadioButton Grid.Column="1" x:Name="rbMLeader" Content="MLeader" IsChecked="True" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                            <RadioButton Grid.Column="2" x:Name="rbMText" Content="MText" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="75"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Đầu trỏ:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11"/>
+                            <RadioButton Grid.Column="1" x:Name="rbDot" GroupName="GrpArrow" Content="Chấm tròn" IsChecked="True" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                            <RadioButton Grid.Column="2" x:Name="rbArrow" GroupName="GrpArrow" Content="Mũi tên" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="75"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Điểm đặt:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11"/>
+                            <RadioButton Grid.Column="1" x:Name="rbAnchorCenter" GroupName="GrpAnchor" Content="Vào tâm" IsChecked="True" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                            <RadioButton Grid.Column="2" x:Name="rbAnchorEdge" GroupName="GrpAnchor" Content="Vào mép" Foreground="#F8FAFC" FontSize="11" Checked="OnGlobalOptionChanged"/>
+                        </Grid>
+                        <CheckBox x:Name="chkAntiOverlap" Content="Chống đè chữ &amp; 0 cắt chéo (TCVN)" IsChecked="True"
+                                  Foreground="#00E676" FontSize="11" Margin="0,0,0,5" Checked="OnGlobalOptionChanged" Unchecked="OnGlobalOptionChanged"/>
+                        <CheckBox x:Name="chkIncludeFittings" Content="Gồm phụ kiện (Co/Tê/Chữ thập/Côn)" IsChecked="True"
+                                  Foreground="#FF9100" FontSize="10.5" Checked="OnGlobalOptionChanged" Unchecked="OnGlobalOptionChanged"
+                                  ToolTip="Bật để tự động đánh Tag cả phụ kiện TMC (Co 90°/45°, Tê, Chữ thập 4 nhánh, Côn thu, Co lên/xuống) khi quét hàng loạt ATAGAUTO"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- RIGHT MAIN AREA: TEMPLATE EDITOR + LIVE PREVIEW -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- TEMPLATE EDITOR CARD -->
+                <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12">
+                    <StackPanel>
+                        <TextBlock x:Name="txtCurrentDisciplineTitle" Text="CẤU HÌNH MẪU TAG — THANG MÁNG CÁP (TMC)"
+                                   FontSize="11.5" FontWeight="Bold" Foreground="#FF9100" Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="85"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Mẫu Dòng 1 (Trên gạch ngang):" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtLine1" Style="{StaticResource DarkBoxStyle}" GotFocus="TxtTemplate_GotFocus" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Layer Tag:" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtLayer" Style="{StaticResource DarkBoxStyle}" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Màu ACI:" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtColorIndex" Style="{StaticResource DarkBoxStyle}" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="125"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="85"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Mẫu Dòng 2 (Dưới gạch ngang — Cao độ BOP/EL):" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtLine2" Style="{StaticResource DarkBoxStyle}" GotFocus="TxtTemplate_GotFocus" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Tiền tố mã (Prefix):" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtPrefix" Style="{StaticResource DarkBoxStyle}" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Số bắt đầu:" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="txtStartNum" Style="{StaticResource DarkBoxStyle}" TextChanged="OnRuleFieldChanged"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Click chèn nhanh biến thông minh vào ô đang chọn:" Foreground="#94A3B8" FontSize="10" Margin="0,0,0,4"/>
+                        <WrapPanel>
+                            <Button Content="{}{Type}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{W}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{H}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{T}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{Mat}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{D}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{Sys}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{Slope}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{BOP}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{EL}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{Prefix}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                            <Button Content="{}{Num}" Style="{StaticResource VarPillStyle}" Click="BtnInsertVar_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- LIVE PREVIEW CANVAS 1:1 -->
+                <Border Grid.Row="2" Background="#0D111A" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="XEM TRƯỚC TRỰC TIẾP 1:1 (LIVE PREVIEW)" FontSize="10.5" FontWeight="Bold" Foreground="#00E676" Margin="2,0,0,6"/>
+                        <Canvas x:Name="cvPreview" ClipToBounds="True" SizeChanged="CvPreview_SizeChanged"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- BOTTOM ACTION BAR -->
+        <Border Grid.Row="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                    <Button x:Name="btnRunSingle" Content="🎯 Gắn Tag [ATAG]" Style="{StaticResource TagBtnStyle}"
+                            Background="#163B4D" BorderBrush="#00E5FF" Foreground="#00E5FF" Margin="0,0,8,0"
+                            Click="BtnRunSingle_Click"/>
+                    <Button x:Name="btnRunBatch" Content="⚡ AUTO TAG" Style="{StaticResource TagBtnStyle}"
+                            Background="#143D2E" BorderBrush="#00E676" Foreground="#00E676" Margin="0,0,8,0"
+                            Click="BtnRunBatch_Click"
+                            ToolTip="Quét tự động gắn Tag chuẩn TCVN 8-22:2002 &amp; 7284 (ATAGAUTO)"/>
+                    <Button x:Name="btnRunSync" Content="🔄 Đồng Bộ [ATAGSYNC]" Style="{StaticResource TagBtnStyle}"
+                            Background="#422A12" BorderBrush="#FF9100" Foreground="#FF9100"
+                            Click="BtnRunSync_Click"/>
+                </StackPanel>
+                <Button DockPanel.Dock="Left" x:Name="btnSaveJson" Content="💾 Lưu Cấu Hình JSON" Style="{StaticResource TagBtnStyle}"
+                        Click="BtnSaveJson_Click" Margin="0,0,10,0"/>
+                <TextBlock x:Name="txtStatusBar" Text="Sẵn sàng." Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
