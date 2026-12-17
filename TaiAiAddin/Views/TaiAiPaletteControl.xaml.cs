@@ -410,15 +410,15 @@ namespace TaiAiAddin.Views
 
                     Name = "Dark Deep Space (Chuẩn AutoCAD)",
 
-                    BgPrimary = "#12161F",
+                    BgPrimary = "#000000",
 
-                    BgSurface = "#1E2433",
+                    BgSurface = "#0D1117",
 
-                    BgSubCard = "#161B26",
+                    BgSubCard = "#0D1117",
 
                     BgHover = "#2A3246",
 
-                    BorderDivider = "#333D54",
+                    BorderDivider = "#263044",
 
                     AccentCyan = "#00E5FF",
 
@@ -432,7 +432,7 @@ namespace TaiAiAddin.Views
 
                     Grad2 = "#007ACC",
 
-                    LogoTextBg = "#12161F"
+                    LogoTextBg = "#000000"
 
                 },
 

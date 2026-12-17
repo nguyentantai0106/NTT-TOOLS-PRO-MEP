@@ -714,7 +714,7 @@
 
                     </Border.Background>
 
-                    <TextBlock x:Name="txtLogoText" Text="NTT" Foreground="#12161F" FontWeight="Black" FontSize="14" 
+                    <TextBlock x:Name="txtLogoText" Text="NTT" Foreground="#000000" FontWeight="Black" FontSize="14" 
 
                                HorizontalAlignment="Center" VerticalAlignment="Center" 
 
@@ -947,7 +947,7 @@
                                         <TextBlock Text="Tiện ích" FontSize="10" FontWeight="Bold" Margin="0,2,0,0" HorizontalAlignment="Center"/>
                                     </StackPanel>
                                     <Border Background="#FF9100" CornerRadius="3" Padding="3,0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-8,0">
-                                        <TextBlock Text="3D" FontSize="7" FontWeight="ExtraBold" Foreground="#12161F"/>
+                                        <TextBlock Text="3D" FontSize="7" FontWeight="ExtraBold" Foreground="#000000"/>
                                     </Border>
                                 </Grid>
                             </Button>
@@ -999,7 +999,7 @@
 
                                 <!-- Theme 1: Dark Deep Space (Mặc định) -->
 
-                                <Border x:Name="cardTheme1" Cursor="Hand" MouseLeftButtonDown="CardTheme1_MouseDown" Background="#12161F" BorderBrush="#00E5FF" BorderThickness="1.5" CornerRadius="5" Padding="8,6" Margin="0,0,0,5">
+                                <Border x:Name="cardTheme1" Cursor="Hand" MouseLeftButtonDown="CardTheme1_MouseDown" Background="#000000" BorderBrush="#00E5FF" BorderThickness="1.5" CornerRadius="5" Padding="8,6" Margin="0,0,0,5">
 
                                     <Grid HorizontalAlignment="Stretch">
 
@@ -1015,13 +1015,13 @@
 
                                             <TextBlock Text="1. 🌌 Dark Deep Space (Chuẩn AutoCAD)" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
 
-                                            <TextBlock Text="Nền tối xanh than #12161F, Card #1E2433, Điểm nhấn Cyan" FontSize="9" Foreground="#94A3B8"/>
+                                            <TextBlock Text="Nền tối xanh than #000000, Card #0D1117, Điểm nhấn Cyan" FontSize="9" Foreground="#94A3B8"/>
 
                                         </StackPanel>
 
                                         <Border x:Name="badgeTheme1" Grid.Column="1" Background="#00E5FF" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Visible">
 
-                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#12161F"/>
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
 
                                         </Border>
 
@@ -1057,7 +1057,7 @@
 
                                         <Border x:Name="badgeTheme2" Grid.Column="1" Background="#FF9100" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
 
-                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#12161F"/>
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
 
                                         </Border>
 
@@ -1093,7 +1093,7 @@
 
                                         <Border x:Name="badgeTheme3" Grid.Column="1" Background="#00E676" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
 
-                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#12161F"/>
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
 
                                         </Border>
 
@@ -1129,7 +1129,7 @@
 
                                         <Border x:Name="badgeTheme4" Grid.Column="1" Background="#B388FF" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
 
-                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#12161F"/>
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
 
                                         </Border>
 
@@ -1165,7 +1165,7 @@
 
                                         <Border x:Name="badgeTheme5" Grid.Column="1" Background="#40C4FF" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
 
-                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#12161F"/>
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
 
                                         </Border>
 
@@ -1484,7 +1484,7 @@
 
                             <Border Background="#FFD600" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="SPEC 01" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="SPEC 01" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -1896,7 +1896,7 @@
 
                             <Border Background="#29B6F6" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="PLUMBING" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="PLUMBING" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -2202,7 +2202,7 @@
 
                             <Border Background="#26C6DA" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="ELV SPEC" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="ELV SPEC" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -2304,7 +2304,7 @@
 
                             <Border Background="#FFEE58" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="EARTHING" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="EARTHING" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -2508,7 +2508,7 @@
 
                             <Border Background="#FFCA28" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="LIGHTING" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="LIGHTING" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -2610,7 +2610,7 @@
 
                             <Border Background="#FFA726" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="SOLAR PV" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="SOLAR PV" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -2853,7 +2853,7 @@
                                 <DockPanel HorizontalAlignment="Stretch">
                                     <TextBlock Text="🌀 ỐNG GIÓ SMACNA (VOG / VON / VOM / VPK)" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
                                     <Border Background="#00E5FF" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
-                                        <TextBlock Text="BLOCK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="BLOCK" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                     </Border>
                                 </DockPanel>
                             </Expander.Header>
@@ -3222,7 +3222,7 @@
 
 
 
-                                <Border Background="#161B26" BorderBrush="#252D3D" BorderThickness="1" CornerRadius="4" Padding="6,5" Margin="0,2,0,0">
+                                <Border Background="#0D1117" BorderBrush="#252D3D" BorderThickness="1" CornerRadius="4" Padding="6,5" Margin="0,2,0,0">
 
                                     <StackPanel>
 
@@ -3280,7 +3280,7 @@
 
                                     <Border Background="#FF9100" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="DAIKIN VRV" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="DAIKIN VRV" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -3442,7 +3442,7 @@
 
                                     <Border Background="#29B6F6" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="CONDENSATE" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="CONDENSATE" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -3572,7 +3572,7 @@
 
                                     <Border Background="#00E676" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="PHỤ TẢI LẠNH" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="PHỤ TẢI LẠNH" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -3742,7 +3742,7 @@
 
                                     <Border Background="#FF9100" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -3818,7 +3818,7 @@
 
                                     <Border Background="#00E5FF" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="CFD 3D" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="CFD 3D" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -3866,7 +3866,7 @@
 
                             <Border Background="#29B6F6" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right">
 
-                                <TextBlock Text="PLUMBING" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                <TextBlock Text="PLUMBING" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                             </Border>
 
@@ -4063,7 +4063,7 @@
                                 <DockPanel HorizontalAlignment="Stretch">
                                     <TextBlock Text="💧 TÍNH LƯU LƯỢNG NƯỚC CẤP &amp; CỠ ỐNG (WSFU)" FontWeight="Bold" FontSize="11" Foreground="#00E5FF"/>
                                     <Border Background="#29B6F6" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
-                                        <TextBlock Text="TCVN 4513" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="TCVN 4513" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                     </Border>
                                 </DockPanel>
                             </Expander.Header>
@@ -4287,7 +4287,7 @@
 
                                     <Border Background="#FF9100" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="TCVN 4474" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="TCVN 4474" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -4465,7 +4465,7 @@
 
                                     <Border Background="#FF9100" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -4787,7 +4787,7 @@
 
                                     <Border Background="#00E676" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="THỦY LỰC" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="THỦY LỰC" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -5019,7 +5019,7 @@
 
                                     <Border Background="#FF9100" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="1-CLICK PICK" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                     </Border>
 
@@ -5094,7 +5094,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="📐 TIỀN XỬ LÝ MẶT BẰNG AI" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentCyan}"/>
                                 <Border Background="#FF00E676" CornerRadius="3" Padding="4,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="CHUẨN HÓA 7 BƯỚC" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="CHUẨN HÓA 7 BƯỚC" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                 </Border>
                             </StackPanel>
                         </DockPanel>
@@ -5105,7 +5105,7 @@
                                 <DockPanel HorizontalAlignment="Stretch">
                                     <TextBlock Text="🎯 CÔNG CỤ CHUẨN HÓA MẶT BẰNG" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource AccentCyan}"/>
                                     <Border Background="#FF00E676" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="8,0,0,0">
-                                        <TextBlock Text="7 BƯỚC" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="7 BƯỚC" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                     </Border>
                                 </DockPanel>
                             </Expander.Header>
@@ -5115,7 +5115,7 @@
 
                                 <Button x:Name="btnOpenLayoutProcessorDialog" Content="🚀 MỞ CỬA SỔ TIỀN XỬ LÝ MẶT BẰNG" 
                                         Style="{StaticResource PrimaryCyanButtonStyle}" Click="BtnOpenLayoutProcessorDialog_Click" 
-                                        Background="#00E5FF" Foreground="#12161F"
+                                        Background="#00E5FF" Foreground="#000000"
                                         Padding="6,10" FontSize="11" FontWeight="Bold" Margin="0,0,0,6"
                                         ToolTip="Mở bảng điều khiển 7 bước: Quét khung mặt bằng, Ánh xạ layer, Kiểm toán nét nghi ngờ, Đóng gói block cửa, Rải text tự động"/>
                             </StackPanel>
@@ -5132,7 +5132,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="🧊 TIỆN ÍCH 3D &amp; KIỂM TRA MEP" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentCyan}"/>
                                 <Border Background="#FF9100" CornerRadius="3" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="3D STUDIO" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="3D STUDIO" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                 </Border>
                             </StackPanel>
                         </DockPanel>
@@ -5143,7 +5143,7 @@
                                 <DockPanel HorizontalAlignment="Stretch">
                                     <TextBlock Text="🧊 XEM 3D &amp; KIỂM TRA VA CHẠM 5 HỆ MEP" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource AccentCyan}"/>
                                     <Border Background="#00E676" CornerRadius="3" Padding="4,1" HorizontalAlignment="Right" Margin="6,0,0,0">
-                                        <TextBlock Text="60 FPS" FontSize="8" FontWeight="Bold" Foreground="#12161F"/>
+                                        <TextBlock Text="60 FPS" FontSize="8" FontWeight="Bold" Foreground="#000000"/>
                                     </Border>
                                 </DockPanel>
                             </Expander.Header>
@@ -5408,7 +5408,7 @@
                             <DockPanel HorizontalAlignment="Stretch">
                                 <TextBlock Text="⚡ THIẾT KẾ &amp; VẼ THANG MÁNG CÁP (TMC)" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentCyan}"/>
                                 <Border Background="#FF9100" CornerRadius="3" Padding="4,1" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
-                                    <TextBlock Text="DYNAMIC BLOCK" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="DYNAMIC BLOCK" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                 </Border>
                             </DockPanel>
 
@@ -5675,7 +5675,7 @@
 
                                 <Border Background="#00E676" CornerRadius="3" Padding="4,1" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
 
-                                    <TextBlock Text="SẴN SÀNG" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="SẴN SÀNG" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
 
                                 </Border>
 
@@ -5948,7 +5948,7 @@
                             <DockPanel HorizontalAlignment="Stretch">
                                 <TextBlock Text="🔌 THIẾT KẾ &amp; VẼ ỐNG ĐIỆN &amp; ỐNG THÉP (D16–D50)" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource AccentCyan}"/>
                                 <Border Background="#FF9100" CornerRadius="4" Padding="5,1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBlock Text="267 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="#12161F"/>
+                                    <TextBlock Text="267 BLOCKS" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
                                 </Border>
                             </DockPanel>
                         </Expander.Header>

@@ -9,15 +9,15 @@
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif" FontSize="12"
-        Background="#12161F" Foreground="#F8FAFC">
+        Background="#000000" Foreground="#F8FAFC">
 
     <Window.Resources>
         <!-- Dark Mode Color Palette (WCAG AAA) -->
-        <SolidColorBrush x:Key="BgPrimary" Color="#12161F"/>
-        <SolidColorBrush x:Key="BgSurface" Color="#1E2433"/>
-        <SolidColorBrush x:Key="BgSubCard" Color="#161B26"/>
+        <SolidColorBrush x:Key="BgPrimary" Color="#000000"/>
+        <SolidColorBrush x:Key="BgSurface" Color="#0D1117"/>
+        <SolidColorBrush x:Key="BgSubCard" Color="#0D1117"/>
         <SolidColorBrush x:Key="BgHover" Color="#2A3246"/>
-        <SolidColorBrush x:Key="BorderDivider" Color="#333D54"/>
+        <SolidColorBrush x:Key="BorderDivider" Color="#263044"/>
         <SolidColorBrush x:Key="AccentCyan" Color="#00E5FF"/>
         <SolidColorBrush x:Key="AccentAmber" Color="#FF9100"/>
         <SolidColorBrush x:Key="TextPrimary" Color="#F8FAFC"/>
@@ -28,18 +28,18 @@
 
         <!-- Style Card -->
         <Style x:Key="DialogCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#1E2433" />
+            <Setter Property="Background" Value="#0D1117" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Padding" Value="10" />
             <Setter Property="Margin" Value="0,0,0,10" />
-            <Setter Property="BorderBrush" Value="#333D54" />
+            <Setter Property="BorderBrush" Value="#263044" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
 
         <!-- Style Primary Button -->
         <Style x:Key="PrimaryCyanBtnStyle" TargetType="Button">
             <Setter Property="Background" Value="#00E5FF" />
-            <Setter Property="Foreground" Value="#12161F" />
+            <Setter Property="Foreground" Value="#000000" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Padding" Value="12,6" />
@@ -63,12 +63,12 @@
 
         <!-- Style Dark Button -->
         <Style x:Key="DarkBtnStyle" TargetType="Button">
-            <Setter Property="Background" Value="#161B26" />
+            <Setter Property="Background" Value="#0D1117" />
             <Setter Property="Foreground" Value="#F8FAFC" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Padding" Value="10,6" />
-            <Setter Property="BorderBrush" Value="#333D54" />
+            <Setter Property="BorderBrush" Value="#263044" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -92,7 +92,7 @@
         <!-- Style Amber Button -->
         <Style x:Key="AmberBtnStyle" TargetType="Button">
             <Setter Property="Background" Value="#FF9100" />
-            <Setter Property="Foreground" Value="#12161F" />
+            <Setter Property="Foreground" Value="#000000" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Padding" Value="12,6" />
@@ -122,7 +122,7 @@
                     <ColumnDefinition Width="22" />
                 </Grid.ColumnDefinitions>
                 <Border x:Name="Border" Grid.ColumnSpan="2" CornerRadius="5"
-                        Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.2" />
+                        Background="#0D1117" BorderBrush="#263044" BorderThickness="1.2" />
                 <Path x:Name="Arrow" Grid.Column="1" Fill="#00E5FF" HorizontalAlignment="Center" VerticalAlignment="Center"
                       Data="M 0 0 L 4 4 L 8 0 Z" />
             </Grid>
@@ -140,7 +140,7 @@
 
         <Style x:Key="DarkComboBoxItem" TargetType="ComboBoxItem">
             <Setter Property="Foreground" Value="#F8FAFC" />
-            <Setter Property="Background" Value="#1E2433" />
+            <Setter Property="Background" Value="#0D1117" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="8,6" />
@@ -189,7 +189,7 @@
                             <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" 
                                    AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
                                 <Grid Name="DropDown" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="220" Margin="0,3,0,0">
-                                    <Border Name="DropDownBorder" Background="#1E2433" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="5">
+                                    <Border Name="DropDownBorder" Background="#0D1117" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="5">
                                         <ScrollViewer Margin="2" SnapsToDevicePixels="True">
                                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                                         </ScrollViewer>
@@ -209,7 +209,7 @@
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="0,0,1,1"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -217,7 +217,7 @@
 
         <Style x:Key="DarkDataGridCellStyle" TargetType="DataGridCell">
             <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="0,0,1,0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Padding" Value="6,4"/>
@@ -241,12 +241,12 @@
 
         <!-- Dark Mode TabItem Style (Pinned Non-Jumping Tabs) -->
         <Style TargetType="TabItem">
-            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Padding" Value="14,6"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -277,7 +277,7 @@
         <!-- Custom TabControl Style replacing native TabPanel with WrapPanel (100% Pinned, Zero Jumping) -->
         <Style TargetType="TabControl">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -317,7 +317,7 @@
                 <TextBlock Text=" | TIỀN XỬ LÝ &amp; CHUẨN HÓA MẶT BẰNG KIẾN TRÚC" FontWeight="SemiBold" FontSize="13" Foreground="#F8FAFC" Margin="4,0,0,0"/>
             </StackPanel>
             <Border Background="#FF00E676" CornerRadius="4" Padding="6,2" HorizontalAlignment="Right">
-                <TextBlock Text="CHỈ HUY TRƯỞNG MULTI-AGENT" FontSize="9" FontWeight="Bold" Foreground="#12161F"/>
+                <TextBlock Text="CHỈ HUY TRƯỞNG MULTI-AGENT" FontSize="9" FontWeight="Bold" Foreground="#000000"/>
             </Border>
         </DockPanel>
 
@@ -350,10 +350,10 @@
         </Border>
 
         <!-- 3. TABS: ÁNH XẠ LAYER & KIỂM TOÁN NGHI NGỜ (TÍNH NĂNG 1, 2, 5) -->
-        <TabControl x:Name="mainTabControl" Grid.Row="2" Background="Transparent" BorderBrush="#333D54" Margin="0,0,0,10" VerticalAlignment="Stretch">
+        <TabControl x:Name="mainTabControl" Grid.Row="2" Background="Transparent" BorderBrush="#263044" Margin="0,0,0,10" VerticalAlignment="Stretch">
             <!-- TAB 1: BẢNG LỰA CHỌN & ÁNH XẠ LAYER -->
             <TabItem Header="📋 ÁNH XẠ LAYER (TÍNH NĂNG 1 &amp; 2)">
-                <Grid Background="#161B26" Margin="0,0,0,0" VerticalAlignment="Stretch">
+                <Grid Background="#0D1117" Margin="0,0,0,0" VerticalAlignment="Stretch">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -408,8 +408,8 @@
 
                     <!-- DataGrid Ánh Xạ Layer -->
                     <DataGrid Grid.Row="1" x:Name="dgLayerMapping" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="250"
-                              Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54" RowBackground="#161B26" 
-                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333D54"
+                              Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044" RowBackground="#0D1117" 
+                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#263044"
                               ColumnHeaderStyle="{StaticResource DarkDataGridColumnHeaderStyle}"
                               CellStyle="{StaticResource DarkDataGridCellStyle}"
                               RowStyle="{StaticResource DarkDataGridRowStyle}"
@@ -458,7 +458,7 @@
                             </DockPanel>
 
                             <!-- Cột Trái: Canvas Vector Preview Nền Đen CAD -->
-                            <Border Grid.Row="1" Grid.Column="0" Background="#0A0D14" BorderBrush="#333D54" BorderThickness="1.2" CornerRadius="6" 
+                            <Border Grid.Row="1" Grid.Column="0" Background="#0A0D14" BorderBrush="#263044" BorderThickness="1.2" CornerRadius="6" 
                                     MinHeight="180" Margin="0,0,10,0" ClipToBounds="True">
                                 <Grid>
                                     <Canvas x:Name="cvsLiveSelectionPreview" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="Cross">
@@ -499,7 +499,7 @@
                                 </Grid>
 
                                 <!-- Khối Chẩn Đoán AI Tức Thời -->
-                                <Border Background="#161B26" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
+                                <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="🤖 AI Chẩn đoán:" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center"/>
@@ -546,7 +546,7 @@
 
             <!-- TAB 2: PREVIEW & KIỂM TOÁN ĐỐI TƯỢNG NGHI NGỜ -->
             <TabItem Header="🔍 PREVIEW &amp; KIỂM TOÁN (TÍNH NĂNG 5)">
-                <Grid Background="#161B26" Margin="0,0,0,0" VerticalAlignment="Top">
+                <Grid Background="#0D1117" Margin="0,0,0,0" VerticalAlignment="Top">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -573,7 +573,7 @@
                         </DockPanel>
 
                         <!-- Hàng 2: Thanh công cụ đổi Layer tùy ý theo ý muốn của kỹ sư -->
-                        <Border Grid.Row="1" Background="#1E2433" CornerRadius="6" Padding="6,4" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Row="1" Background="#0D1117" CornerRadius="6" Padding="6,4" BorderBrush="#263044" BorderThickness="1">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="btnSelectAllSuspicious" Content="☑ Chọn / Bỏ Chọn Tất Cả" Style="{StaticResource DarkBtnStyle}" Click="BtnSelectAllSuspicious_Click" Margin="0,0,10,0"/>
@@ -589,13 +589,13 @@
                         </Border>
 
                         <!-- Hàng 3: Thanh tiến trình quét + Hủy -->
-                        <Border x:Name="pnlScanProgress" Grid.Row="2" Visibility="Collapsed" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" BorderBrush="#00E5FF" BorderThickness="1">
+                        <Border x:Name="pnlScanProgress" Grid.Row="2" Visibility="Collapsed" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="0,6,0,0" BorderBrush="#00E5FF" BorderThickness="1">
                             <DockPanel>
                                 <Button x:Name="btnCancelScan" DockPanel.Dock="Right" Content="⛔ Hủy" Style="{StaticResource DarkBtnStyle}" Click="BtnCancelScan_Click" Margin="8,0,0,0" Padding="12,4"/>
                                 <TextBlock x:Name="txtScanElapsed" DockPanel.Dock="Right" Text="0.0 s" Foreground="#FFD54F" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0" FontFamily="JetBrains Mono, Cascadia Code, Consolas"/>
                                 <StackPanel>
                                     <TextBlock x:Name="txtScanProgressText" Text="Đang quét..." Foreground="#F8FAFC" FontSize="10.5" Margin="0,0,0,3"/>
-                                    <ProgressBar x:Name="pbScan" Minimum="0" Maximum="100" Height="8" Foreground="#00E5FF" Background="#12161F" BorderThickness="0"/>
+                                    <ProgressBar x:Name="pbScan" Minimum="0" Maximum="100" Height="8" Foreground="#00E5FF" Background="#000000" BorderThickness="0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -603,8 +603,8 @@
 
                     <!-- DataGrid Đối tượng nghi ngờ -->
                     <DataGrid Grid.Row="1" x:Name="dgSuspicious" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="450"
-                              Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54" RowBackground="#161B26" 
-                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333D54"
+                              Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044" RowBackground="#0D1117" 
+                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#263044"
                               ColumnHeaderStyle="{StaticResource DarkDataGridColumnHeaderStyle}"
                               CellStyle="{StaticResource DarkDataGridCellStyle}"
                               RowStyle="{StaticResource DarkDataGridRowStyle}"
@@ -632,7 +632,7 @@
             </TabItem>
             <!-- TAB 3: BAO PHÒNG BÁN TỰ ĐỘNG -->
             <TabItem x:Name="tabBaoPhong" Header="🎯 BAO BÁN TỰ ĐỘNG (PICK &amp; VÙNG CHỌN)">
-                <Grid Background="#161B26" Margin="0,0,0,0" VerticalAlignment="Top">
+                <Grid Background="#0D1117" Margin="0,0,0,0" VerticalAlignment="Top">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -641,7 +641,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Hàng 0: Phạm vi & Nút hành động Chỉ Huy Trưởng -->
-                    <Border Grid.Row="0" Background="#1E2433" CornerRadius="8" Padding="10" Margin="8,8,8,6" BorderBrush="#333D54" BorderThickness="1">
+                    <Border Grid.Row="0" Background="#0D1117" CornerRadius="8" Padding="10" Margin="8,8,8,6" BorderBrush="#263044" BorderThickness="1">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -693,7 +693,7 @@
                         </Grid.ColumnDefinitions>
 
                         <!-- Thẻ 1: Tổng số phòng -->
-                        <Border Grid.Column="0" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="0,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="0" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="0,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="TỔNG PHÒNG" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalRooms" Text="0 phòng" FontSize="14" FontWeight="Bold" Foreground="#00E5FF" Margin="0,2,0,0"/>
@@ -701,7 +701,7 @@
                         </Border>
 
                         <!-- Thẻ 2: Tổng diện tích S -->
-                        <Border Grid.Column="1" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="1" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="TỔNG DIỆN TÍCH S" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalArea" Text="0.00 m²" FontSize="14" FontWeight="Bold" Foreground="#00E676" Margin="0,2,0,0"/>
@@ -709,7 +709,7 @@
                         </Border>
 
                         <!-- Thẻ 3: Tổng chu vi P -->
-                        <Border Grid.Column="2" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="2" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="TỔNG CHU VI P" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalPerimeter" Text="0.00 m" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,2,0,0"/>
@@ -717,7 +717,7 @@
                         </Border>
 
                         <!-- Thẻ 4: Nhà WC (-50mm) -->
-                        <Border Grid.Column="3" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="3" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="NHÀ WC (SÀN ÂM)" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalWc" Text="0 WC (-50mm)" FontSize="14" FontWeight="Bold" Foreground="#FF9100" Margin="0,2,0,0"/>
@@ -725,7 +725,7 @@
                         </Border>
 
                         <!-- Thẻ 5: Hộp KT độc lập -->
-                        <Border Grid.Column="4" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="4" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="HỘP KT RIÊNG BIỆT" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalHopKt" Text="0 Hộp KT" FontSize="14" FontWeight="Bold" Foreground="#FFD600" Margin="0,2,0,0"/>
@@ -733,7 +733,7 @@
                         </Border>
 
                         <!-- Thẻ 6: Ban công / Lô gia -->
-                        <Border Grid.Column="5" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,0,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="5" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,0,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="BAN CÔNG / LÔ GIA" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtKpiTotalBanCong" Text="0 Ban Công" FontSize="14" FontWeight="Bold" Foreground="#E040FB" Margin="0,2,0,0"/>
@@ -743,8 +743,8 @@
 
                     <!-- Hàng 2: DataGrid danh sách phòng -->
                     <DataGrid Grid.Row="2" x:Name="dgRoomResults" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="380"
-                              Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54" RowBackground="#161B26" 
-                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333D54"
+                              Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044" RowBackground="#0D1117" 
+                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#263044"
                               ColumnHeaderStyle="{StaticResource DarkDataGridColumnHeaderStyle}"
                               CellStyle="{StaticResource DarkDataGridCellStyle}"
                               RowStyle="{StaticResource DarkDataGridRowStyle}"
@@ -763,7 +763,7 @@
 
                     <!-- Hàng 3: Expander 9 Quy Tắc Cốt Lõi Tri Thức -->
                     <Expander Grid.Row="3" Header="📖 BỘ TRI THỨC 9 QUY TẮC CỐT LÕI BAO PHÒNG (CORE SPEC)" 
-                              Foreground="#94A3B8" Background="#1A202D" Margin="8,0,8,6" Padding="6" BorderBrush="#333D54" IsExpanded="False">
+                              Foreground="#94A3B8" Background="#1A202D" Margin="8,0,8,6" Padding="6" BorderBrush="#263044" IsExpanded="False">
                         <TextBlock TextWrapping="Wrap" Foreground="#CBD5E1" FontSize="11" LineHeight="16">
                             • QT 01: Bo 100% không gian khép kín; phòng không tên gán số phòng PH-xx.
                             • QT 02: Nhà WC luôn tách riêng là 1 phòng độc lập, bám mép trong tường.
@@ -781,7 +781,7 @@
                     <!-- TAB 4: XỬ LÝ BẰNG AI (CHỈ HUY TRƯỞNG MULTI-AGENT & BAO PHÒNG TỰ ĐỘNG) -->
             <!-- TAB 4: XỬ LÝ BẰNG AI (CHỈ HUY TRƯỞNG MULTI-AGENT & BAO PHÒNG TỰ ĐỘNG) -->
             <TabItem x:Name="tabAiProcessing" Header="🤖 XỬ LÝ BẰNG AI (CHỈ HUY TRƯỞNG)">
-                <Grid Background="#161B26" Margin="0,4,0,0" VerticalAlignment="Stretch">
+                <Grid Background="#0D1117" Margin="0,4,0,0" VerticalAlignment="Stretch">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -790,7 +790,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Hàng 0: Trung tâm điều phối AI -->
-                    <Border Grid.Row="0" Background="#1E2433" CornerRadius="8" Padding="12" Margin="8,8,8,6" BorderBrush="#00E5FF" BorderThickness="1">
+                    <Border Grid.Row="0" Background="#0D1117" CornerRadius="8" Padding="12" Margin="8,8,8,6" BorderBrush="#00E5FF" BorderThickness="1">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -841,42 +841,42 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="0,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="0" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="0,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="PHÒNG AI PHÁT HIỆN" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiRooms" Text="0 phòng" FontSize="14" FontWeight="Bold" Foreground="#00E5FF" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="1" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="1" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="TỔNG DIỆN TÍCH S" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiArea" Text="0.00 m²" FontSize="14" FontWeight="Bold" Foreground="#00E676" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="2" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="2" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="TỔNG CHU VI P" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiPerimeter" Text="0.00 m" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="3" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="3" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="NHÀ WC (SÀN ÂM)" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiWc" Text="0 WC (-50mm)" FontSize="14" FontWeight="Bold" Foreground="#FF9100" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="4" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="4" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,4,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="HỘP KT RIÊNG BIỆT" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiHopKt" Text="0 Hộp KT" FontSize="14" FontWeight="Bold" Foreground="#FFD600" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="5" Background="#1E2433" CornerRadius="6" Padding="8,6" Margin="2,0,0,0" BorderBrush="#333D54" BorderThickness="1">
+                        <Border Grid.Column="5" Background="#0D1117" CornerRadius="6" Padding="8,6" Margin="2,0,0,0" BorderBrush="#263044" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="BAN CÔNG / LÔ GIA" FontSize="9" Foreground="#94A3B8" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="txtAiKpiBanCong" Text="0 Ban Công" FontSize="14" FontWeight="Bold" Foreground="#E040FB" Margin="0,2,0,0"/>
@@ -886,8 +886,8 @@
 
                     <!-- Hàng 2: DataGrid danh sách phòng do AI bóc tách -->
                     <DataGrid Grid.Row="2" x:Name="dgAiRoomResults" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="200"
-                              Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54" RowBackground="#161B26" 
-                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333D54"
+                              Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044" RowBackground="#0D1117" 
+                              AlternatingRowBackground="#1A202D" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#263044"
                               ColumnHeaderStyle="{StaticResource DarkDataGridColumnHeaderStyle}"
                               CellStyle="{StaticResource DarkDataGridCellStyle}"
                               RowStyle="{StaticResource DarkDataGridRowStyle}"
@@ -930,7 +930,7 @@
                             </DockPanel>
 
                             <!-- Cột Trái: Canvas Vector Preview Nền Đen CAD -->
-                            <Border Grid.Row="1" Grid.Column="0" Background="#0A0D14" BorderBrush="#333D54" BorderThickness="1.2" CornerRadius="6" 
+                            <Border Grid.Row="1" Grid.Column="0" Background="#0A0D14" BorderBrush="#263044" BorderThickness="1.2" CornerRadius="6" 
                                     MinHeight="180" Margin="0,0,10,0" ClipToBounds="True">
                                 <Grid>
                                     <Canvas x:Name="cvsAiLiveSelectionPreview" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="Cross">
@@ -971,7 +971,7 @@
                                 </Grid>
 
                                 <!-- Khối Chẩn Đoán AI Tức Thời -->
-                                <Border Background="#161B26" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
+                                <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="🤖 AI Chẩn đoán:" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center"/>
@@ -1019,7 +1019,7 @@
             <!-- TAB 5: CẤU HÌNH NHÃN TEXT & SONG NGỮ -->
             <TabItem x:Name="tabTextConfig" Header="⚙️ CẤU HÌNH NHÃN TEXT &amp; SONG NGỮ">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Background="#161B26" Margin="12">
+                    <StackPanel Background="#0D1117" Margin="12">
                         <!-- GroupBox 1: Cỡ chữ hiển thị -->
                         <Border Style="{StaticResource DialogCardStyle}" Margin="0,0,0,12" Padding="14">
                             <StackPanel>
@@ -1037,7 +1037,7 @@
                                 </StackPanel>
 
                                 <!-- Bảng nhập cỡ chữ thủ công -->
-                                <Border x:Name="pnlManualTextHeight" Background="#1E2433" CornerRadius="6" Padding="12,10" BorderBrush="#333D54" BorderThickness="1" IsEnabled="False" Opacity="0.5">
+                                <Border x:Name="pnlManualTextHeight" Background="#0D1117" CornerRadius="6" Padding="12,10" BorderBrush="#263044" BorderThickness="1" IsEnabled="False" Opacity="0.5">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -1047,17 +1047,17 @@
 
                                         <StackPanel Grid.Column="0" Margin="0,0,8,0">
                                             <TextBlock Text="Phòng chính / Văn phòng (mm):" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,4"/>
-                                            <TextBox x:Name="txtHeightMainRoom" Text="200" Background="#161B26" Foreground="#00E5FF" BorderBrush="#333D54" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
+                                            <TextBox x:Name="txtHeightMainRoom" Text="200" Background="#0D1117" Foreground="#00E5FF" BorderBrush="#263044" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="1" Margin="4,0,4,0">
                                             <TextBlock Text="Nhà WC / Ban công / Lô gia (mm):" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,4"/>
-                                            <TextBox x:Name="txtHeightWcBalcony" Text="100" Background="#161B26" Foreground="#00E5FF" BorderBrush="#333D54" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
+                                            <TextBox x:Name="txtHeightWcBalcony" Text="100" Background="#0D1117" Foreground="#00E5FF" BorderBrush="#263044" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2" Margin="8,0,0,0">
                                             <TextBlock Text="Hộp Gen kỹ thuật (mm):" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,4"/>
-                                            <TextBox x:Name="txtHeightHopKt" Text="100" Background="#161B26" Foreground="#00E5FF" BorderBrush="#333D54" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
+                                            <TextBox x:Name="txtHeightHopKt" Text="100" Background="#0D1117" Foreground="#00E5FF" BorderBrush="#263044" Padding="6,4" FontWeight="Bold" TextChanged="TxtManualHeight_TextChanged"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -1089,7 +1089,7 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <Border Background="#1E2433" CornerRadius="6" Padding="12,10" BorderBrush="#333D54" BorderThickness="1">
+                                <Border Background="#0D1117" CornerRadius="6" Padding="12,10" BorderBrush="#263044" BorderThickness="1">
                                     <DockPanel LastChildFill="True">
                                         <TextBlock Text="💡 Mẫu hiển thị:" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Top" Margin="0,2,12,0" DockPanel.Dock="Left"/>
                                         <TextBlock x:Name="txtPreviewSampleText" Text="PHÒNG NGỦ&#x0a;S=24.50 m²" FontWeight="Bold" FontSize="11.5" Foreground="#00E676" LineHeight="18"/>

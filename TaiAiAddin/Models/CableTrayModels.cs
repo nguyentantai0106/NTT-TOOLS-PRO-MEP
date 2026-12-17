@@ -43,6 +43,13 @@ namespace TaiAiAddin.Models
         Square90 = 1  // Tê / Chữ Thập vuông góc 90°
     }
 
+    public enum TmcReducerAlign
+    {
+        Symmetric = 0, // Côn thu đồng tâm
+        Left = 1,      // Côn thu lệch trái (giữ thẳng mép trái +Y)
+        Right = 2      // Côn thu lệch phải (giữ thẳng mép phải -Y)
+    }
+
     public class CableTrayXDataInfo
     {
         public string HandleHex { get; set; }
@@ -67,6 +74,7 @@ namespace TaiAiAddin.Models
         public bool RequestRescan { get; set; }
         public bool UseOldElevation { get; set; }
         public CableTrayZOffsetKind Kind { get; set; }
+        public TmcRiserStyle RiserStyle { get; set; }
         public double Z1Mm { get; set; }
         public double Z2Mm { get; set; }
         public bool AutoTrimSegments { get; set; }

@@ -17,7 +17,10 @@ namespace TaiAiAddin.Views
         private readonly double _gapDistanceMm;
         private readonly bool _isBranchMode;
 
+        private static TmcRiserStyle _lastRiserStyle = TmcRiserStyle.Miter45;
+
         private CableTrayZOffsetKind _selectedKind = CableTrayZOffsetKind.Z45;
+        private TmcRiserStyle _selectedRiserStyle = _lastRiserStyle;
         private bool _useOldElevation = false;
         private bool _isLod400View = true;
         private bool _autoTrimSegments = true;
@@ -82,10 +85,19 @@ namespace TaiAiAddin.Views
             return fallback;
         }
 
+        private string GetRiserStyleLabelVi(TmcRiserStyle st)
+        {
+            if (st == TmcRiserStyle.Square90) return "Vuông 90°";
+            if (st == TmcRiserStyle.Curved) return "Bo tròn R150";
+            return "Vát 45°";
+        }
+
         private string GetNttBlockName(double dz)
         {
             string typeCode = _seg1.Type == CableTrayType.Ladder ? "Ladder" : (_seg1.Type == CableTrayType.Tray ? "Tray" : "Trunking");
-            string sizeSuffix = string.Format("{0:F0}x{1:F0}", _seg1.WidthMm, _seg1.HeightMm);
+            string rSuf = (_selectedRiserStyle == TmcRiserStyle.Square90) ? "_Sq"
+                : (_selectedRiserStyle == TmcRiserStyle.Curved ? "_R150" : "");
+            string sizeSuffix = string.Format("{0:F0}x{1:F0}{2}", _seg1.WidthMm, _seg1.HeightMm, rSuf);
             return string.Format("NTT_Elbow_{0}_{1}_{2} + NTT_Elbow_{3}_{1}_{2}",
                 dz <= 0 ? "Down" : "Up", typeCode, sizeSuffix, dz <= 0 ? "Up" : "Down");
         }
@@ -99,10 +111,9 @@ namespace TaiAiAddin.Views
             double dz = z2 - z1;
             double absDz = Math.Abs(dz);
             double collar = 100.0;
-            double rBend = 150.0;
             double reqLen = (_selectedKind == CableTrayZOffsetKind.Z45)
                 ? (absDz + 2.0 * collar)
-                : (2.0 * rBend + 2.0 * collar);
+                : (1.5 * (_seg1.HeightMm > 10.0 ? _seg1.HeightMm : 100.0) + 2.0 * collar);
 
             // Trạng thái thẳng hàng
             double maxAllowOffset = Math.Max(50.0, _seg1.WidthMm * 0.5);
@@ -134,12 +145,13 @@ namespace TaiAiAddin.Views
                 : (dz <= 0 ? "NTT_Z45_MANGCAP_DOWN" : "NTT_Z45_MANGCAP_UP");
             string blk90 = isLadder ? "NTT_Z90_THANGCAP" : "NTT_Z90_MANGCAP";
 
-            txtSubZ45.Text = blk45 + " • Vát 45° liền khối có nắp & lỗ bulông";
-            txtSubZ90.Text = blk90 + " • 2 Co đứng 90° vát góc 45° + đoạn đứng";
+            string styleLabel = GetRiserStyleLabelVi(_selectedRiserStyle);
+            txtSubZ45.Text = string.Format("{0} • Kiểu Co: {1} • Liền khối có nắp & lỗ bulông", blk45, styleLabel);
+            txtSubZ90.Text = string.Format("{0} • 2 Co đứng 90° ({1}) + đoạn đứng", blk90, styleLabel);
             if (txtSubUseOld != null)
             {
-                txtSubUseOld.Text = string.Format("Hút EL {0}{1:0.00}m từ máng hiện hữu • Đấu nối Tê/Chữ Thập phẳng 0mm (ELMODE=OLD)",
-                    z1 >= 0 ? "+" : "", z1 / 1000.0);
+                txtSubUseOld.Text = string.Format("Hút EL {0}{1:0}mm từ máng hiện hữu • Đấu nối Tê/Chữ Thập phẳng 0mm (ELMODE=OLD)",
+                    z1 >= 0 ? "+" : "", Math.Round(z1));
             }
 
             // Highlight card đang chọn
@@ -152,29 +164,38 @@ namespace TaiAiAddin.Views
             ApplyCardSelected(cardZ45, badgeZ45, txtBadgeZ45, is45);
             ApplyCardSelected(cardZ90, badgeZ90, txtBadgeZ90, is90);
 
+            // Highlight 3 nút chọn nhanh Kiểu góc Co (Pill buttons)
+            if (bdRiserStyleRow != null)
+            {
+                bdRiserStyleRow.Opacity = _useOldElevation ? 0.45 : 1.0;
+                ApplyRiserStylePill(btnStyleMiter45, _selectedRiserStyle == TmcRiserStyle.Miter45, "#00E5FF");
+                ApplyRiserStylePill(btnStyleSquare90, _selectedRiserStyle == TmcRiserStyle.Square90, "#FF9100");
+                ApplyRiserStylePill(btnStyleCurved, _selectedRiserStyle == TmcRiserStyle.Curved, "#00E676");
+            }
+
             if (_useOldElevation)
             {
                 txtSelectedTitle.Text = "Hút & Dùng Cao Độ Cũ (Đồng mức)";
-                txtSelectedBlock.Text = string.Format("Đồng bộ EL = {0}{1:0.00}m • Đấu nối Tê / Chữ Thập phẳng",
-                    z1 >= 0 ? "+" : "", z1 / 1000.0);
-                btnInsert.Content = string.Format("💧 Hút EL Cũ ({0}{1:0.00}m) & Đấu Nối Phẳng [Enter]",
-                    z1 >= 0 ? "+" : "", z1 / 1000.0);
+                txtSelectedBlock.Text = string.Format("Đồng bộ EL = {0}{1:0}mm • Đấu nối Tê / Chữ Thập phẳng",
+                    z1 >= 0 ? "+" : "", Math.Round(z1));
+                btnInsert.Content = string.Format("💧 Hút EL Cũ ({0}{1:0}mm) & Đấu Nối Phẳng [Enter]",
+                    z1 >= 0 ? "+" : "", Math.Round(z1));
             }
             else
             {
-                txtSelectedTitle.Text = is45 ? "Phụ kiện Chữ Z Góc 45°" : "Phụ kiện Chữ Z Góc 90°";
+                txtSelectedTitle.Text = (is45 ? "Phụ kiện Chữ Z Góc 45°" : "Phụ kiện Chữ Z Góc 90°") + " • " + styleLabel;
                 txtSelectedBlock.Text = "Block: " + GetNttBlockName(dz);
                 if (_isBranchMode)
                 {
                     btnInsert.Content = is45
-                        ? string.Format("⚡ Đấu Nối & Chèn Chữ Z 45° ({0:0.00}m → {1:0.00}m) [Enter]", z1 / 1000.0, z2 / 1000.0)
-                        : string.Format("⚡ Đấu Nối & Chèn Chữ Z 90° ({0:0.00}m → {1:0.00}m) [Enter]", z1 / 1000.0, z2 / 1000.0);
+                        ? string.Format("⚡ Đấu Nối & Chèn Z 45° [{0}] ({1}{2:0}mm → {3}{4:0}mm) [Enter]", styleLabel, z1 >= 0 ? "+" : "", Math.Round(z1), z2 >= 0 ? "+" : "", Math.Round(z2))
+                        : string.Format("⚡ Đấu Nối & Chèn Z 90° [{0}] ({1}{2:0}mm → {3}{4:0}mm) [Enter]", styleLabel, z1 >= 0 ? "+" : "", Math.Round(z1), z2 >= 0 ? "+" : "", Math.Round(z2));
                 }
                 else
                 {
                     btnInsert.Content = is45
-                        ? "⚡ Chèn Phụ Kiện Z 45° Vào CAD [Enter]"
-                        : "⚡ Chèn Phụ Kiện Z 90° Vào CAD [Enter]";
+                        ? string.Format("⚡ Chèn Phụ Kiện Z 45° [{0}] Vào CAD [Enter]", styleLabel)
+                        : string.Format("⚡ Chèn Phụ Kiện Z 90° [{0}] Vào CAD [Enter]", styleLabel);
                 }
             }
 
@@ -195,19 +216,38 @@ namespace TaiAiAddin.Views
             }
 
             // Toggle 2D / LOD 400
-            btnView2D.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#161B26" : "#00E5FF"));
+            btnView2D.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#0D1117" : "#00E5FF"));
             btnView2D.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#94A3B8" : "#06080D"));
-            btnViewLod400.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#00E5FF" : "#161B26"));
+            btnViewLod400.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#00E5FF" : "#0D1117"));
             btnViewLod400.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isLod400View ? "#06080D" : "#94A3B8"));
             txtPreviewCaption.Text = _isLod400View ? "Mặt cắt đứng • LOD 400" : "Mặt bằng 2D • Block NTT";
 
             // Toggle Tự cắt nối / Giữ nguyên
-            btnTrimMode.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_autoTrimSegments ? "#00E5FF" : "#1E2433"));
+            btnTrimMode.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_autoTrimSegments ? "#00E5FF" : "#0D1117"));
             btnTrimMode.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_autoTrimSegments ? "#06080D" : "#CBD5E1"));
-            btnKeepMode.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(!_autoTrimSegments ? "#00E5FF" : "#1E2433"));
+            btnKeepMode.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(!_autoTrimSegments ? "#00E5FF" : "#0D1117"));
             btnKeepMode.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(!_autoTrimSegments ? "#06080D" : "#CBD5E1"));
 
             DrawPreview(z1, z2, dz, reqLen);
+        }
+
+        private static void ApplyRiserStylePill(Button btn, bool active, string accentHex)
+        {
+            if (btn == null) return;
+            if (active)
+            {
+                btn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#102631"));
+                btn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(accentHex));
+                btn.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(accentHex));
+                btn.FontWeight = FontWeights.Bold;
+            }
+            else
+            {
+                btn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
+                btn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
+                btn.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
+                btn.FontWeight = FontWeights.SemiBold;
+            }
         }
 
         private static void ApplyCardSelected(Border card, Border badge, TextBlock badgeText, bool selected)
@@ -226,8 +266,8 @@ namespace TaiAiAddin.Views
                 card.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#161C29"));
                 card.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#252D3D"));
                 card.BorderThickness = new Thickness(1);
-                badge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
-                badge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#333D54"));
+                badge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
+                badge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
                 badgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
             }
         }
@@ -385,23 +425,71 @@ namespace TaiAiAddin.Views
             }
             else
             {
-                // LOD 400 Z 90° (2 co đứng 90° vát góc 45° chamfered + đoạn đứng nối giữa)
+                // LOD 400 Z 90° theo đúng Kiểu góc Co đang chọn (Vát 45° / Vuông 90° / Bo tròn R150)
                 double midX = (x0 + x3) / 2.0;
                 double xColL = midX - h / 2.0;
                 double xColR = midX + h / 2.0;
-                double chamfer = Math.Min(13.0, h * 0.48);
+                double chamfer = (_selectedRiserStyle == TmcRiserStyle.Square90) ? 0.0 : Math.Min(13.0, h * 0.48);
 
-                if (dz <= 0)
+                if (_selectedRiserStyle == TmcRiserStyle.Curved)
                 {
+                    // Bo tròn cung Arc đồng tâm mượt cho Z 90°
+                    double rIn = Math.Min(18.0, Math.Max(8.0, Math.Abs(y2 - y1) * 0.25));
+                    double rOut = rIn + h;
+                    PathFigure pf = new PathFigure { IsClosed = true, IsFilled = true };
+                    if (dz <= 0)
+                    {
+                        pf.StartPoint = new Point(x0, y1);
+                        pf.Segments.Add(new LineSegment(new Point(xColR - rOut, y1), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColR, y1 + rOut), new Size(rOut, rOut), 0, false, SweepDirection.Clockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(xColR, y2 - rIn), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColR + rIn, y2), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(x3, y2), true));
+                        pf.Segments.Add(new LineSegment(new Point(x3, y2 + h), true));
+                        pf.Segments.Add(new LineSegment(new Point(xColL + rOut, y2 + h), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColL, y2 + h - rOut), new Size(rOut, rOut), 0, false, SweepDirection.Clockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(xColL, y1 + h + rIn), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColL - rIn, y1 + h), new Size(rIn, rIn), 0, false, SweepDirection.Counterclockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(x0, y1 + h), true));
+                    }
+                    else
+                    {
+                        pf.StartPoint = new Point(x0, y1 + h);
+                        pf.Segments.Add(new LineSegment(new Point(xColR - rOut, y1 + h), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColR, y1 + h - rOut), new Size(rOut, rOut), 0, false, SweepDirection.Counterclockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(xColR, y2 + h + rIn), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColR + rIn, y2 + h), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(x3, y2 + h), true));
+                        pf.Segments.Add(new LineSegment(new Point(x3, y2), true));
+                        pf.Segments.Add(new LineSegment(new Point(xColL + rOut, y2), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColL, y2 + rOut), new Size(rOut, rOut), 0, false, SweepDirection.Counterclockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(xColL, y1 - rIn), true));
+                        pf.Segments.Add(new ArcSegment(new Point(xColL - rIn, y1), new Size(rIn, rIn), 0, false, SweepDirection.Clockwise, true));
+                        pf.Segments.Add(new LineSegment(new Point(x0, y1), true));
+                    }
+                    PathGeometry pg = new PathGeometry();
+                    pg.Figures.Add(pf);
+                    System.Windows.Shapes.Path arcPath = new System.Windows.Shapes.Path
+                    {
+                        Data = pg,
+                        Fill = fitMetal,
+                        Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E676")),
+                        StrokeThickness = 1.4
+                    };
+                    previewCanvas.Children.Add(arcPath);
+                }
+                else if (dz <= 0)
+                {
+                    double inCh = (_selectedRiserStyle == TmcRiserStyle.Square90) ? 0.0 : 5.0;
                     // Co đứng trên
                     PointCollection topElbow = new PointCollection
                     {
                         new Point(x0, y1), new Point(xColR - chamfer, y1), new Point(xColR, y1 + chamfer),
                         new Point(xColR, y1 + h + chamfer), new Point(xColL, y1 + h + chamfer),
-                        new Point(xColL, y1 + h + 5), new Point(xColL - 5, y1 + h), new Point(x0, y1 + h)
+                        new Point(xColL, y1 + h + inCh), new Point(xColL - inCh, y1 + h), new Point(x0, y1 + h)
                     };
                     AddPolygon(topElbow, fitMetal, "#0E7490", 1.3);
-                    AddLine(xColR - chamfer, y1, xColL - 5, y1 + h, "#164E63", 0.9, null);
+                    if (chamfer > 0) AddLine(xColR - chamfer, y1, xColL - inCh, y1 + h, "#164E63", 0.9, null);
 
                     // Đoạn đứng giữa
                     double riserTop = y1 + h + chamfer;
@@ -411,22 +499,23 @@ namespace TaiAiAddin.Views
                     // Co đứng dưới
                     PointCollection botElbow = new PointCollection
                     {
-                        new Point(xColL, y2 - chamfer), new Point(xColR, y2 - chamfer), new Point(xColR, y2 - 5),
-                        new Point(xColR + 5, y2), new Point(x3, y2), new Point(x3, y2 + h),
+                        new Point(xColL, y2 - chamfer), new Point(xColR, y2 - chamfer), new Point(xColR, y2 - inCh),
+                        new Point(xColR + inCh, y2), new Point(x3, y2), new Point(x3, y2 + h),
                         new Point(xColL + chamfer, y2 + h), new Point(xColL, y2 + h - chamfer)
                     };
                     AddPolygon(botElbow, fitMetal, "#0E7490", 1.3);
-                    AddLine(xColL + chamfer, y2 + h, xColR + 5, y2, "#164E63", 0.9, null);
+                    if (chamfer > 0) AddLine(xColL + chamfer, y2 + h, xColR + inCh, y2, "#164E63", 0.9, null);
 
                     AddLine(xColL, y1 + h + chamfer, xColR, y1 + h + chamfer, "#0F172A", 1.5, null);
                     AddLine(xColL, y2 - chamfer, xColR, y2 - chamfer, "#0F172A", 1.5, null);
                 }
                 else
                 {
+                    double inCh = (_selectedRiserStyle == TmcRiserStyle.Square90) ? 0.0 : 5.0;
                     // Nâng cao độ (Z2 > Z1)
                     PointCollection botElbow = new PointCollection
                     {
-                        new Point(x0, y1), new Point(xColL - 5, y1), new Point(xColL, y1 - 5),
+                        new Point(x0, y1), new Point(xColL - inCh, y1), new Point(xColL, y1 - inCh),
                         new Point(xColL, y1 - chamfer), new Point(xColR, y1 - chamfer),
                         new Point(xColR, y1 + h - chamfer), new Point(xColR - chamfer, y1 + h), new Point(x0, y1 + h)
                     };
@@ -439,8 +528,8 @@ namespace TaiAiAddin.Views
                     PointCollection topElbow = new PointCollection
                     {
                         new Point(xColL, y2 + h + chamfer), new Point(xColL, y2 + chamfer), new Point(xColL + chamfer, y2),
-                        new Point(x3, y2), new Point(x3, y2 + h), new Point(xColR + 5, y2 + h),
-                        new Point(xColR, y2 + h + 5), new Point(xColR, y2 + h + chamfer)
+                        new Point(x3, y2), new Point(x3, y2 + h), new Point(xColR + inCh, y2 + h),
+                        new Point(xColR, y2 + h + inCh), new Point(xColR, y2 + h + chamfer)
                     };
                     AddPolygon(topElbow, fitMetal, "#0E7490", 1.3);
 
@@ -605,6 +694,30 @@ namespace TaiAiAddin.Views
             RefreshUiAndPreview();
         }
 
+        private void BtnStyleMiter45_Click(object sender, RoutedEventArgs e)
+        {
+            _useOldElevation = false;
+            _selectedRiserStyle = TmcRiserStyle.Miter45;
+            _lastRiserStyle = _selectedRiserStyle;
+            RefreshUiAndPreview();
+        }
+
+        private void BtnStyleSquare90_Click(object sender, RoutedEventArgs e)
+        {
+            _useOldElevation = false;
+            _selectedRiserStyle = TmcRiserStyle.Square90;
+            _lastRiserStyle = _selectedRiserStyle;
+            RefreshUiAndPreview();
+        }
+
+        private void BtnStyleCurved_Click(object sender, RoutedEventArgs e)
+        {
+            _useOldElevation = false;
+            _selectedRiserStyle = TmcRiserStyle.Curved;
+            _lastRiserStyle = _selectedRiserStyle;
+            RefreshUiAndPreview();
+        }
+
         private void BtnView2D_Click(object sender, RoutedEventArgs e)
         {
             _isLod400View = false;
@@ -666,12 +779,14 @@ namespace TaiAiAddin.Views
                 return;
             }
 
+            _lastRiserStyle = _selectedRiserStyle;
             Result = new CableTrayZOffsetDialogResult
             {
                 Confirmed = true,
                 RequestRescan = false,
                 UseOldElevation = _useOldElevation,
                 Kind = _selectedKind,
+                RiserStyle = _selectedRiserStyle,
                 Z1Mm = z1,
                 Z2Mm = z2,
                 AutoTrimSegments = _autoTrimSegments,

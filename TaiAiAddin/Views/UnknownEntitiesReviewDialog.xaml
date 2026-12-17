@@ -4,14 +4,14 @@
         Title="NTT TOOLS | BÁO CÁO ĐỐI TƯỢNG MỚI NGOÀI VÙNG TRI THỨC"
         Height="580" Width="920"
         WindowStartupLocation="CenterOwner"
-        Background="#12161F"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI">
     <Window.Resources>
         <Style x:Key="CardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12"/>
         </Style>
@@ -63,7 +63,7 @@
                                Text="Chưa có đối tượng nào bị đổi layer. Vui lòng kiểm tra các đối tượng mới dưới đây trước khi xác nhận chuẩn hóa."
                                FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
-                <Border Grid.Column="1" Background="#12161F" CornerRadius="6" Padding="10,6" VerticalAlignment="Center" BorderBrush="#333D54" BorderThickness="1">
+                <Border Grid.Column="1" Background="#000000" CornerRadius="6" Padding="10,6" VerticalAlignment="Center" BorderBrush="#263044" BorderThickness="1">
                     <StackPanel>
                         <TextBlock x:Name="txtKnownBadge" Text="Đã khớp tri thức: 0" FontSize="11.5" FontWeight="SemiBold" Foreground="#00E676" FontFamily="Consolas"/>
                         <TextBlock x:Name="txtUnknownBadge" Text="Ngoài tri thức: 0" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFD600" FontFamily="Consolas" Margin="0,2,0,0"/>
@@ -81,15 +81,15 @@
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
                 <Button Content="☑️ Tích Chọn Tất Cả" Click="BtnSelectAll_Click" Style="{StaticResource ActionBtnStyle}"
-                        Background="#2A3246" BorderBrush="#333D54" Margin="0,0,8,0"/>
+                        Background="#2A3246" BorderBrush="#263044" Margin="0,0,8,0"/>
                 <Button Content="⬜ Bỏ Tích Tất Cả" Click="BtnUnselectAll_Click" Style="{StaticResource ActionBtnStyle}"
-                        Background="#1E2433" BorderBrush="#333D54" Margin="0,0,8,0"/>
+                        Background="#0D1117" BorderBrush="#263044" Margin="0,0,8,0"/>
                 <Button Content="🔍 Zoom Tới Đối Tượng Đang Chọn" Click="BtnZoomSelected_Click" Style="{StaticResource ActionBtnStyle}"
-                        Background="#1E2433" BorderBrush="#00E5FF" Foreground="#00E5FF"/>
+                        Background="#0D1117" BorderBrush="#00E5FF" Foreground="#00E5FF"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <TextBlock Text="Gán nhanh cho dòng đã tích:" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,8,0"/>
-                <ComboBox x:Name="cboBatchAssign" Width="150" Background="#1E2433" Foreground="#00E5FF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox x:Name="cboBatchAssign" Width="150" Background="#0D1117" Foreground="#00E5FF" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Button Content="Gán Nhãn" Click="BtnBatchAssign_Click" Style="{StaticResource ActionBtnStyle}"
                         Background="#2A3246" BorderBrush="#00E5FF" Foreground="#00E5FF"/>
             </StackPanel>
@@ -98,10 +98,10 @@
         <!-- Bảng Danh Sách Đối Tượng Ngoài Tri Thức -->
         <DataGrid x:Name="dgUnknownItems" Grid.Row="2"
                   AutoGenerateColumns="False" CanUserAddRows="False"
-                  Background="#12161F" Foreground="#F8FAFC"
-                  RowBackground="#1E2433" AlternatingRowBackground="#181D2B"
-                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#333D54"
-                  HeadersVisibility="Column" BorderBrush="#333D54" BorderThickness="1"
+                  Background="#000000" Foreground="#F8FAFC"
+                  RowBackground="#0D1117" AlternatingRowBackground="#181D2B"
+                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#263044"
+                  HeadersVisibility="Column" BorderBrush="#263044" BorderThickness="1"
                   SelectionMode="Single" SelectionChanged="DgUnknownItems_SelectionChanged"
                   MouseDoubleClick="DgUnknownItems_MouseDoubleClick">
             <DataGrid.ColumnHeaderStyle>
@@ -111,7 +111,7 @@
                     <Setter Property="FontWeight" Value="Bold"/>
                     <Setter Property="FontSize" Value="11.5"/>
                     <Setter Property="Padding" Value="8,7"/>
-                    <Setter Property="BorderBrush" Value="#333D54"/>
+                    <Setter Property="BorderBrush" Value="#263044"/>
                     <Setter Property="BorderThickness" Value="0,0,1,1"/>
                 </Style>
             </DataGrid.ColumnHeaderStyle>
@@ -125,7 +125,7 @@
                         <DataTemplate>
                             <ComboBox ItemsSource="{Binding AvailableTargetLayers}"
                                       SelectedItem="{Binding SuggestedLayer, UpdateSourceTrigger=PropertyChanged}"
-                                      Background="#12161F" Foreground="#00E5FF" BorderBrush="#333D54" FontWeight="SemiBold"/>
+                                      Background="#000000" Foreground="#00E5FF" BorderBrush="#263044" FontWeight="SemiBold"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -144,9 +144,9 @@
                     Style="{StaticResource ActionBtnStyle}" Background="#252D3D" BorderBrush="#FF5252" Foreground="#FF5252"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button Content="⚡ Chỉ Đổi Phần Đã Biết (Bỏ Qua Mục Lạ)" Click="BtnApplyKnownOnly_Click"
-                        Style="{StaticResource ActionBtnStyle}" Background="#1E2433" BorderBrush="#00E676" Foreground="#00E676" Margin="0,0,10,0"/>
+                        Style="{StaticResource ActionBtnStyle}" Background="#0D1117" BorderBrush="#00E676" Foreground="#00E676" Margin="0,0,10,0"/>
                 <Button Content="✅ Xác Nhận Chuẩn Hóa (Cả Mục Đã Tích)" Click="BtnConfirmAllSelected_Click"
-                        Style="{StaticResource ActionBtnStyle}" Background="#FF9100" BorderBrush="#FF9100" Foreground="#12161F"/>
+                        Style="{StaticResource ActionBtnStyle}" Background="#FF9100" BorderBrush="#FF9100" Foreground="#000000"/>
             </StackPanel>
         </Grid>
     </Grid>

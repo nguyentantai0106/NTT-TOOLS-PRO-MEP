@@ -86,8 +86,8 @@ namespace TaiAiAddin.Views
             Brush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#133447"));
             Brush activeBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
             Brush activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
-            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
-            Brush normalBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#333D54"));
+            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
+            Brush normalBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
             Brush normalFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
 
             foreach (UIElement child in pnlCategoryChips.Children)
@@ -173,7 +173,7 @@ namespace TaiAiAddin.Views
             b.FontSize = 10.5;
             b.Padding = new Thickness(8, 3, 8, 3);
             b.Tag = subKey;
-            b.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSel ? "#253047" : "#161B26"));
+            b.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSel ? "#253047" : "#0D1117"));
             b.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSel ? "#FF9100" : "#2D364A"));
             b.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSel ? "#FF9100" : "#94A3B8"));
             b.Click += delegate(object s, RoutedEventArgs ev)
@@ -396,6 +396,10 @@ namespace TaiAiAddin.Views
             if (parts == null || parts.Count == 0)
             {
                 parts = PlumbingService.BuildLod400PreviewPartsByBlockName(item.BlockName);
+            }
+            if (parts == null || parts.Count == 0)
+            {
+                parts = SolarBlockLibraryService.BuildLod450PreviewPartsByBlockName(item.BlockName);
             }
             if (parts == null || parts.Count == 0)
             {
@@ -870,7 +874,7 @@ namespace TaiAiAddin.Views
             _isWallMounted = string.Equals(btn.Tag.ToString(), "WALL", StringComparison.OrdinalIgnoreCase);
             SolidColorBrush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
             SolidColorBrush activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B1120"));
-            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
+            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
             SolidColorBrush idleFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
             if (btnMountFlat != null)
             {
@@ -916,7 +920,7 @@ namespace TaiAiAddin.Views
             double[] degs = new double[] { 0.0, 90.0, 180.0, 270.0 };
             SolidColorBrush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
             SolidColorBrush activeFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B1120"));
-            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
+            SolidColorBrush idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
             SolidColorBrush idleFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
             for (int i = 0; i < btns.Length; i++)
             {

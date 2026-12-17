@@ -5,14 +5,14 @@
         Width="740" Height="515"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
-        Background="#12161F"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI">
     <Window.Resources>
         <Style x:Key="DarkBox" TargetType="TextBox">
             <Setter Property="Background" Value="#0F172A"/>
             <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="6,4"/>
             <Setter Property="FontFamily" Value="Consolas"/>
@@ -42,7 +42,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+        <Border Grid.Row="0" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
             <DockPanel>
                 <TextBlock x:Name="txtFcuHeader" Text="FCU / Dàn lạnh giấu trần" FontSize="14" FontWeight="Bold" Foreground="#00E5FF"/>
                 <TextBlock x:Name="txtFcuSub" Text="Đồng bộ 2D Shopdrawing + BIM 3D LOD 400" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -60,7 +60,7 @@
             <!-- Left Config Cards -->
             <StackPanel Grid.Column="0">
                 <!-- 1. Kiểu đầu cấp & Canh lề -->
-                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
                     <StackPanel>
                         <TextBlock Text="1. KIỂU KẾT NỐI ĐẦU CẤP (SAD)" FontSize="11" FontWeight="Bold" Foreground="#00E5FF" Margin="0,0,0,6"/>
                         <WrapPanel Margin="0,0,0,6">
@@ -78,7 +78,7 @@
                 </Border>
 
                 <!-- 2. Kích thước & Cao độ -->
-                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -114,7 +114,7 @@
                 </Border>
 
                 <!-- 3. Phụ kiện Canvas & Box hồi -->
-                <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10,8">
                     <StackPanel>
                         <TextBlock Text="3. KHỚP NỐI MỀM CANVAS &amp; BOX GIÓ HỒI PHÍA SAU" FontSize="11" FontWeight="Bold" Foreground="#FF9100" Margin="0,0,0,6"/>
                         <DockPanel Margin="0,0,0,6">
@@ -135,7 +135,7 @@
             </StackPanel>
 
             <!-- Right Live Preview Canvas -->
-            <Border Grid.Column="2" Background="#0F172A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="8">
+            <Border Grid.Column="2" Background="#0F172A" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -154,7 +154,7 @@
             <TextBlock Text="Enter: Chấp nhận &amp; kéo ống VOG | ESC: Hủy" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="Hủy (ESC)" Width="92" Height="32" Margin="0,0,8,0"
-                        Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54"
+                        Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044"
                         IsCancel="True" Click="BtnCancel_Click" Cursor="Hand"/>
                 <Button Content="✓ Xác nhận &amp; Vẽ (Enter)" Width="165" Height="32"
                         Background="#00E5FF" Foreground="#0F172A" FontWeight="Bold" BorderThickness="0"

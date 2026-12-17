@@ -999,9 +999,9 @@ namespace TaiAiAddin.Views
             _isXray = !_isXray;
             btnToggleXray.Background = _isXray
                 ? new SolidColorBrush(Color.FromRgb(0, 229, 255))
-                : new SolidColorBrush(Color.FromRgb(30, 36, 51));
+                : new SolidColorBrush(Color.FromRgb(13, 17, 23));
             btnToggleXray.Foreground = _isXray
-                ? new SolidColorBrush(Color.FromRgb(18, 22, 31))
+                ? new SolidColorBrush(Color.FromRgb(0, 0, 0))
                 : new SolidColorBrush(Color.FromRgb(248, 250, 252));
 
             if (_scene != null) RebuildFull3DScene(false);

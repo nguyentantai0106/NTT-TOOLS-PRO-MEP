@@ -4,14 +4,14 @@
         Title="NTT TOOLS — Tìm Kiếm &amp; Chèn Nhanh Block MEP"
         Width="780" Height="540" MinWidth="620" MinHeight="420"
         WindowStartupLocation="CenterScreen"
-        Background="#12161F" Foreground="#F8FAFC"
+        Background="#000000" Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
         KeyDown="Window_KeyDown" ShowInTaskbar="False">
     <Window.Resources>
         <Style x:Key="ChipButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="Foreground" Value="#94A3B8"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,4"/>
             <Setter Property="Margin" Value="0,0,6,6"/>
@@ -66,9 +66,9 @@
         </Style>
 
         <Style x:Key="SecondaryDarkButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="Foreground" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,6"/>
             <Setter Property="FontSize" Value="11"/>
@@ -116,7 +116,7 @@
             <TextBlock Grid.Column="0" Text="🔍 TÌM KIẾM &amp; CHÈN NHANH BLOCK" FontSize="13.5" FontWeight="Bold"
                        Foreground="#00E5FF" VerticalAlignment="Center"/>
 
-            <Border Grid.Column="1" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6"
+            <Border Grid.Column="1" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="6"
                     Padding="10,4" Margin="10,0,10,0" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <TextBlock x:Name="txtActiveContextBadge" Text="PHÂN HỆ: ỐNG ĐIỆN"
                            FontSize="11" FontWeight="Bold" Foreground="#FF9100"
@@ -147,7 +147,7 @@
         </StackPanel>
 
         <!-- 3. Ô TÌM KIẾM TỨC THÌ -->
-        <Border Grid.Row="3" Background="#1E2433" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="6" Padding="8,4" Margin="0,0,0,8">
+        <Border Grid.Row="3" Background="#0D1117" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="6" Padding="8,4" Margin="0,0,0,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -182,7 +182,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Cột trái: Danh sách Block -->
-            <Border Grid.Column="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="4">
+            <Border Grid.Column="0" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="4">
                 <ListBox x:Name="lstBlocks" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="LstBlocks_SelectionChanged"
@@ -227,7 +227,7 @@
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding DisplayName}"
                                            Foreground="#F8FAFC" FontSize="12" FontWeight="SemiBold"
                                            TextTrimming="CharacterEllipsis"/>
-                                <Border Grid.Row="0" Grid.Column="1" Background="#12161F" CornerRadius="4" Padding="5,1" Margin="6,0,0,0">
+                                <Border Grid.Row="0" Grid.Column="1" Background="#000000" CornerRadius="4" Padding="5,1" Margin="6,0,0,0">
                                     <TextBlock Text="{Binding CategoryBadge}" Foreground="#00E5FF" FontSize="9.5" FontWeight="SemiBold"/>
                                 </Border>
                                 <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding BlockName}"
@@ -241,7 +241,7 @@
             </Border>
 
             <!-- Cột phải: Xem trước Thumbnail DWG & Nút chèn -->
-            <Border Grid.Column="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+            <Border Grid.Column="2" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" MinHeight="185"/>
@@ -250,7 +250,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Khung Thumbnail 2D & Xem 3D Tương Tác -->
-                    <Border Grid.Row="0" Background="#0D111A" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="4"
+                    <Border Grid.Row="0" Background="#000000" BorderBrush="#263044" BorderThickness="1" CornerRadius="6" Padding="4"
                             MouseLeftButtonDown="Preview3D_MouseDown" MouseMove="Preview3D_MouseMove"
                             MouseLeftButtonUp="Preview3D_MouseUp" MouseWheel="Preview3D_MouseWheel">
                         <Grid ClipToBounds="True">
@@ -277,7 +277,7 @@
                             </StackPanel>
                             <!-- Nút chuyển nhanh chế độ 2D / 3D -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2"
-                                    Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="5" Padding="2">
+                                    Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="5" Padding="2">
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="btnMode2D" Content="📐 2D" Padding="6,2" FontSize="10" FontWeight="Bold"
                                             Background="#00E5FF" Foreground="#0B1120" BorderThickness="0" Cursor="Hand"
@@ -303,7 +303,7 @@
                                    Margin="0,6,0,0" TextWrapping="Wrap"/>
 
                         <!-- Tùy chọn Góc xoay nhanh & Cao độ EL khi chèn -->
-                        <Border Background="#12161F" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,8,0,0">
+                        <Border Background="#000000" BorderBrush="#263044" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,8,0,0">
                             <StackPanel>
                                 <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
@@ -313,16 +313,16 @@
                                     <TextBlock Text="Góc xoay:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
                                     <UniformGrid Grid.Column="1" Columns="4">
                                         <Button x:Name="btnRot0" Content="0°" Tag="0" Click="BtnRotPreset_Click"
-                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="Bold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
                                         <Button x:Name="btnRot90" Content="90°" Tag="90" Click="BtnRotPreset_Click"
-                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
                                         <Button x:Name="btnRot180" Content="180°" Tag="180" Click="BtnRotPreset_Click"
-                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Margin="0,0,3,0" Cursor="Hand"/>
                                         <Button x:Name="btnRot270" Content="270°" Tag="270" Click="BtnRotPreset_Click"
-                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="SemiBold" Padding="2,3" Cursor="Hand"/>
                                     </UniformGrid>
                                 </Grid>
@@ -334,10 +334,10 @@
                                     <TextBlock Text="Kiểu lắp:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
                                     <UniformGrid Grid.Column="1" Columns="2">
                                         <Button x:Name="btnMountFlat" Content="▬ Gắn trần" Tag="FLAT" Click="BtnMountPreset_Click"
-                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#00E5FF" Foreground="#0B1120" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="Bold" Padding="3,3" Margin="0,0,4,0" Cursor="Hand"/>
                                         <Button x:Name="btnMountWall" Content="▮ Gắn tường (Đứng)" Tag="WALL" Click="BtnMountPreset_Click"
-                                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                                                Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
                                                 FontSize="10.5" FontWeight="SemiBold" Padding="3,3" Cursor="Hand"/>
                                     </UniformGrid>
                                 </Grid>

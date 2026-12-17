@@ -36,13 +36,13 @@ namespace TaiAiAddin.Views
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
             Topmost = true;
-            Background = BrushFromHex("#12161F");
+            Background = BrushFromHex("#000000");
             Foreground = BrushFromHex("#F8FAFC");
             FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI, sans-serif");
 
             Border rootBorder = new Border();
-            rootBorder.Background = BrushFromHex("#12161F");
-            rootBorder.BorderBrush = BrushFromHex("#333D54");
+            rootBorder.Background = BrushFromHex("#000000");
+            rootBorder.BorderBrush = BrushFromHex("#263044");
             rootBorder.BorderThickness = new Thickness(1);
             rootBorder.Padding = new Thickness(16);
 
@@ -69,8 +69,8 @@ namespace TaiAiAddin.Views
 
             // Card nhập tên cụm
             Border cardInput = new Border();
-            cardInput.Background = BrushFromHex("#1E2433");
-            cardInput.BorderBrush = BrushFromHex("#333D54");
+            cardInput.Background = BrushFromHex("#0D1117");
+            cardInput.BorderBrush = BrushFromHex("#263044");
             cardInput.BorderThickness = new Thickness(1);
             cardInput.CornerRadius = new CornerRadius(8);
             cardInput.Padding = new Thickness(12);
@@ -91,10 +91,10 @@ namespace TaiAiAddin.Views
             _txtClusterName.FontFamily = new FontFamily("Cascadia Code, Consolas, Segoe UI");
             _txtClusterName.FontSize = 13;
             _txtClusterName.FontWeight = FontWeights.Bold;
-            _txtClusterName.Background = BrushFromHex("#12161F");
+            _txtClusterName.Background = BrushFromHex("#000000");
             _txtClusterName.Foreground = BrushFromHex("#00E5FF");
             _txtClusterName.CaretBrush = BrushFromHex("#00E5FF");
-            _txtClusterName.BorderBrush = BrushFromHex("#333D54");
+            _txtClusterName.BorderBrush = BrushFromHex("#263044");
             _txtClusterName.BorderThickness = new Thickness(1);
             _txtClusterName.Padding = new Thickness(8, 6, 8, 6);
             _txtClusterName.Margin = new Thickness(0, 0, 0, 8);
@@ -119,7 +119,7 @@ namespace TaiAiAddin.Views
             for (int i = 0; i < presets.Length; i++)
             {
                 string presetName = presets[i];
-                Button pill = CreateStyledButton(presetName, "#2A3246", "#F8FAFC", "#333D54", 11, FontWeights.SemiBold);
+                Button pill = CreateStyledButton(presetName, "#2A3246", "#F8FAFC", "#263044", 11, FontWeights.SemiBold);
                 pill.Padding = new Thickness(10, 4, 10, 4);
                 pill.Margin = new Thickness(0, 0, 6, 4);
                 pill.Click += (s, e) =>
@@ -167,7 +167,7 @@ namespace TaiAiAddin.Views
             // Các nút hành động
             Button btnDrawGuide = CreateStyledButton(
                 pickNameOnly ? "✓ Xác Nhận & Tiếp Tục Vẽ PL Mồi" : "✏️ Vẽ Đường PL Mồi Cho Cụm Này",
-                "#00E5FF", "#12161F", "#00E5FF", 12, FontWeights.Bold);
+                "#00E5FF", "#000000", "#00E5FF", 12, FontWeights.Bold);
             btnDrawGuide.Padding = new Thickness(12, 9, 12, 9);
             btnDrawGuide.Margin = new Thickness(0, 0, 0, 8);
             btnDrawGuide.Click += (s, e) => ConfirmAction(GasGuideDialogAction.DrawGuide);
@@ -177,7 +177,7 @@ namespace TaiAiAddin.Views
             {
                 Button btnRouteAll = CreateStyledButton(
                     "🚀 Vẽ Ống Gas Toàn Bản Vẽ Theo PL Mồi (Lệnh VG)",
-                    "#FF9100", "#12161F", "#FF9100", 12, FontWeights.Bold);
+                    "#FF9100", "#000000", "#FF9100", 12, FontWeights.Bold);
                 btnRouteAll.Padding = new Thickness(12, 9, 12, 9);
                 btnRouteAll.Margin = new Thickness(0, 0, 0, 8);
                 btnRouteAll.Click += (s, e) => ConfirmAction(GasGuideDialogAction.RouteAll);
@@ -185,14 +185,14 @@ namespace TaiAiAddin.Views
 
                 Button btnManual = CreateStyledButton(
                     "🎯 Chọn Thủ Công Đường PL Có Sẵn (Cách Cũ)",
-                    "#1E2433", "#F8FAFC", "#333D54", 11.5, FontWeights.SemiBold);
+                    "#0D1117", "#F8FAFC", "#263044", 11.5, FontWeights.SemiBold);
                 btnManual.Padding = new Thickness(12, 8, 12, 8);
                 btnManual.Margin = new Thickness(0, 0, 0, 8);
                 btnManual.Click += (s, e) => ConfirmAction(GasGuideDialogAction.ManualSelect);
                 root.Children.Add(btnManual);
             }
 
-            Button btnCancel = CreateStyledButton("Hủy (ESC)", "#12161F", "#94A3B8", "#333D54", 11, FontWeights.Normal);
+            Button btnCancel = CreateStyledButton("Hủy (ESC)", "#000000", "#94A3B8", "#263044", 11, FontWeights.Normal);
             btnCancel.Padding = new Thickness(10, 6, 10, 6);
             btnCancel.Click += (s, e) =>
             {

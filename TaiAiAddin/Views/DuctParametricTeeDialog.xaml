@@ -4,20 +4,20 @@
         Title="NTT TOOLS — Tạo &amp; Chỉnh Sửa Chạc Ba Ống Gió Độc Lập (VTE)"
         Width="780" Height="560" MinWidth="740" MinHeight="520"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResizeWithGrip"
-        Background="#12161F" Foreground="#F8FAFC"
+        Background="#000000" Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif">
     <Window.Resources>
         <Style x:Key="CardBorder" TargetType="Border">
-            <Setter Property="Background" Value="#1E2433"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="Background" Value="#0D1117"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="12"/>
         </Style>
         <Style x:Key="DarkTextBox" TargetType="TextBox">
-            <Setter Property="Background" Value="#12161F"/>
+            <Setter Property="Background" Value="#000000"/>
             <Setter Property="Foreground" Value="#00E5FF"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="6,4"/>
             <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
@@ -26,9 +26,9 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style x:Key="StyleChipBtn" TargetType="Button">
-            <Setter Property="Background" Value="#12161F"/>
+            <Setter Property="Background" Value="#000000"/>
             <Setter Property="Foreground" Value="#CBD5E1"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,7"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -54,9 +54,9 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style x:Key="GhostBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="Foreground" Value="#E2E8F0"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -127,7 +127,7 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Canh cao độ nhánh H:" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,3"/>
-                                <ComboBox x:Name="CboVertAlign" Height="28" Background="#12161F" Foreground="#0B1120" SelectionChanged="OnComboChanged">
+                                <ComboBox x:Name="CboVertAlign" Height="28" Background="#000000" Foreground="#0B1120" SelectionChanged="OnComboChanged">
                                     <ComboBoxItem Content="Đồng tâm H (Mặc định)" IsSelected="True"/>
                                     <ComboBoxItem Content="Canh bằng Đáy (BOP)"/>
                                     <ComboBoxItem Content="Canh bằng Đỉnh (TOP)"/>

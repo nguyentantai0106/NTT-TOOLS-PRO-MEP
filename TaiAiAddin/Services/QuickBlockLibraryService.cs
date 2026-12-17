@@ -526,6 +526,8 @@ namespace TaiAiAddin.Services
         public static bool HasEmbeddedDwgThumbnail(string dwgFilePath)
         {
             if (string.IsNullOrEmpty(dwgFilePath) || !File.Exists(dwgFilePath)) return false;
+            string sidecarPng = Path.ChangeExtension(dwgFilePath, ".png");
+            if (!string.IsNullOrEmpty(sidecarPng) && File.Exists(sidecarPng)) return true;
             byte[] bytes = ExtractDwgThumbnailBytes(dwgFilePath);
             return bytes != null && bytes.Length > 32;
         }
@@ -540,19 +542,43 @@ namespace TaiAiAddin.Services
             BitmapImage img = null;
             try
             {
-                byte[] imgBytes = ExtractDwgThumbnailBytes(dwgFilePath);
-                if (imgBytes != null && imgBytes.Length > 32)
+                // Ưu tiên ảnh PNG xem trước 2D+3D nằm cạnh file .dwg (VD: bộ 28 Block Solar LOD 450)
+                string sidecarPng = Path.ChangeExtension(dwgFilePath, ".png");
+                if (!string.IsNullOrEmpty(sidecarPng) && File.Exists(sidecarPng))
                 {
-                    using (MemoryStream ms = new MemoryStream(imgBytes))
+                    byte[] pngBytes = File.ReadAllBytes(sidecarPng);
+                    if (pngBytes != null && pngBytes.Length > 32)
                     {
-                        BitmapImage bmp = new BitmapImage();
-                        bmp.BeginInit();
-                        bmp.CacheOption = BitmapCacheOption.OnLoad;
-                        bmp.DecodePixelWidth = 220;
-                        bmp.StreamSource = ms;
-                        bmp.EndInit();
-                        bmp.Freeze();
-                        img = bmp;
+                        using (MemoryStream ms = new MemoryStream(pngBytes))
+                        {
+                            BitmapImage bmp = new BitmapImage();
+                            bmp.BeginInit();
+                            bmp.CacheOption = BitmapCacheOption.OnLoad;
+                            bmp.DecodePixelWidth = 360;
+                            bmp.StreamSource = ms;
+                            bmp.EndInit();
+                            bmp.Freeze();
+                            img = bmp;
+                        }
+                    }
+                }
+
+                if (img == null)
+                {
+                    byte[] imgBytes = ExtractDwgThumbnailBytes(dwgFilePath);
+                    if (imgBytes != null && imgBytes.Length > 32)
+                    {
+                        using (MemoryStream ms = new MemoryStream(imgBytes))
+                        {
+                            BitmapImage bmp = new BitmapImage();
+                            bmp.BeginInit();
+                            bmp.CacheOption = BitmapCacheOption.OnLoad;
+                            bmp.DecodePixelWidth = 220;
+                            bmp.StreamSource = ms;
+                            bmp.EndInit();
+                            bmp.Freeze();
+                            img = bmp;
+                        }
                     }
                 }
             }

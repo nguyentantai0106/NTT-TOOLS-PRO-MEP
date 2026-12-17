@@ -2823,7 +2823,7 @@ namespace TaiAiAddin.Services
 
             // --- 0B. ỐNG GIÓ, PHỤ KIỆN & THIẾT BỊ HVAC SMACNA (NTT_HVAC_DUCT / NTT-DUCT-* / NTT-3D-*) ---
             DuctMetadata ductMeta = DuctMetadata.ReadFromEntity(bref);
-            bool isHvacSmacnaBlock = ductMeta != null || bUpper.StartsWith("NTT-DUCT-") || bUpper.StartsWith("NTT-3D-");
+            bool isHvacSmacnaBlock = !bUpper.StartsWith("NTT-3D-SOLAR-") && (ductMeta != null || bUpper.StartsWith("NTT-DUCT-") || bUpper.StartsWith("NTT-3D-"));
             if (isHvacSmacnaBlock)
             {
                 if (bUpper.Contains("INSUL-BAND")) return results;
@@ -3105,45 +3105,61 @@ namespace TaiAiAddin.Services
                             double collar = Math.Min(100.0, horizLen * 0.25);
                             Point3d pC1 = pStart + uFwd * collar;
                             Point3d pC2 = pEnd - uFwd * collar;
-                            Vector3d slopeVec = new Vector3d(pC2.X - pC1.X, pC2.Y - pC1.Y, z2Mm - z1Mm);
-                            double slopeLen = slopeVec.Length;
-                            double slopeCollar = Math.Min(100.0, slopeLen * 0.30);
-
-                            if (slopeLen > slopeCollar * 2.0 + 25.0)
+                            bool isZ45Curved = bUpper.Contains("_R150") || bUpper.Contains("_CURVED");
+                            if (isZ45Curved)
                             {
-                                Vector3d sDir = slopeVec.GetNormal();
-                                Point3d pS1 = new Point3d(pC1.X + sDir.X * slopeCollar, pC1.Y + sDir.Y * slopeCollar, z1Mm + sDir.Z * slopeCollar);
-                                Point3d pS2 = new Point3d(pC2.X - sDir.X * slopeCollar, pC2.Y - sDir.Y * slopeCollar, z2Mm - sDir.Z * slopeCollar);
-
-                                // 1. Phụ kiện Co 45° đầu vào
-                                addPart(new List<Mep3DPoint> {
+                                List<Mep3DPoint> rawZ45 = new List<Mep3DPoint>
+                                {
                                     new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
                                     new Mep3DPoint(pC1.X, pC1.Y, z1Mm),
-                                    new Mep3DPoint(pS1.X, pS1.Y, pS1.Z)
-                                }, "Co nghiêng 45° (1) " + subType, z1Mm, pS1.Z, collar + slopeCollar);
-
-                                // 3. Đoạn thang/máng cáp nghiêng ở giữa
-                                double midSlopeLen = slopeLen - 2.0 * slopeCollar;
-                                addPart(new List<Mep3DPoint> {
-                                    new Mep3DPoint(pS1.X, pS1.Y, pS1.Z),
-                                    new Mep3DPoint(pS2.X, pS2.Y, pS2.Z)
-                                }, "Đoạn nghiêng 45° " + subType, pS1.Z, pS2.Z, midSlopeLen);
-
-                                // 2. Phụ kiện Co 45° đầu ra
-                                addPart(new List<Mep3DPoint> {
-                                    new Mep3DPoint(pS2.X, pS2.Y, pS2.Z),
                                     new Mep3DPoint(pC2.X, pC2.Y, z2Mm),
                                     new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm)
-                                }, "Co nghiêng 45° (2) " + subType, pS2.Z, z2Mm, collar + slopeCollar);
+                                };
+                                List<Mep3DPoint> smoothZ45 = Fillet3DPolyline(rawZ45, Math.Min(150.0, Math.Max(40.0, collar * 0.85)), 8);
+                                addPart(smoothZ45, "Phụ kiện Z 45° (Bo tròn) " + subType, z1Mm, z2Mm, horizLen + Math.Abs(z2Mm - z1Mm));
                             }
                             else
                             {
-                                addPart(new List<Mep3DPoint> {
-                                    new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
-                                    new Mep3DPoint(pC1.X, pC1.Y, z1Mm),
-                                    new Mep3DPoint(pC2.X, pC2.Y, z2Mm),
-                                    new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm)
-                                }, "Phụ kiện Z 45° " + subType, z1Mm, z2Mm, horizLen + Math.Abs(z2Mm - z1Mm));
+                                Vector3d slopeVec = new Vector3d(pC2.X - pC1.X, pC2.Y - pC1.Y, z2Mm - z1Mm);
+                                double slopeLen = slopeVec.Length;
+                                double slopeCollar = Math.Min(100.0, slopeLen * 0.30);
+
+                                if (slopeLen > slopeCollar * 2.0 + 25.0)
+                                {
+                                    Vector3d sDir = slopeVec.GetNormal();
+                                    Point3d pS1 = new Point3d(pC1.X + sDir.X * slopeCollar, pC1.Y + sDir.Y * slopeCollar, z1Mm + sDir.Z * slopeCollar);
+                                    Point3d pS2 = new Point3d(pC2.X - sDir.X * slopeCollar, pC2.Y - sDir.Y * slopeCollar, z2Mm - sDir.Z * slopeCollar);
+
+                                    // 1. Phụ kiện Co 45° đầu vào
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
+                                        new Mep3DPoint(pC1.X, pC1.Y, z1Mm),
+                                        new Mep3DPoint(pS1.X, pS1.Y, pS1.Z)
+                                    }, "Co nghiêng 45° (1) " + subType, z1Mm, pS1.Z, collar + slopeCollar);
+
+                                    // 3. Đoạn thang/máng cáp nghiêng ở giữa
+                                    double midSlopeLen = slopeLen - 2.0 * slopeCollar;
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pS1.X, pS1.Y, pS1.Z),
+                                        new Mep3DPoint(pS2.X, pS2.Y, pS2.Z)
+                                    }, "Đoạn nghiêng 45° " + subType, pS1.Z, pS2.Z, midSlopeLen);
+
+                                    // 2. Phụ kiện Co 45° đầu ra
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pS2.X, pS2.Y, pS2.Z),
+                                        new Mep3DPoint(pC2.X, pC2.Y, z2Mm),
+                                        new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm)
+                                    }, "Co nghiêng 45° (2) " + subType, pS2.Z, z2Mm, collar + slopeCollar);
+                                }
+                                else
+                                {
+                                    addPart(new List<Mep3DPoint> {
+                                        new Mep3DPoint(pStart.X, pStart.Y, z1Mm),
+                                        new Mep3DPoint(pC1.X, pC1.Y, z1Mm),
+                                        new Mep3DPoint(pC2.X, pC2.Y, z2Mm),
+                                        new Mep3DPoint(pEnd.X, pEnd.Y, z2Mm)
+                                    }, "Phụ kiện Z 45° " + subType, z1Mm, z2Mm, horizLen + Math.Abs(z2Mm - z1Mm));
+                                }
                             }
                         }
                         else
@@ -3155,16 +3171,17 @@ namespace TaiAiAddin.Services
                             double dz = z2Mm - z1Mm;
                             double absDz = Math.Abs(dz);
                             double sgn = dz >= 0.0 ? 1.0 : -1.0;
-                            double neck1 = (sgn > 0) ? Math.Max(heightMm + 100.0, 2.0 * heightMm) : Math.Max(100.0, heightMm);
-                            double neck2 = (sgn > 0) ? Math.Max(100.0, heightMm) : Math.Max(heightMm + 100.0, 2.0 * heightMm);
+                            // Đầu nối máng của Co đứng tối đa 100mm ở cả 2 đầu ngang & đứng!
+                            double neck1 = (sgn > 0) ? (heightMm + 100.0) : 100.0;
+                            double neck2 = (sgn > 0) ? 100.0 : (heightMm + 100.0);
 
                             if (absDz > neck1 + neck2 + 25.0)
                             {
                                 double zJoin1 = z1Mm + sgn * neck1;
                                 double zJoin2 = z2Mm - sgn * neck2;
                                 double halfH = horizLen * 0.5;
-                                double co1Horiz = Math.Min(halfH, (sgn > 0) ? Math.Max(heightMm + 100.0, 2.0 * heightMm) : Math.Max(0.5 * heightMm + 100.0, 1.5 * heightMm));
-                                double co2Horiz = Math.Min(halfH, (sgn > 0) ? Math.Max(0.5 * heightMm + 100.0, 1.5 * heightMm) : Math.Max(heightMm + 100.0, 2.0 * heightMm));
+                                double co1Horiz = Math.Min(halfH, (sgn > 0) ? (heightMm + 100.0) : (0.5 * heightMm + 100.0));
+                                double co2Horiz = Math.Min(halfH, (sgn > 0) ? (0.5 * heightMm + 100.0) : (heightMm + 100.0));
                                 Point3d pCo1Start = pMid - uFwd * co1Horiz;
                                 Point3d pCo2End = pMid + uFwd * co2Horiz;
 
@@ -3855,23 +3872,53 @@ namespace TaiAiAddin.Services
                     double segLen = dynLen;
                     if (segLen <= 30.0)
                     {
-                        // Đo chính xác chiều dài dọc theo trục Rotation từ vị trí gốc bref.Position (startPt)
-                        Extents3d sExt;
-                        if (TryGetExtents(bref, out sExt))
+                        // Ưu tiên đo chính xác chiều dài cục bộ (Local X) trong định nghĩa Block nhân với ScaleX
+                        // -> loại bỏ 100% sai số +halfW*sin(2*rot) của AABB khi đoạn máng/thang chạy chéo 45°!
+                        double localMaxX = 0.0;
+                        try
                         {
-                            double cosR = Math.Cos(bref.Rotation), sinR = Math.Sin(bref.Rotation);
-                            double[] xs = new double[] { sExt.MinPoint.X, sExt.MaxPoint.X };
-                            double[] ys = new double[] { sExt.MinPoint.Y, sExt.MaxPoint.Y };
-                            double maxProj = 0.0;
-                            for (int ix = 0; ix < 2; ix++)
+                            BlockTableRecord btrSeg = tr.GetObject(bref.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                            if (btrSeg != null)
                             {
-                                for (int iy = 0; iy < 2; iy++)
+                                foreach (ObjectId eid in btrSeg)
                                 {
-                                    double proj = (xs[ix] - bref.Position.X) * cosR + (ys[iy] - bref.Position.Y) * sinR;
-                                    if (proj > maxProj) maxProj = proj;
+                                    Entity subE = tr.GetObject(eid, OpenMode.ForRead, false) as Entity;
+                                    if (subE == null || subE is AttributeDefinition) continue;
+                                    try
+                                    {
+                                        Extents3d subEx = subE.GeometricExtents;
+                                        if (subEx.MaxPoint.X > localMaxX) localMaxX = subEx.MaxPoint.X;
+                                    }
+                                    catch { }
                                 }
                             }
-                            if (maxProj > 20.0) segLen = maxProj;
+                        }
+                        catch { }
+                        double scaledLocalLen = localMaxX * Math.Abs(bref.ScaleFactors.X);
+                        if (scaledLocalLen > 20.0)
+                        {
+                            segLen = scaledLocalLen;
+                        }
+                        else
+                        {
+                            Extents3d sExt;
+                            if (TryGetExtents(bref, out sExt))
+                            {
+                                double cosR = Math.Cos(bref.Rotation), sinR = Math.Sin(bref.Rotation);
+                                double[] xs = new double[] { sExt.MinPoint.X, sExt.MaxPoint.X };
+                                double[] ys = new double[] { sExt.MinPoint.Y, sExt.MaxPoint.Y };
+                                double maxProj = 0.0;
+                                for (int ix = 0; ix < 2; ix++)
+                                {
+                                    for (int iy = 0; iy < 2; iy++)
+                                    {
+                                        double proj = (xs[ix] - bref.Position.X) * cosR + (ys[iy] - bref.Position.Y) * sinR;
+                                        if (proj > maxProj) maxProj = proj;
+                                    }
+                                }
+                                double aabbBias = (widthMm * 0.5) * Math.Abs(Math.Sin(2.0 * bref.Rotation));
+                                if (maxProj - aabbBias > 20.0) segLen = maxProj - aabbBias;
+                            }
                         }
                     }
 
@@ -4200,6 +4247,8 @@ namespace TaiAiAddin.Services
                             h1 = ph1; h2 = ph2;
                         }
                     }
+                    bool isEccLeft = bUpper.StartsWith("NTT_REDUCERL_") || bUpper.Contains("REDUCERL_");
+                    bool isEccRight = !isEccLeft && (bUpper.StartsWith("NTT_REDUCERR_") || bUpper.Contains("REDUCERR_"));
                     bool hasHeightTaper = (Math.Abs(h1 - h2) > 1.0);
                     double hw1 = w1 * 0.5, hw2 = w2 * 0.5;
                     double redLen = 300.0;
@@ -4209,9 +4258,13 @@ namespace TaiAiAddin.Services
                     Point3d pRMid = new Point3d(redLen * 0.5, 0.0, 0.0).TransformBy(rxf);
 
                     seq++;
-                    if (hasHeightTaper)
+                    if (hasHeightTaper || isEccLeft || isEccRight)
                     {
-                        // Côn thu đổi cả W & H (VD: 100/50Wx100/50H): dùng bộ dựng 3D 3 đoạn vát mượt phẳng đáy BOP (col1=100mm -> vát 100mm -> col2=100mm)!
+                        string eccLabel = isEccLeft ? "lệch trái " : (isEccRight ? "lệch phải " : "");
+                        string dimLabel = hasHeightTaper
+                            ? string.Format("{0:0}/{1:0}Wx{2:0}/{3:0}H", w1, w2, h1, h2)
+                            : string.Format("{0:0}/{1:0}Wx{2:0}H", w1, w2, h1);
+                        // Côn thu lệch trái / lệch phải / đổi cả W & H: dùng bộ dựng 3D 3 đoạn vát mượt phẳng đáy BOP (col=100mm, đục lỗ xuyên thấu thật)!
                         Mep3DItem redWH = new Mep3DItem
                         {
                             Id = "M3D_" + seq,
@@ -4219,7 +4272,7 @@ namespace TaiAiAddin.Services
                             System = Mep3DSystem.CableTray,
                             Shape = Mep3DShapeType.RectChannel,
                             LodKind = ElectricalLod300Kind.TrayReducer,
-                            SubType = string.Format("Côn thu {0} ({1:0}/{2:0}Wx{3:0}/{4:0}H)", subType, w1, w2, h1, h2),
+                            SubType = string.Format("Côn thu {0}{1} ({2})", eccLabel, subType, dimLabel),
                             LayerName = bref.Layer,
                             BlockName = bName,
                             ColorHex = colorHex,
@@ -5468,6 +5521,47 @@ namespace TaiAiAddin.Services
         private static Mep3DItem TryExtractElectricalEquipmentBlock(BlockReference bref, string bName, string bUpper, string layerUpper,
             Mep3DSceneSettings settings, Mep3DOverride ov, ref int seq)
         {
+            // 0. HỆ SOLAR HYBRID 2D + 3D LOD 450 (NTT-3D-SOLAR-*)
+            if (bUpper.StartsWith("NTT-3D-SOLAR-"))
+            {
+                SolarBlockSpec spec = null;
+                List<SolarBlockSpec> cat = SolarBlockLibraryService.GetCatalog();
+                for (int si = 0; si < cat.Count; si++)
+                {
+                    if (string.Equals(cat[si].Name, bName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        spec = cat[si];
+                        break;
+                    }
+                }
+                double sw = (spec != null ? spec.W : 1134.0) * Math.Abs(bref.ScaleFactors.X);
+                double sd = (spec != null ? spec.D : 2278.0) * Math.Abs(bref.ScaleFactors.Y);
+                double sh = (spec != null ? spec.H : 35.0) * Math.Abs(bref.ScaleFactors.Z);
+                double defaultZ = (bUpper.Contains("-INV-") || bUpper.Contains("-COMBINER-") || bUpper.Contains("-BESS-WALL-") || bUpper.Contains("-ISOLATOR-")) ? 1400.0 : bref.Position.Z;
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : defaultZ;
+                string colHex = bUpper.Contains("-PV-") ? "#122C5C"
+                    : (bUpper.Contains("-INV-") ? "#F59E0B"
+                    : (bUpper.Contains("-BESS-") ? "#10B981" : "#94A3B8"));
+                seq++;
+                return new Mep3DItem
+                {
+                    Id = "M3D_" + seq,
+                    EntityHandle = bref.Handle.ToString(),
+                    System = Mep3DSystem.ElectricalEquipment,
+                    Shape = Mep3DShapeType.RectBox,
+                    SubType = spec != null ? ("Solar LOD 450 — " + spec.Label) : ("Solar LOD 450 — " + bName),
+                    LayerName = bref.Layer,
+                    BlockName = bName,
+                    ColorHex = colHex,
+                    Center = new Mep3DPoint { X = bref.Position.X, Y = bref.Position.Y, Z = elevMm },
+                    WidthMm = sw,
+                    DepthMm = sd,
+                    HeightMm = sh,
+                    ElevationMm = elevMm,
+                    RotationRad = bref.Rotation
+                };
+            }
+
             double ceilMm = settings != null ? settings.CeilingHeightMm : 3600.0;
             double lightZ = Math.Min(3000.0, Math.Max(2400.0, ceilMm - 50.0));
 

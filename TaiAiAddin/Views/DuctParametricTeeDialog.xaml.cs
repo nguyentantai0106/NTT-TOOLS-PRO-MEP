@@ -61,8 +61,8 @@ namespace TaiAiAddin.Views
         {
             Brush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F2A3A"));
             Brush activeBd = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00E5FF"));
-            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#12161F"));
-            Brush normalBd = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#333D54"));
+            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#000000"));
+            Brush normalBd = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
 
             Button[] btns = new Button[] { BtnStyle1, BtnStyle2, BtnStyle3 };
             for (int i = 0; i < btns.Length; i++)
@@ -119,8 +119,8 @@ namespace TaiAiAddin.Views
         {
             string code = SmacnaStandards.GetSystemCode(_params.SystemType);
             Button[] btns = new Button[] { BtnSysSA, BtnSysRA, BtnSysFA, BtnSysEA, BtnSysSEA };
-            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#12161F"));
-            Brush normalBd = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#333D54"));
+            Brush normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#000000"));
+            Brush normalBd = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
             Brush activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#222B3E"));
 
             for (int i = 0; i < btns.Length; i++)

@@ -6,7 +6,7 @@
         MinWidth="780" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResizeWithGrip"
-        Background="#0D111A"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
         KeyDown="Window_KeyDown">
@@ -27,7 +27,7 @@
         </Style>
 
         <Style x:Key="PillButton" TargetType="Button">
-            <Setter Property="Background" Value="#161B26"/>
+            <Setter Property="Background" Value="#0D1117"/>
             <Setter Property="Foreground" Value="#E2E8F0"/>
             <Setter Property="BorderBrush" Value="#2A3447"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -84,10 +84,10 @@
         </Style>
 
         <Style x:Key="MonoInput" TargetType="TextBox">
-            <Setter Property="Background" Value="#0D111A"/>
+            <Setter Property="Background" Value="#000000"/>
             <Setter Property="Foreground" Value="#00E5FF"/>
             <Setter Property="CaretBrush" Value="#00E5FF"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="6,4"/>
             <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
@@ -116,7 +116,7 @@
                 <TextBlock x:Name="txtHeaderTitle" Text="⚡ NỐI CHUYỂN CAO ĐỘ CHỮ Z (XDATA)"
                            FontSize="14.5" FontWeight="ExtraBold" Foreground="#00E5FF"
                            VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <Border Background="#161B26" BorderBrush="#252D3D" BorderThickness="1"
+                <Border Background="#0D1117" BorderBrush="#252D3D" BorderThickness="1"
                         CornerRadius="12" Padding="12,4" VerticalAlignment="Center">
                     <TextBlock Text="PHÂN HỆ: HỆ ĐIỆN ▸ THANG MÁNG"
                                FontSize="11" FontWeight="Bold" Foreground="#FF9100"/>
@@ -141,13 +141,13 @@
                            FontFamily="JetBrains Mono, Consolas" FontSize="11" FontWeight="Bold" Foreground="#FF9100"/>
             </Border>
 
-            <Border Background="#161B26" BorderBrush="#2A3447" BorderThickness="1"
+            <Border Background="#0D1117" BorderBrush="#2A3447" BorderThickness="1"
                     CornerRadius="12" Padding="10,4" Margin="0,0,8,4">
                 <TextBlock x:Name="txtJoinLength" Text="Khoảng nối L = 700 mm"
                            FontFamily="JetBrains Mono, Consolas" FontSize="11" Foreground="#CBD5E1"/>
             </Border>
 
-            <Border Background="#161B26" BorderBrush="#2A3447" BorderThickness="1"
+            <Border Background="#0D1117" BorderBrush="#2A3447" BorderThickness="1"
                     CornerRadius="12" Padding="10,4" Margin="0,0,0,4">
                 <TextBlock Text="LOD 400 • RegApp: NTT_TMC_DATA"
                            FontFamily="JetBrains Mono, Consolas" FontSize="11" Foreground="#94A3B8"/>
@@ -270,7 +270,7 @@
                         <Border x:Name="cardZ90" Background="#161C29" BorderBrush="#252D3D" BorderThickness="1"
                                 CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardZ90_Click">
                             <DockPanel>
-                                <Border x:Name="badgeZ90" DockPanel.Dock="Right" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1"
+                                <Border x:Name="badgeZ90" DockPanel.Dock="Right" Background="#0D1117" BorderBrush="#263044" BorderThickness="1"
                                         CornerRadius="5" Padding="10,4" VerticalAlignment="Center" Margin="8,0,0,0">
                                     <TextBlock x:Name="txtBadgeZ90" Text="Z 90°" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8"/>
                                 </Border>
@@ -280,6 +280,32 @@
                                                FontFamily="JetBrains Mono, Consolas" FontSize="10.5" Foreground="#94A3B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </DockPanel>
+                        </Border>
+
+                        <!-- Kiểu góc Co (Pill buttons: Vát 45° / Vuông 90° / Bo tròn) -->
+                        <Border x:Name="bdRiserStyleRow" Background="#121824" BorderBrush="#252D3D" BorderThickness="1"
+                                CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Kiểu góc Co:" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Button Grid.Column="1" x:Name="btnStyleMiter45" Content="Vát 45°"
+                                        Style="{StaticResource PillButton}" Click="BtnStyleMiter45_Click"
+                                        ToolTip="Co đứng vát góc 45° chuẩn nhà sản xuất (Miter45)"/>
+                                <Button Grid.Column="3" x:Name="btnStyleSquare90" Content="Vuông 90°"
+                                        Style="{StaticResource PillButton}" Click="BtnStyleSquare90_Click"
+                                        ToolTip="Co đứng vuông góc sắc cạnh 90° — gọn không gian hẹp (Square90)"/>
+                                <Button Grid.Column="5" x:Name="btnStyleCurved" Content="Bo tròn"
+                                        Style="{StaticResource PillButton}" Click="BtnStyleCurved_Click"
+                                        ToolTip="Co đứng bo tròn cung Arc đồng tâm R150 — giảm uốn cáp (Curved)"/>
+                            </Grid>
                         </Border>
 
                         <!-- Cảnh báo biên nếu có -->
@@ -314,7 +340,7 @@
                                     <Border CornerRadius="4" BorderBrush="#2A3447" BorderThickness="1" ClipToBounds="True">
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="btnView2D" Content="2D" Padding="10,3" FontSize="11" FontWeight="SemiBold"
-                                                    Background="#161B26" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" Click="BtnView2D_Click"/>
+                                                    Background="#0D1117" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" Click="BtnView2D_Click"/>
                                             <Button x:Name="btnViewLod400" Content="LOD 400" Padding="10,3" FontSize="11" FontWeight="Bold"
                                                     Background="#00E5FF" Foreground="#06080D" BorderThickness="0" Cursor="Hand" Click="BtnViewLod400_Click"/>
                                         </StackPanel>
@@ -350,7 +376,7 @@
                             <Button Grid.Column="1" x:Name="btnTrimMode" Content="Tự cắt nối" Padding="8,7" FontSize="11.5" FontWeight="Bold"
                                     Background="#00E5FF" Foreground="#06080D" BorderThickness="0" Cursor="Hand" Click="BtnTrimMode_Click"/>
                             <Button Grid.Column="3" x:Name="btnKeepMode" Content="Giữ nguyên" Padding="8,7" FontSize="11.5" FontWeight="SemiBold"
-                                    Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1" Cursor="Hand" Click="BtnKeepMode_Click"/>
+                                    Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1" Cursor="Hand" Click="BtnKeepMode_Click"/>
                         </Grid>
                         <CheckBox x:Name="chkAddText" Content="Chèn ghi chú cao độ Text lên bản vẽ CAD (mặc định tắt)"
                                   IsChecked="False" Foreground="#CBD5E1" FontSize="11" Cursor="Hand"/>

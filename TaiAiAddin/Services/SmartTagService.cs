@@ -344,9 +344,14 @@ namespace TaiAiAddin.Services
                         hDisplay = (rh1 != rh2) ? hSorted : rh1;
                     }
                 }
-                else if (bnU.StartsWith("NTT_REDUCER_") || bnU.Contains("REDUCER"))
+                else if (bnU.StartsWith("NTT_REDUCERL_") || bnU.StartsWith("NTT_REDUCERR_") || bnU.StartsWith("NTT_REDUCER_") || bnU.Contains("REDUCER"))
                 {
-                    finalType = "Côn thu " + typeLower;
+                    if (bnU.StartsWith("NTT_REDUCERL_") || bnU.Contains("REDUCERL_"))
+                        finalType = "Côn thu lệch trái " + typeLower;
+                    else if (bnU.StartsWith("NTT_REDUCERR_") || bnU.Contains("REDUCERR_"))
+                        finalType = "Côn thu lệch phải " + typeLower;
+                    else
+                        finalType = "Côn thu " + typeLower;
                     Match mr2 = Regex.Match(bnU, @"_(\d+)X(\d+)");
                     Match mrh = Regex.Match(bnU, @"_H(\d+)X(\d+)");
                     if (mr2.Success)
@@ -560,6 +565,26 @@ namespace TaiAiAddin.Services
             return false;
         }
 
+        private static ObjectId EnsureUnicodeTagTextStyle(Database db, Transaction tr)
+        {
+            const string styleName = "NTT_TAG_ARIAL";
+            TextStyleTable tst = (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForRead);
+            if (tst.Has(styleName))
+            {
+                ObjectId exId = tst[styleName];
+                if (exId.IsValid && !exId.IsErased) return exId;
+            }
+            tst.UpgradeOpen();
+            TextStyleTableRecord tstr = new TextStyleTableRecord();
+            tstr.Name = styleName;
+            tstr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("Arial", false, false, 0, 0);
+            tstr.TextSize = 0.0;
+            tstr.XScale = 0.85;
+            ObjectId newId = tst.Add(tstr);
+            tr.AddNewlyCreatedDBObject(tstr, true);
+            return newId;
+        }
+
         private static void EnsureTagLayer(Database db, Transaction tr, string layerName, int colorIndex)
         {
             if (string.IsNullOrWhiteSpace(layerName)) layerName = "MEP_TAG";
@@ -682,11 +707,13 @@ namespace TaiAiAddin.Services
 
             double textH = 2.5 * (cfg.ScaleRatio > 0 ? cfg.ScaleRatio : 100);
             string fullText = string.IsNullOrWhiteSpace(line2) ? line1 : (line1 + "\\P" + line2);
+            ObjectId tagStyleId = EnsureUnicodeTagTextStyle(db, tr);
 
             if (cfg.Style == SmartTagStyle.MText)
             {
                 MText mt = new MText();
                 mt.SetDatabaseDefaults(db);
+                mt.TextStyleId = tagStyleId;
                 bool dummyChanged = false;
                 ApplyTagLayerAndColor(mt, db, tr, rule, ref dummyChanged);
                 mt.TextHeight = textH;
@@ -708,6 +735,7 @@ namespace TaiAiAddin.Services
             {
                 MLeader ml = new MLeader();
                 ml.SetDatabaseDefaults(db);
+                ml.TextStyleId = tagStyleId;
                 bool dummyChanged = false;
                 ApplyTagLayerAndColor(ml, db, tr, rule, ref dummyChanged);
                 ml.ContentType = ContentType.MTextContent;
@@ -767,6 +795,7 @@ namespace TaiAiAddin.Services
 
                 MText mt = new MText();
                 mt.SetDatabaseDefaults(db);
+                mt.TextStyleId = tagStyleId;
                 mt.TextHeight = textH;
                 mt.Contents = fullText;
                 double actualTextW = (mt.ActualWidth > 10.0)
@@ -1705,9 +1734,16 @@ namespace TaiAiAddin.Services
 
                             if (ml.ContentType == ContentType.MTextContent)
                             {
-                                MText mt = ml.MText;
-                                if (mt != null && (!string.Equals(mt.Contents, newText, StringComparison.Ordinal) || Math.Abs(mt.TextHeight - textH) > 0.1))
+                                ObjectId syncStyleId = EnsureUnicodeTagTextStyle(db, tr);
+                                if (ml.TextStyleId != syncStyleId)
                                 {
+                                    ml.TextStyleId = syncStyleId;
+                                    tagChanged = true;
+                                }
+                                MText mt = ml.MText;
+                                if (mt != null && (mt.TextStyleId != syncStyleId || !string.Equals(mt.Contents, newText, StringComparison.Ordinal) || Math.Abs(mt.TextHeight - textH) > 0.1))
+                                {
+                                    mt.TextStyleId = syncStyleId;
                                     mt.Contents = newText;
                                     mt.TextHeight = textH;
                                     ml.MText = mt;

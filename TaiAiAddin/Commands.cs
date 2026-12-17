@@ -156,6 +156,7 @@ namespace TaiAiAddin
                     case "VOM": cmd.SmacnaVomCommand(); return true;
                     case "BOQOG": cmd.SmacnaBoqCommand(); return true;
                     case "TAOKHO3D": cmd.SmacnaTaoKho3DCommand(); return true;
+                    case "TAOKHOSOLAR": cmd.SolarTaoKhoCommand(); return true;
                     case "TAOKHOCTN": cmd.PlumbingTaoKhoCtnCommand(); return true;
                     case "VCTN": cmd.PlumbingVctnCommand(); return true;
                     case "VCTNPL": cmd.PlumbingVctnPlCommand(); return true;
@@ -2710,6 +2711,14 @@ namespace TaiAiAddin
             if (TryForwardToLatest("TAOKHO3D")) return;
             try { Services.Duct3DBuilderService.ExecuteGenerateFull3DLibrary(); }
             catch (System.Exception ex) { WriteSafeCadError("TAOKHO3D", ex); }
+        }
+
+        [CommandMethod("TAOKHOSOLAR")]
+        public void SolarTaoKhoCommand()
+        {
+            if (TryForwardToLatest("TAOKHOSOLAR")) return;
+            try { Services.SolarBlockLibraryService.ExecuteGenerateSolarLibrary(); }
+            catch (System.Exception ex) { WriteSafeCadError("TAOKHOSOLAR", ex); }
         }
 
         [CommandMethod("OG3D")]

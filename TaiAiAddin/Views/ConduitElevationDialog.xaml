@@ -7,7 +7,7 @@
         MinWidth="860"
         MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        Background="#12161F"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
         ResizeMode="CanResizeWithGrip">
@@ -18,7 +18,7 @@
         <Style x:Key="DarkInputStyle" TargetType="TextBox">
             <Setter Property="Background" Value="#0F141D"/>
             <Setter Property="Foreground" Value="#00E5FF"/>
-            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
@@ -52,7 +52,7 @@
                 <TextBlock Text="PHÂN HỆ: HỆ ĐIỆN • ỐNG ĐIỆN" FontSize="11" FontWeight="Bold" Foreground="#00E5FF"/>
             </Border>
             <Button x:Name="btnCrossOver" Grid.Column="2" Content="↗ Đi vượt qua (Không nối)"
-                    Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1"
+                    Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
                     Padding="12,5" FontSize="12" FontWeight="SemiBold" Cursor="Hand" Click="BtnCrossOver_Click"/>
         </Grid>
 
@@ -67,7 +67,7 @@
             <Border Background="#162921" BorderBrush="#00E676" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,4">
                 <TextBlock x:Name="txtLeadBadge" Style="{StaticResource MonoLabelStyle}" Text="Đoạn ra = 300 mm" Foreground="#00E676" FontSize="11.5" FontWeight="Bold"/>
             </Border>
-            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,0,4">
+            <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,0,4">
                 <TextBlock Text="RegApp: NTT_CONDUIT_DATA • Layer: MEP_ELEC_CONDUIT" Foreground="#94A3B8" FontSize="11"/>
             </Border>
         </WrapPanel>
@@ -92,7 +92,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Card Z1 -->
-                    <Border Grid.Column="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="0" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10">
                         <StackPanel>
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
@@ -111,7 +111,7 @@
                     </Border>
 
                     <!-- Card Z2 + Lead -->
-                    <Border Grid.Column="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="2" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10">
                         <StackPanel>
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
@@ -146,7 +146,7 @@
                 <TextBlock Text="Chọn phương án cao độ cho đoạn Ống Điện:" Foreground="#94A3B8" FontSize="12" Margin="0,0,0,8"/>
 
                 <!-- OPTION 1: ĐỒNG MỨC Z1 -->
-                <Border x:Name="cardUseOld" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardUseOld_Click">
+                <Border x:Name="cardUseOld" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardUseOld_Click">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -180,7 +180,7 @@
                 </Border>
 
                 <!-- OPTION 3: RA 300MM -> CO ĐỨNG 90° -->
-                <Border x:Name="cardZ90" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardZ90_Click">
+                <Border x:Name="cardZ90" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonDown="CardZ90_Click">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -198,7 +198,7 @@
             </StackPanel>
 
             <!-- RIGHT PANEL: LIVE PREVIEW + CONFIRM -->
-            <Border Grid.Column="2" Background="#0B0F17" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12">
+            <Border Grid.Column="2" Background="#0B0F17" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -212,7 +212,7 @@
                         <TextBlock x:Name="txtPreviewCaption" Text="Mặt cắt đứng • Mô phỏng Ống Điện" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <Button x:Name="btnView2D" Content="2D Mặt Bằng" Padding="10,4" FontSize="11" FontWeight="Bold"
-                                    Background="#161B26" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" Margin="0,0,4,0" Click="BtnView2D_Click"/>
+                                    Background="#0D1117" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" Margin="0,0,4,0" Click="BtnView2D_Click"/>
                             <Button x:Name="btnViewElev" Content="Mặt Cắt Đứng" Padding="10,4" FontSize="11" FontWeight="Bold"
                                     Background="#00E5FF" Foreground="#06080D" BorderThickness="0" Cursor="Hand" Click="BtnViewElev_Click"/>
                         </StackPanel>

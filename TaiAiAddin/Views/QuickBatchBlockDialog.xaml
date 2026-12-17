@@ -5,7 +5,7 @@
         Width="480" Height="285"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#12161F"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
         WindowStyle="SingleBorderWindow">
@@ -17,7 +17,7 @@
                     <ColumnDefinition Width="22" />
                 </Grid.ColumnDefinitions>
                 <Border x:Name="Border" Grid.ColumnSpan="2" CornerRadius="6"
-                        Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.2" />
+                        Background="#0D1117" BorderBrush="#263044" BorderThickness="1.2" />
                 <Path x:Name="Arrow" Grid.Column="1" Fill="#00E5FF" HorizontalAlignment="Center" VerticalAlignment="Center"
                       Data="M 0 0 L 4 4 L 8 0 Z" />
             </Grid>
@@ -35,7 +35,7 @@
 
         <Style x:Key="DarkComboBoxItem" TargetType="ComboBoxItem">
             <Setter Property="Foreground" Value="#F8FAFC" />
-            <Setter Property="Background" Value="#1E2433" />
+            <Setter Property="Background" Value="#0D1117" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="8,6" />
@@ -84,7 +84,7 @@
                             <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
                                 <Grid Name="DropDown" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="200" Margin="0,3,0,0">
-                                    <Border Name="DropDownBorder" Background="#1E2433" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="6">
+                                    <Border Name="DropDownBorder" Background="#0D1117" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="6">
                                         <ScrollViewer Margin="2" SnapsToDevicePixels="True">
                                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                                         </ScrollViewer>
@@ -106,7 +106,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Border Grid.Row="0" Background="#1E2433" CornerRadius="8" Padding="12,10" Margin="0,0,0,12" BorderBrush="#333D54" BorderThickness="1">
+        <Border Grid.Row="0" Background="#0D1117" CornerRadius="8" Padding="12,10" Margin="0,0,0,12" BorderBrush="#263044" BorderThickness="1">
             <StackPanel>
                 <TextBlock Text="💡 ĐÓNG GÓI NHANH BLOCK TỪNG ĐÈN" FontWeight="Bold" FontSize="13" Foreground="#00E5FF"/>
                 <TextBlock x:Name="txtSampleSummary" Text="Mẫu đèn: 740 × 96 mm" FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -117,8 +117,8 @@
         <StackPanel Grid.Row="1" VerticalAlignment="Center">
             <TextBlock Text="Tên Block Đèn (từng đèn 1 dùng chung định nghĩa này):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
             <TextBox x:Name="txtBlockName" Height="32" Padding="10,0" VerticalContentAlignment="Center"
-                     Background="#1E2433" Foreground="#F8FAFC" CaretBrush="#00E5FF"
-                     BorderBrush="#333D54" BorderThickness="1.2" FontSize="12.5" FontWeight="SemiBold"
+                     Background="#0D1117" Foreground="#F8FAFC" CaretBrush="#00E5FF"
+                     BorderBrush="#263044" BorderThickness="1.2" FontSize="12.5" FontWeight="SemiBold"
                      FontFamily="JetBrains Mono, Cascadia Code, Consolas" Margin="0,0,0,10"/>
 
             <TextBlock Text="Layer chuẩn đích (chọn Bộ môn để lọc nhanh):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
@@ -136,10 +136,10 @@
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="btnCancel" Content="Hủy" Width="88" Height="32" Margin="0,0,8,0"
                     IsCancel="True" Click="BtnCancel_Click"
-                    Background="#1E2433" Foreground="#F8FAFC" BorderBrush="#333D54" BorderThickness="1" Cursor="Hand"/>
+                    Background="#0D1117" Foreground="#F8FAFC" BorderBrush="#263044" BorderThickness="1" Cursor="Hand"/>
             <Button x:Name="btnConfirm" Content="✅ Quét &amp; Đóng Từng Đèn" Width="180" Height="32"
                     IsDefault="True" Click="BtnConfirm_Click"
-                    Background="#00E5FF" Foreground="#12161F" FontWeight="Bold" BorderThickness="0" Cursor="Hand"/>
+                    Background="#00E5FF" Foreground="#000000" FontWeight="Bold" BorderThickness="0" Cursor="Hand"/>
         </StackPanel>
     </Grid>
 </Window>

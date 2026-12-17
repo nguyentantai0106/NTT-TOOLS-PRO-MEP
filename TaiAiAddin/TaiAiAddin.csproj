@@ -249,6 +249,7 @@
     <Compile Include="Services\Duct3DBlockLibraryService.cs" />
     <Compile Include="Services\DuctParametricTeeService.cs" />
     <Compile Include="Services\Duct3DBuilderService.cs" />
+    <Compile Include="Services\SolarBlockLibraryService.cs" />
     <Compile Include="Services\HvacLod300MeshBuilder.cs" />
     <Compile Include="Views\GasGuideClusterDialog.cs" />
 
@@ -321,6 +322,12 @@
     <Compile Include="Views\CableTrayZOffsetDialog.xaml.cs">
 
       <DependentUpon>CableTrayZOffsetDialog.xaml</DependentUpon>
+
+    </Compile>
+
+    <Compile Include="Views\CableTrayReducerDialog.xaml.cs">
+
+      <DependentUpon>CableTrayReducerDialog.xaml</DependentUpon>
 
     </Compile>
 
@@ -435,6 +442,14 @@
     </Page>
 
     <Page Include="Views\CableTrayZOffsetDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\CableTrayReducerDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 

@@ -108,8 +108,8 @@ namespace TaiAiAddin.Views
         private static void ApplyCard(Border card, bool selected)
         {
             if (card == null) return;
-            card.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(selected ? "#152834" : "#1E2433"));
-            card.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(selected ? "#00E5FF" : "#333D54"));
+            card.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(selected ? "#152834" : "#0D1117"));
+            card.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(selected ? "#00E5FF" : "#263044"));
         }
 
         private void DrawPreview()

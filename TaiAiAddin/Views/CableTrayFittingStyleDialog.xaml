@@ -7,7 +7,7 @@
         MinWidth="860"
         MinHeight="580"
         WindowStartupLocation="CenterScreen"
-        Background="#12161F"
+        Background="#000000"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif"
         ResizeMode="CanResizeWithGrip">
@@ -61,19 +61,19 @@
                                 <TextBlock Text="Vát lưng ngoài &amp; bụng trong" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardElbowInner" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,6" Cursor="Hand" MouseLeftButtonDown="CardElbowInner_Click">
+                        <Border x:Name="cardElbowInner" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,6" Cursor="Hand" MouseLeftButtonDown="CardElbowInner_Click">
                             <StackPanel>
                                 <TextBlock Text="Chỉ Vát Lòng Trong" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Lưng vuông 90°, bụng vát 45°" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardElbowSquare" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="0,0,6,0" Cursor="Hand" MouseLeftButtonDown="CardElbowSquare_Click">
+                        <Border x:Name="cardElbowSquare" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="0,0,6,0" Cursor="Hand" MouseLeftButtonDown="CardElbowSquare_Click">
                             <StackPanel>
                                 <TextBlock Text="Vuông 90° Không Vát" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Vuông góc cả trong &amp; ngoài" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardElbowCurved" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardElbowCurved_Click">
+                        <Border x:Name="cardElbowCurved" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardElbowCurved_Click">
                             <StackPanel>
                                 <TextBlock Text="Bo Tròn Cung Arc" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Cung đồng tâm mượt R=150mm" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
@@ -90,7 +90,7 @@
                                 <TextBlock Text="Vát 45° các góc rẽ nhánh" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardJuncSquare" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardJuncSquare_Click">
+                        <Border x:Name="cardJuncSquare" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="10,8" Margin="6,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardJuncSquare_Click">
                             <StackPanel>
                                 <TextBlock Text="Vuông Góc 90°" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Góc rẽ nhánh vuông không vát" FontSize="10.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
@@ -112,13 +112,13 @@
                                 <TextBlock Text="Co lơi đứng 45°" FontSize="10" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardRiserSq90" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="8,8" Margin="2,0,2,0" Cursor="Hand" MouseLeftButtonDown="CardRiserSq90_Click">
+                        <Border x:Name="cardRiserSq90" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="8,8" Margin="2,0,2,0" Cursor="Hand" MouseLeftButtonDown="CardRiserSq90_Click">
                             <StackPanel>
                                 <TextBlock Text="Vuông 90°" FontSize="12.5" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Góc đứng vuông" FontSize="10" Foreground="#94A3B8" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="cardRiserCurved" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1.5" CornerRadius="8" Padding="8,8" Margin="4,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardRiserCurved_Click">
+                        <Border x:Name="cardRiserCurved" Background="#0D1117" BorderBrush="#263044" BorderThickness="1.5" CornerRadius="8" Padding="8,8" Margin="4,0,0,0" Cursor="Hand" MouseLeftButtonDown="CardRiserCurved_Click">
                             <StackPanel>
                                 <TextBlock Text="Bo Tròn" FontSize="12.5" FontWeight="Bold" Foreground="#F8FAFC"/>
                                 <TextBlock Text="Cung đứng Arc" FontSize="10" Foreground="#94A3B8" Margin="0,2,0,0"/>
@@ -132,7 +132,7 @@
             </ScrollViewer>
 
             <!-- RIGHT: LIVE PREVIEW -->
-            <Border Grid.Column="2" Background="#0B0F17" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12">
+            <Border Grid.Column="2" Background="#0B0F17" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -164,7 +164,7 @@
                                 Background="#00E5FF" Foreground="#06080D" FontSize="13" FontWeight="Bold" BorderThickness="0" Cursor="Hand"
                                 IsDefault="True" Click="BtnConfirm_Click"/>
                         <Button Grid.Column="2" Height="40" Padding="14,0" Content="Hủy [Esc]"
-                                Background="#1E2433" Foreground="#CBD5E1" BorderBrush="#333D54" BorderThickness="1" Cursor="Hand"
+                                Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1" Cursor="Hand"
                                 IsCancel="True" Click="BtnCancel_Click"/>
                     </Grid>
                 </Grid>

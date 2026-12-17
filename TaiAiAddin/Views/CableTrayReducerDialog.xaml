@@ -1,0 +1,361 @@
+﻿<Window x:Class="TaiAiAddin.Views.CableTrayReducerDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NTT TOOLS — Bảng Chọn XDATA Côn Thu &amp; Chuyển Kích Thước (W / H)"
+        Width="980" Height="620" MinWidth="880" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="#000000"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="ChipButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#0D1117"/>
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="Cascadia Code, Consolas, monospace"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#00E5FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#000000"/>
+            <Setter Property="Foreground" Value="#FF9100"/>
+            <Setter Property="CaretBrush" Value="#00E5FF"/>
+            <Setter Property="BorderBrush" Value="#263044"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="Cascadia Code, Consolas, monospace"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="⚡ CÔN THU &amp; CHUYỂN KÍCH THƯỚC XDATA"
+                       FontSize="17" FontWeight="Bold" Foreground="#00E5FF" VerticalAlignment="Center"/>
+
+            <Border Grid.Column="1" Background="#2C2316" BorderBrush="#FF9100" BorderThickness="1"
+                    CornerRadius="12" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtSystemBadge" Text="PHÂN HỆ: HỆ ĐIỆN ▸ KHAY CÁP (TRAY)"
+                           FontSize="11" FontWeight="Bold" Foreground="#FFA830"/>
+            </Border>
+
+            <Button Grid.Column="3" Content="✕ Hủy giữ nguyên [ESC]" Click="BtnCancel_Click"
+                    Background="#0D1117" Foreground="#CBD5E1" BorderBrush="#263044" BorderThickness="1"
+                    Padding="12,5" FontSize="11" Cursor="Hand">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3246"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF5252"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </Grid>
+
+        <!-- STATUS PILLS -->
+        <WrapPanel Grid.Row="1" Margin="0,0,0,12">
+            <Border Background="#0E2A30" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="12" Padding="10,3" Margin="0,0,8,0">
+                <TextBlock x:Name="TxtPillAlign" Text="✓ Đồng tâm" FontSize="11" Foreground="#00E5FF"/>
+            </Border>
+            <Border Background="#2C2316" BorderBrush="#FF9100" BorderThickness="1" CornerRadius="12" Padding="10,3" Margin="0,0,8,0">
+                <TextBlock x:Name="TxtPillW" Text="W: 300 → 150 mm" FontSize="11" Foreground="#FFA830"/>
+            </Border>
+            <Border Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="12" Padding="10,3" Margin="0,0,8,0">
+                <TextBlock x:Name="TxtPillH" Text="H: 100 → 100 mm (BOP Đáy bằng)" FontSize="11" Foreground="#CBD5E1"/>
+            </Border>
+            <Border Background="#181E2C" BorderBrush="#263044" BorderThickness="1" CornerRadius="12" Padding="10,3">
+                <TextBlock Text="L = 300 mm • RegApp: NTT_TMC_DATA" FontSize="11" Foreground="#94A3B8"/>
+            </Border>
+        </WrapPanel>
+
+        <!-- MAIN 2 COLUMNS -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="470"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT COLUMN -->
+            <Border Grid.Column="0" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" x:Name="TxtLeftCaption"
+                               Text="Dữ liệu XDATA đầu vào &amp; kích thước đầu ra (Tự động khóa H ≤ W):"
+                               FontSize="12" Foreground="#94A3B8" Margin="0,0,0,10"/>
+
+                    <!-- 2 XDATA SIZE CARDS -->
+                    <Grid Grid.Row="1" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Input Tray -->
+                        <Border Grid.Column="0" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" Background="#12343C" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                        <TextBlock Text="XDATA" FontSize="10" Foreground="#00E5FF" FontWeight="Bold"/>
+                                    </Border>
+                                    <TextBlock Text="Máng đầu vào" FontSize="12" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                </DockPanel>
+                                <TextBlock x:Name="TxtInMeta" Text="Khay cáp • EL +3200mm" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,8" TextTrimming="CharacterEllipsis"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="#000000" BorderBrush="#263044" BorderThickness="1" CornerRadius="5" Padding="6,4">
+                                        <DockPanel>
+                                            <TextBlock Text="W1:" FontFamily="Consolas" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TxtW1" Text="300" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="#00E5FF" HorizontalAlignment="Right"/>
+                                        </DockPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="#000000" BorderBrush="#263044" BorderThickness="1" CornerRadius="5" Padding="6,4">
+                                        <DockPanel>
+                                            <TextBlock Text="H1:" FontFamily="Consolas" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TxtH1" Text="100" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="#00E5FF" HorizontalAlignment="Right"/>
+                                        </DockPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Output Tray -->
+                        <Border Grid.Column="2" Background="#0D1117" BorderBrush="#00E5FF" BorderThickness="1.2" CornerRadius="8" Padding="10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" Background="#362612" BorderBrush="#FF9100" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                        <TextBlock Text="H2 ≤ W2" FontSize="10" Foreground="#FFA830" FontWeight="Bold"/>
+                                    </Border>
+                                    <TextBlock Text="Máng đầu ra" FontSize="12" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                </DockPanel>
+                                <TextBlock x:Name="TxtOutMeta" Text="Nhập số hoặc bấm chip" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,8" TextTrimming="CharacterEllipsis"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="W2" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                        <TextBox Grid.Column="1" x:Name="TxtW2" Style="{StaticResource DarkTextBoxStyle}" Text="150" TextChanged="TxtSize_TextChanged"/>
+                                    </Grid>
+                                    <Grid Grid.Column="2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="H2" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                        <TextBox Grid.Column="1" x:Name="TxtH2" Style="{StaticResource DarkTextBoxStyle}" Text="100" TextChanged="TxtSize_TextChanged"/>
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- QUICK SIZE CHIPS -->
+                    <StackPanel Grid.Row="2" x:Name="PanelQuickChips" Orientation="Horizontal" Margin="0,0,0,12">
+                        <TextBlock Text="Chọn W2:" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button Content="50" Tag="50" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="40" Click="BtnQuickW_Click"/>
+                        <Button Content="100" Tag="100" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="150" Tag="150" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="200" Tag="200" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="300" Tag="300" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="400" Tag="400" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="500" Tag="500" Style="{StaticResource ChipButtonStyle}" Margin="0,0,4,0" Width="42" Click="BtnQuickW_Click"/>
+                        <Button Content="600" Tag="600" Style="{StaticResource ChipButtonStyle}" Width="42" Click="BtnQuickW_Click"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="3" Text="Chọn kiểu côn thu (Phím tắt [1] / [2] / [3]):"
+                               FontSize="12" Foreground="#94A3B8" Margin="0,0,0,8"/>
+
+                    <!-- 3 ALIGNMENT CARDS -->
+                    <StackPanel Grid.Row="4">
+                        <!-- Card 1: Symmetric -->
+                        <Border x:Name="CardSym" Background="#0D1117" BorderBrush="#263044" BorderThickness="1"
+                                CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand"
+                                MouseLeftButtonDown="CardSym_Click">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Côn thu Đồng tâm (Symmetric)" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                    <TextBlock x:Name="TxtSymDesc" Text="NTT_Reducer_300x150 • Thu cân đều hai mép"
+                                               FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" x:Name="BadgeSym" Background="#0D1117" BorderBrush="#46546E" BorderThickness="1"
+                                        CornerRadius="6" Padding="10,6" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <TextBlock x:Name="TxtBadgeSym" Text="ĐỒNG TÂM [1]" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Card 2: Flush Left -->
+                        <Border x:Name="CardLeft" Background="#0D1117" BorderBrush="#263044" BorderThickness="1"
+                                CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Cursor="Hand"
+                                MouseLeftButtonDown="CardLeft_Click">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Côn thu Lệch trái (Flush Left)" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                    <TextBlock x:Name="TxtLeftDesc" Text="NTT_ReducerL_300x150 • Mép trái thẳng 0.00mm"
+                                               FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" x:Name="BadgeLeft" Background="#0D1117" BorderBrush="#46546E" BorderThickness="1"
+                                        CornerRadius="6" Padding="10,6" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <TextBlock x:Name="TxtBadgeLeft" Text="LỆCH TRÁI [2]" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Card 3: Flush Right -->
+                        <Border x:Name="CardRight" Background="#0D1117" BorderBrush="#263044" BorderThickness="1"
+                                CornerRadius="8" Padding="12,10" Cursor="Hand"
+                                MouseLeftButtonDown="CardRight_Click">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Côn thu Lệch phải (Flush Right)" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                    <TextBlock x:Name="TxtRightDesc" Text="NTT_ReducerR_300x150 • Mép phải thẳng 0.00mm"
+                                               FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" x:Name="BadgeRight" Background="#0D1117" BorderBrush="#46546E" BorderThickness="1"
+                                        CornerRadius="6" Padding="10,6" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <TextBlock x:Name="TxtBadgeRight" Text="LỆCH PHẢI [3]" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT COLUMN: LIVE PREVIEW -->
+            <Border Grid.Column="2" Background="#0D1117" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Live Canvas Box -->
+                    <Border Grid.Row="0" Background="#000000" BorderBrush="#263044" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                                <Border DockPanel.Dock="Right" Background="#12343C" BorderBrush="#00E5FF" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                    <TextBlock Text="2D | LOD 300" FontFamily="Consolas" FontSize="10" Foreground="#00E5FF"/>
+                                </Border>
+                                <TextBlock Text="Mặt bằng 2D &amp; Mặt cắt đứng BOP • Live 1:1"
+                                           FontFamily="Consolas" FontSize="11" Foreground="#00E5FF" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Canvas Grid.Row="1" x:Name="PreviewCanvas" ClipToBounds="True" SizeChanged="PreviewCanvas_SizeChanged"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Metadata Summary -->
+                    <StackPanel Grid.Row="1" Margin="2,0,2,12">
+                        <TextBlock x:Name="TxtSummaryTitle" Text="Côn thu Đồng tâm (Symmetric)"
+                                   FontSize="13" FontWeight="Bold" Foreground="#F8FAFC"/>
+                        <TextBlock x:Name="TxtSummaryBlock" Text="Block: NTT_Reducer_300x150"
+                                   FontFamily="Consolas" FontSize="11.5" Foreground="#00E5FF" Margin="0,3,0,2"/>
+                        <TextBlock x:Name="TxtSummaryNote" Text="Layer chuẩn: MEP_ELEC_TMC • Đáy bằng BOP"
+                                   FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="TxtWarning" Text="" FontSize="11" Foreground="#FFD600" Margin="0,3,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+
+                    <!-- Confirm Button -->
+                    <Button Grid.Row="2" x:Name="BtnConfirm" Height="44" Click="BtnConfirm_Click"
+                            Background="#00D4F0" Foreground="#0C121C" FontWeight="Bold" FontSize="13" Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="12,0">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="#33E6FF"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

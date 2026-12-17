@@ -149,9 +149,9 @@ namespace TaiAiAddin.Views
                     z1 / 1000.0, lead, z2 / 1000.0);
             }
 
-            btnView2D.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#161B26" : "#00E5FF"));
+            btnView2D.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#0D1117" : "#00E5FF"));
             btnView2D.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#94A3B8" : "#06080D"));
-            btnViewElev.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#00E5FF" : "#161B26"));
+            btnViewElev.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#00E5FF" : "#0D1117"));
             btnViewElev.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isElevView ? "#06080D" : "#94A3B8"));
             txtPreviewCaption.Text = _isElevView ? "Mặt cắt đứng • Mô phỏng Ống Điện" : "Mặt bằng 2D • Mô phỏng Đầu răng + Đá Z";
 
@@ -169,8 +169,8 @@ namespace TaiAiAddin.Views
             }
             else
             {
-                card.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433"));
-                card.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#333D54"));
+                card.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117"));
+                card.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263044"));
                 badge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A3246"));
                 badgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
             }
@@ -333,7 +333,7 @@ namespace TaiAiAddin.Views
                 Y1 = y1,
                 X2 = x2,
                 Y2 = y2,
-                Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E2433")),
+                Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0D1117")),
                 StrokeThickness = Math.Max(1.0, thick - 4.0)
             });
         }
