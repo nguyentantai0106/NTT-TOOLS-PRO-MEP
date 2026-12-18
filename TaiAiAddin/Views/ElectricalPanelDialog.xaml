@@ -455,24 +455,10 @@
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
 
-                        <Border Width="34" Height="34" CornerRadius="6" Margin="0,0,8,0" VerticalAlignment="Center">
-
-                            <Border.Background>
-
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-
-                                    <GradientStop Color="#007ACC" Offset="0"/>
-
-                                    <GradientStop Color="#005A9E" Offset="1"/>
-
-                                </LinearGradientBrush>
-
-                            </Border.Background>
-
-                            <TextBlock Text="NTT" Foreground="White" FontWeight="Black" FontSize="11" 
-
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe UI Black, Impact, Arial Black"/>
-
+                        <Border Width="38" Height="38" CornerRadius="7" Margin="0,0,10,0" VerticalAlignment="Center"
+                                Background="#080C14" BorderBrush="#00E5FF" BorderThickness="1.2" Padding="3">
+                            <Image x:Name="imgLogoBadge" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
 
                         <StackPanel>

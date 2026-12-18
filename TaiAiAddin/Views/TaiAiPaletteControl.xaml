@@ -737,28 +737,11 @@
 
 
 
-                <!-- Logo Badge NTT với gradient phát sáng -->
-
-                <Border x:Name="borderLogoBadge" Grid.Column="0" Width="42" Height="42" CornerRadius="7" Margin="0,0,10,0" VerticalAlignment="Center">
-
-                    <Border.Background>
-
-                        <LinearGradientBrush x:Name="gradLogo" StartPoint="0,0" EndPoint="1,1">
-
-                            <GradientStop x:Name="gradStop1" Color="#00E5FF" Offset="0"/>
-
-                            <GradientStop x:Name="gradStop2" Color="#007ACC" Offset="1"/>
-
-                        </LinearGradientBrush>
-
-                    </Border.Background>
-
-                    <TextBlock x:Name="txtLogoText" Text="NTT" Foreground="#000000" FontWeight="Black" FontSize="14" 
-
-                               HorizontalAlignment="Center" VerticalAlignment="Center" 
-
-                               FontFamily="Segoe UI Black, Impact, Arial Black, Segoe UI"/>
-
+                <!-- Logo NTT mới 3D (đã tách nền, viền Cyan phát sáng nhẹ) -->
+                <Border x:Name="borderLogoBadge" Grid.Column="0" Width="44" Height="44" CornerRadius="8" Margin="0,0,10,0"
+                        VerticalAlignment="Center" Background="#080C14" BorderBrush="#00E5FF" BorderThickness="1.2" Padding="3">
+                    <Image x:Name="imgLogoBadge" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
 
 

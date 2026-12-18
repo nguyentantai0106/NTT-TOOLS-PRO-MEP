@@ -546,6 +546,10 @@
 
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\ntt_logo.png" />
+  </ItemGroup>
+
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 
 </Project>

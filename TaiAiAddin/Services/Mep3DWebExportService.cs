@@ -294,7 +294,7 @@ namespace TaiAiAddin.Services
 
             // 1. Quick Access Bar
             sb.AppendLine("#qbar{height:28px;background:var(--chrome);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:11.5px;flex-shrink:0;}");
-            sb.AppendLine(".qleft{display:flex;align-items:center;gap:6px;} .app-ico{background:#0284c7;color:#fff;font-weight:800;font-size:10px;padding:2px 6px;border-radius:3px;}");
+            sb.AppendLine(".qleft{display:flex;align-items:center;gap:6px;} .app-ico{display:inline-flex;align-items:center;gap:4px;background:#080c14;border:1px solid #00e5ff;color:#00e5ff;font-weight:800;font-size:10px;padding:1px 6px;border-radius:4px;}");
             sb.AppendLine(".qbtn{background:transparent;border:1px solid transparent;border-radius:3px;padding:2px 6px;font-size:11px;color:var(--text);cursor:pointer;} .qbtn:hover{background:var(--hover);border-color:var(--border);}");
             sb.AppendLine(".qtitle{font-weight:600;color:var(--text);font-size:11.5px;}");
             sb.AppendLine("#txtSearch{height:20px;width:190px;border:1px solid var(--border);border-radius:10px;padding:0 9px;font-size:11px;background:var(--vp-bg);color:var(--text);outline:none;}");
@@ -385,7 +385,9 @@ namespace TaiAiAddin.Services
             // === 1. QUICK ACCESS BAR ===
             sb.AppendLine("<div id=\"qbar\">");
             sb.AppendLine("  <div class=\"qleft\">");
-            sb.AppendLine("    <span class=\"app-ico\">NTT 3D</span>");
+            string logoUri = CadHelper.GetEmbeddedLogoDataUri();
+            string logoImg = string.IsNullOrEmpty(logoUri) ? "" : ("<img src=\"" + logoUri + "\" style=\"height:14px;width:14px;object-fit:contain;vertical-align:middle;\"/>");
+            sb.AppendLine("    <span class=\"app-ico\">" + logoImg + "3D</span>");
             if (isLiveCadConnected)
             {
                 sb.AppendLine("    <button class=\"qbtn\" onclick=\"refreshFromCad()\" title=\"Đồng bộ mới nhất từ AutoCAD\">🔄 Reload</button>");

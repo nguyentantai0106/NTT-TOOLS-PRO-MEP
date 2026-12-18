@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Windows.Media.Imaging;
 using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 
@@ -175,6 +177,93 @@ namespace TaiAiAddin.Services
             {
                 return ObjectId.Null;
             }
+        }
+
+        private static BitmapImage _cachedLogoBitmap;
+        private static string _cachedLogoDataUri;
+
+        private static byte[] LoadEmbeddedLogoBytes()
+        {
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                string[] names = asm.GetManifestResourceNames();
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (names[i].EndsWith("ntt_logo.png", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using (Stream s = asm.GetManifestResourceStream(names[i]))
+                        {
+                            if (s != null)
+                            {
+                                byte[] buf = new byte[s.Length];
+                                int read = 0;
+                                while (read < buf.Length)
+                                {
+                                    int n = s.Read(buf, read, buf.Length - read);
+                                    if (n <= 0) break;
+                                    read += n;
+                                }
+                                if (read > 32) return buf;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string[] paths = new string[]
+                {
+                    Path.Combine(appData, "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Resources", "ntt_logo.png"),
+                    @"C:\Users\User\.gemini\antigravity\worktrees\00.BAI 1_TOOLS\sync_github_data\TaiAiAddin\Resources\ntt_logo.png"
+                };
+                for (int i = 0; i < paths.Length; i++)
+                {
+                    if (File.Exists(paths[i])) return File.ReadAllBytes(paths[i]);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static BitmapImage LoadEmbeddedLogoBitmap()
+        {
+            if (_cachedLogoBitmap != null) return _cachedLogoBitmap;
+            try
+            {
+                byte[] bytes = LoadEmbeddedLogoBytes();
+                if (bytes != null && bytes.Length > 32)
+                {
+                    using (MemoryStream ms = new MemoryStream(bytes))
+                    {
+                        BitmapImage bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.StreamSource = ms;
+                        bi.EndInit();
+                        bi.Freeze();
+                        _cachedLogoBitmap = bi;
+                    }
+                }
+            }
+            catch { }
+            return _cachedLogoBitmap;
+        }
+
+        public static string GetEmbeddedLogoDataUri()
+        {
+            if (!string.IsNullOrEmpty(_cachedLogoDataUri)) return _cachedLogoDataUri;
+            try
+            {
+                byte[] bytes = LoadEmbeddedLogoBytes();
+                if (bytes != null && bytes.Length > 32)
+                    _cachedLogoDataUri = "data:image/png;base64," + Convert.ToBase64String(bytes);
+            }
+            catch { }
+            return _cachedLogoDataUri ?? "";
         }
     }
 }

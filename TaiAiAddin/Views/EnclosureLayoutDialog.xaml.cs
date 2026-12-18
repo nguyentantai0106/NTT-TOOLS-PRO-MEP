@@ -37,6 +37,7 @@ namespace TaiAiAddin.Views
         public EnclosureLayoutDialog(ElectricalPanel panel)
         {
             InitializeComponent();
+            if (imgLogoBadge != null) imgLogoBadge.Source = TaiAiAddin.Services.CadHelper.LoadEmbeddedLogoBitmap();
 
             List<ElectricalPanel> allPanels = PanelStorageService.GetAllPanels();
             if (panel != null)

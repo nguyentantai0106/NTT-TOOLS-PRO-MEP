@@ -222,6 +222,7 @@ public partial class ElectricalPanelDialog : Window
 		{
 			_isInitializing = true;
 			InitializeComponent();
+			if (imgLogoBadge != null) imgLogoBadge.Source = CadHelper.LoadEmbeddedLogoBitmap();
 			_calculator = new ElectricalCalculator();
 			_drawingService = new ElectricalDrawingService();
 			_params = new DrawingParameters();

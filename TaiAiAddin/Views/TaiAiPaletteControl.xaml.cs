@@ -345,6 +345,12 @@ namespace TaiAiAddin.Views
 
 
 
+            // 1. Nạp ảnh Logo NTT mới (từ EmbeddedResource, an toàn cả khi Hot-Reload)
+            if (imgLogoBadge != null)
+            {
+                imgLogoBadge.Source = CadHelper.LoadEmbeddedLogoBitmap();
+            }
+
             // 1. Nạp theme đã lưu trước đó của người dùng (Mặc định Theme 10: Sapphire Liquid Glass)
             int savedTheme = LoadThemeSetting();
             if (savedTheme < 1 || (_themes != null && savedTheme > _themes.Length)) savedTheme = 10;
@@ -732,16 +738,15 @@ namespace TaiAiAddin.Views
 
 
 
-            // 3. Cập nhật Gradient Logo NTT
-
-            if (gradStop1 != null && gradStop2 != null)
-
+            // 3. Đồng bộ viền phát sáng quanh Logo NTT theo Theme hiện tại
+            if (borderLogoBadge != null)
             {
-
-                gradStop1.Color = (Color)ColorConverter.ConvertFromString(t.Grad1);
-
-                gradStop2.Color = (Color)ColorConverter.ConvertFromString(t.Grad2);
-
+                borderLogoBadge.Background = new SolidColorBrush(Color.FromRgb(8, 12, 20));
+                try
+                {
+                    borderLogoBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(t.Grad1));
+                }
+                catch { }
             }
 
             // 4. Kích hoạt hiệu ứng nền ảnh Galaxy (Theme 8) & Sapphire Liquid Glass (Theme 10)
@@ -755,14 +760,6 @@ namespace TaiAiAddin.Views
 
             // 6. Kích hoạt hiệu ứng ánh sáng hào quang phát quang (Theme 9: Gemini Dark Glow)
             UpdateGlowVisual(themeIndex);
-
-            if (txtLogoText != null)
-
-            {
-
-                txtLogoText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(t.LogoTextBg));
-
-            }
 
 
 
@@ -1108,8 +1105,8 @@ namespace TaiAiAddin.Views
                 TextBlock tb = dep as TextBlock;
                 if (tb != null)
                 {
-                    // Giữ nguyên chữ đen trên logo NTT hoặc bên trong các badge nền sáng (60 FPS, DAIKIN VRV, PRO MEP...)
-                    if (tb != txtLogoText && !IsDarkColorBrush(tb.Foreground) && !IsInsideBrightBadge(tb))
+                    // Giữ nguyên chữ bên trong các badge nền sáng (60 FPS, DAIKIN VRV, PRO MEP...)
+                    if (!IsDarkColorBrush(tb.Foreground) && !IsInsideBrightBadge(tb))
                     {
                         if (!_savedGlassTextForegrounds.ContainsKey(tb))
                         {
