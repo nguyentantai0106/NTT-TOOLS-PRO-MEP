@@ -568,6 +568,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\ntt_logo.png" />
+    <EmbeddedResource Include="Resources\liquid_glass_bg.jpg" />
+    <EmbeddedResource Include="Resources\galaxy_bg.png" />
   </ItemGroup>
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

@@ -861,6 +861,7 @@ namespace TaiAiAddin.Views
                 List<string> candidatePaths = new List<string>
                 {
                     Path.Combine(appData, "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Resources", fileName),
+                    Path.Combine(appData, "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Windows", "Resources", fileName),
                     Path.Combine(appData, "TaiAiAddin", fileName),
                     Path.Combine(@"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin\Resources", fileName)
                 };
@@ -890,6 +891,43 @@ namespace TaiAiAddin.Views
                         bi.EndInit();
                         bi.Freeze();
                         return bi;
+                    }
+                }
+
+                // Fallback 100% di động: nạp trực tiếp từ EmbeddedResource bên trong TaiAiAddin.dll (hoạt động mọi máy & cả khi NTTRELOAD từ byte[])
+                Assembly asm = typeof(TaiAiPaletteControl).Assembly;
+                string[] resNames = asm.GetManifestResourceNames();
+                for (int i = 0; i < resNames.Length; i++)
+                {
+                    if (resNames[i].EndsWith(fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        using (Stream s = asm.GetManifestResourceStream(resNames[i]))
+                        {
+                            if (s != null && s.Length > 32)
+                            {
+                                byte[] buf = new byte[s.Length];
+                                int read = 0;
+                                while (read < buf.Length)
+                                {
+                                    int n = s.Read(buf, read, buf.Length - read);
+                                    if (n <= 0) break;
+                                    read += n;
+                                }
+                                if (read > 32)
+                                {
+                                    using (MemoryStream ms = new MemoryStream(buf, 0, read))
+                                    {
+                                        BitmapImage bi = new BitmapImage();
+                                        bi.BeginInit();
+                                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                                        bi.StreamSource = ms;
+                                        bi.EndInit();
+                                        bi.Freeze();
+                                        return bi;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
