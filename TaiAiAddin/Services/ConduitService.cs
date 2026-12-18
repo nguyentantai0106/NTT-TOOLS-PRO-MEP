@@ -4602,7 +4602,40 @@ namespace TaiAiAddin.Services
         /// <summary>
         /// Chèn Block ký hiệu Ống Lên / Xuống Đứng 90° khi đổi cao độ liên tục ([CaoDo]) + ghi chú + gắn chiều dài |ΔZ| vào BOQ.
         /// </summary>
-        private static void InsertElevationDropSymbol(
+        public static ObjectId InsertRoundJunctionBoxAtPoint(
+            Document doc,
+            Point3d posWcs,
+            string variant,
+            double rotRad,
+            ConduitParams p)
+        {
+            if (doc == null || p == null) return ObjectId.Null;
+            int d = ConduitParams.NormalizeDiameterForMaterial(p.DiameterMm, p.Material);
+            string blkName = GetRoundBoxBlockName(p.IsSteel, string.IsNullOrEmpty(variant) ? "2" : variant, d);
+            Database db = doc.Database;
+            using (DocumentLock dl = doc.LockDocument())
+            {
+                ObjectId btrId = EnsureConduitBlockImported(db, blkName);
+                if (btrId.IsNull) return ObjectId.Null;
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    EnsureAllConduitLayers(db, tr);
+                    BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                    BlockReference br = new BlockReference(posWcs, btrId);
+                    br.Rotation = rotRad;
+                    br.Layer = GetFitLayer(p);
+                    br.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                    ms.AppendEntity(br);
+                    tr.AddNewlyCreatedDBObject(br, true);
+                    StampConduitXData(db, tr, br, p, 0.0, "BOX_LAMP");
+                    tr.Commit();
+                    return br.ObjectId;
+                }
+            }
+        }
+
+        public static void InsertElevationDropSymbol(
             Document doc,
             Point3d posWcs,
             Vector3d refDir,

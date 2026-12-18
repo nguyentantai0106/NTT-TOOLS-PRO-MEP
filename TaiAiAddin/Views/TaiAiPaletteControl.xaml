@@ -363,7 +363,15 @@
 
                                 CornerRadius="6" Padding="{TemplateBinding Padding}">
 
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid>
+
+                                <Border VerticalAlignment="Top" Height="1" Margin="-6,-8,-6,0" CornerRadius="1"
+
+                                        Background="{DynamicResource GlassTopGlintBrush}" IsHitTestVisible="False"/>
+
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                            </Grid>
 
                         </Border>
 
@@ -3047,12 +3055,10 @@
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" x:Name="btnSmacnaVogd" Content="⚡ Trục Đứng [VOGD]"
                                             Style="{StaticResource FluidConfigButtonStyle}"
-                                            Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
                                             Click="BtnSmacnaVogd_Click" Padding="4,6"
                                             ToolTip="Vẽ Ống Gió Trục Đứng / Giảm cao độ chữ X sạch sẽ đồng bộ BIM 3D &amp; BOQOG (Lệnh VOGD)"/>
                                     <Button Grid.Column="2" x:Name="btnSmacnaVpk" Content="🔧 Phụ Kiện [VPK]"
                                             Style="{StaticResource FluidConfigButtonStyle}"
-                                            Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
                                             Click="BtnSmacnaVpk_Click" Padding="4,6"
                                             ToolTip="Chèn Van VCD/FD/MFD, Cổ bạt, Côn thu, Chuyển vuông-tròn, Tê VTE, Nắp bịt (Lệnh VPK)"/>
                                 </Grid>
@@ -4813,7 +4819,7 @@
 
                                 <Button x:Name="btnAutoSprinkler" Content="🚀 Chọn Phòng CAD &amp; Rải Sprinkler Tự Động" 
 
-                                        Style="{StaticResource FluidConfigButtonStyle}" Background="#D32F2F" Foreground="#FFFFFF"
+                                        Style="{StaticResource FluidConfigButtonStyle}" BorderBrush="#FF5252"
 
                                         FontWeight="Bold" Padding="12,8" Click="BtnAutoSprinkler_Click"/>
 
@@ -5685,7 +5691,6 @@
                             <!-- Nút quét 2 đoạn máng khác cao độ -> mở bảng XDATA LOD 400 chèn phụ kiện chữ Z -->
                             <Button x:Name="btnConnectTmcZ" Content="⚡ Nối Z 2 Đoạn Máng Khác Cao Độ (XDATA • Z45°/Z90°)"
                                     Style="{StaticResource FluidConfigButtonStyle}"
-                                    Background="#102631" Foreground="#00E5FF" BorderBrush="#00E5FF" BorderThickness="1"
                                     Click="BtnConnectTmcZ_Click" Margin="0,0,0,6"
                                     ToolTip="Quét 2 đoạn máng thẳng hàng khác cao độ -> mở bảng XDATA LOD 400 chọn chèn phụ kiện chữ Z 45° hoặc 90° (Lệnh NTTTMCZ)"/>
 
@@ -5717,6 +5722,91 @@
 
 
 
+                    <!-- Nhóm 1B: Thiết Kế & Bố Trí Hệ Thống Chiếu Sáng (TCVN 7114-1) -->
+                    <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
+                        <Expander.Header>
+                            <DockPanel HorizontalAlignment="Stretch">
+                                <TextBlock Text="💡 THIẾT KẾ &amp; BỐ TRÍ HỆ THỐNG CHIẾU SÁNG" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentCyan}"/>
+                                <Border Background="#00E5FF" CornerRadius="3" Padding="4,1" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                    <TextBlock Text="TCVN 7114" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
+                                </Border>
+                            </DockPanel>
+                        </Expander.Header>
+                        <StackPanel HorizontalAlignment="Stretch">
+                            <Button x:Name="btnOpenLightingDialog" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Margin="0,0,0,8" Click="BtnOpenLightingDialog_Click"
+                                    Padding="10,9"
+                                    ToolTip="Tính toán độ rọi Lux (TCVN 7114-1), bố trí lưới đèn, công tắc, đi dây phân mạch &amp; đồng bộ SLD/BIM 3D (Lệnh: NTTLIGHT)">
+                                <Grid HorizontalAlignment="Stretch">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="💡" FontSize="18" Margin="2,0,10,0" VerticalAlignment="Center" Foreground="#FFD600"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                        <TextBlock Text="Thiết Kế &amp; Bố Trí Chiếu Sáng (Lux)" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Tính Lux TCVN, lưới đèn M×N, Công tắc, Shop Đèn, SLD" FontSize="9.5" Foreground="#E0F2FE" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,6">
+                                <Button Content="〰 Đi Dây Đèn Nhanh" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Margin="0,0,3,0" Padding="6,6" Click="BtnQuickWireLights_Click"
+                                        ToolTip="Chọn các Block đèn/công tắc -> tự nối dây cong Arc trên layer NTT_ELEC_LIGHT_WIRE (Lệnh: NTTLIGHTWIRE)"/>
+                                <Button Content="📋 Bảng Thống Kê Đèn" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Margin="3,0,0,0" Padding="6,6" Click="BtnExportLightingBoq_Click"
+                                        ToolTip="Thống kê số lượng đèn, công tắc, tổng W ra AcDb Table (Lệnh: NTTLIGHTBOQ)"/>
+                            </UniformGrid>
+
+                            <Button Content="🔍 Tìm &amp; Chèn Nhanh Block Đèn / Công Tắc" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Padding="6,6" Click="BtnSearchLightingBlocks_Click"
+                                    ToolTip="Mở thư viện Tìm &amp; Chèn Nhanh Block Đèn, Đèn Sự Cố, Công Tắc (NTT-DEN / NTT-CongTac)"/>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Nhóm 1C: Thiết Kế & Bố Trí Hệ Thống Ổ Cắm (1P / IP55 / Âm Sàn / 3P-5D / 3P-4D / FCU) -->
+                    <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
+                        <Expander.Header>
+                            <DockPanel HorizontalAlignment="Stretch">
+                                <TextBlock Text="🔌 THIẾT KẾ &amp; BỐ TRÍ HỆ THỐNG Ổ CẮM" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentCyan}"/>
+                                <Border Background="#00E676" CornerRadius="3" Padding="4,1" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                    <TextBlock Text="1P/3P/FCU" FontSize="8.5" FontWeight="Bold" Foreground="#000000"/>
+                                </Border>
+                            </DockPanel>
+                        </Expander.Header>
+                        <StackPanel HorizontalAlignment="Stretch">
+                            <Button x:Name="btnOpenSocketDialog" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Margin="0,0,0,8" Click="BtnOpenSocketDialog_Click" Padding="10,9"
+                                    ToolTip="Bố trí &amp; Shop Ổ cắm 1P, Chống nước IP55, Âm sàn, 3 Pha (5 dây/4 dây), FCU, LAN/TV + SLD &amp; BIM 3D (Lệnh: NTTSOCKET)">
+                                <Grid HorizontalAlignment="Stretch">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔌" FontSize="18" Margin="2,0,10,0" VerticalAlignment="Center" Foreground="#00E676"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                        <TextBlock Text="Thiết Kế &amp; Shop Ổ Cắm (1P / 3P / FCU)" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
+                                        <TextBlock Text="1P, IP55, Âm sàn, 3P 5 dây/4 dây, FCU, Dây/Ống, SLD" FontSize="9.5" Foreground="#E0F2FE" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,6">
+                                <Button Content="〰 Nối Dây Ổ Cắm (///)" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Margin="0,0,3,0" Padding="6,6" Click="BtnQuickWireSockets_Click"
+                                        ToolTip="Chọn các Block ổ cắm -> tự nối dây kèm gạch chéo số dây /// trên layer NTT_ELEC_SOCKET_WIRE (Lệnh: NTTSOCKETWIRE)"/>
+                                <Button Content="📋 Thống Kê Ổ Cắm" Style="{StaticResource FluidConfigButtonStyle}"
+                                        Margin="3,0,0,0" Padding="6,6" Click="BtnExportSocketBoq_Click"
+                                        ToolTip="Xuất Bảng Thống Kê Ổ Cắm (AcDb Table) theo chủng loại, pha/dòng, cao độ EL (Lệnh: NTTSOCKETBOQ)"/>
+                            </UniformGrid>
+
+                            <Button Content="🔍 Tìm &amp; Chèn Nhanh Block Ổ Cắm / Điện Nhẹ" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Padding="6,6" Click="BtnSearchSocketBlocks_Click"
+                                    ToolTip="Mở thư viện Tìm &amp; Chèn Nhanh Block Ổ Cắm 1P, IP55, Âm sàn, 3P, FCU, LAN, TV"/>
+                        </StackPanel>
+                    </Expander>
+
                     <!-- Nhóm 1: Các công cụ Thiết kế & Vẽ Tủ Điện -->
 
                     <Expander Style="{StaticResource FluidAccordionExpanderStyle}" IsExpanded="False">
@@ -5743,8 +5833,8 @@
 
                             <!-- Nút 0: Trung Tâm Tính Toán Thiết Kế Điện (IEC 60364 / 60909 / TCVN) -->
                             <Button x:Name="btnOpenElecDesignSuite" Style="{StaticResource FluidConfigButtonStyle}"
-                                    Background="#006064" Margin="0,0,0,8" Click="BtnOpenElecDesignSuite_Click"
-                                    BorderThickness="0" Padding="10,9"
+                                    Margin="0,0,0,8" Click="BtnOpenElecDesignSuite_Click"
+                                    Padding="10,9"
                                     ToolTip="Trung tâm Tính toán Thiết kế Hệ thống Điện đa tủ (MBA/MPĐ, IEC 60364/60909, Excel công thức sống, Thuyết minh)">
                                 <Grid HorizontalAlignment="Stretch">
                                     <Grid.ColumnDefinitions>
@@ -5754,7 +5844,7 @@
                                     <TextBlock Grid.Column="0" Text="🧮" FontSize="18" Margin="2,0,10,0" VerticalAlignment="Center" Foreground="#00E5FF"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch">
                                         <TextBlock Text="Tính Toán Thiết Kế Hệ Thống Điện" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Mạng đa tủ MBA/MPĐ, Cáp IEC, Ngắn mạch 60909, Excel" FontSize="9.5" Foreground="#B2EBF2" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Mạng đa tủ MBA/MPĐ, Cáp IEC, Ngắn mạch 60909, Excel" FontSize="9.5" Foreground="#E0F2FE" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -5763,9 +5853,9 @@
 
                             <Button x:Name="btnOpenElectricalDialog" Style="{StaticResource FluidConfigButtonStyle}" 
 
-                                    Background="#E65100" Margin="0,0,0,8" Click="BtnOpenElectricalDialog_Click"
+                                    Margin="0,0,0,8" Click="BtnOpenElectricalDialog_Click"
 
-                                    BorderThickness="0" Padding="10,9"
+                                    Padding="10,9"
 
                                     ToolTip="Tạo Sơ Đồ Nguyên Lý, chọn Aptomat, Cáp điện, Tính toán phụ tải">
 
@@ -5785,7 +5875,7 @@
 
                                         <TextBlock Text="Vẽ Sơ Đồ Nguyên Lý Tủ Điện (SLD)" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
 
-                                        <TextBlock Text="Tính toán phụ tải, cáp nguồn, chọn Aptomat 1P/2P/3P/4P" FontSize="9.5" Foreground="#FFE0B2" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Tính toán phụ tải, cáp nguồn, chọn Aptomat 1P/2P/3P/4P" FontSize="9.5" Foreground="#E0F2FE" TextWrapping="Wrap"/>
 
                                     </StackPanel>
 
@@ -5799,9 +5889,9 @@
 
                             <Button x:Name="btnOpenEnclosureDialog" Style="{StaticResource FluidConfigButtonStyle}" 
 
-                                    Background="#6A1B9A" Click="BtnOpenEnclosureDialog_Click"
+                                    Click="BtnOpenEnclosureDialog_Click"
 
-                                    BorderThickness="0" Padding="10,9"
+                                    Padding="10,9"
 
                                     ToolTip="Thiết kế, Tùy chỉnh Block và Bố trí Mặt bằng Vỏ tủ điện Form 2B">
 
@@ -5821,7 +5911,7 @@
 
                                         <TextBlock Text="Vẽ Mặt Bằng Bố Trí Vỏ Tủ Điện" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
 
-                                        <TextBlock Text="Preview Canvas, sắp xếp MCB, MCCB, Đèn báo, Đồng hồ" FontSize="9.5" Foreground="#E1BEE7" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Preview Canvas, sắp xếp MCB, MCCB, Đèn báo, Đồng hồ" FontSize="9.5" Foreground="#E0F2FE" TextWrapping="Wrap"/>
 
                                     </StackPanel>
 
@@ -6040,7 +6130,7 @@
                                     <Button Grid.Column="0" x:Name="btnConduitMatPvc" Content="Nhựa uPVC" Height="30" Padding="4,2"
                                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                             Style="{StaticResource FluidConfigButtonStyle}"
-                                            Background="#2A2210" BorderBrush="#FF9100" Foreground="#FFB74D" FontWeight="SemiBold" FontSize="10.5"
+                                            Background="{DynamicResource MepBtnGlassActiveBg}" BorderBrush="{DynamicResource MepBtnGlassActiveBorder}" Foreground="White" FontWeight="Bold" FontSize="10.5"
                                             Click="BtnConduitMaterial_Click" Tag="PVC"
                                             ToolTip="Ống nhựa cứng uPVC &amp; Ruột gà nhựa (D16–D40, cây 2.92m)"/>
                                     <Button Grid.Column="2" x:Name="btnConduitMatEmt" Content="Thép EMT" Height="30" Padding="4,2"

@@ -43,6 +43,55 @@ namespace TaiAiAddin.Views
             }
         }
 
+        private void BtnOpenLightingDialog_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                LightingDesignDialog dlg = new LightingDesignDialog();
+                Application.ShowModalWindow(dlg);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(string.Format("Lỗi mở Thiết Kế Chiếu Sáng: {0}", ex.Message), "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BtnQuickWireLights_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null) return;
+                Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                LightingDesignService.ExecuteQuickWireLights(doc);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(string.Format("Lỗi đi dây đèn nhanh: {0}", ex.Message), "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BtnExportLightingBoq_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null) return;
+                Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                LightingDesignService.ExecuteExportLightingBoqTable(doc);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(string.Format("Lỗi xuất bảng thống kê đèn: {0}", ex.Message), "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BtnSearchLightingBlocks_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc != null) doc.SendStringToExecute("NTTBLK ", true, false, true);
+        }
+
         private void BtnOpenElectricalDialog_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -558,10 +607,8 @@ namespace TaiAiAddin.Views
         {
             try
             {
-                var activeBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 145, 0));   // Amber #FF9100
-                var activeFg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 22, 31));    // Dark #12161F
-                var defaultBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 229, 255));  // Cyan #00E5FF
-                var defaultFg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 22, 31));
+                Brush activeGlassBg = this.TryFindResource("MepBtnGlassActiveBg") as Brush;
+                Brush activeGlassBorder = this.TryFindResource("MepBtnGlassActiveBorder") as Brush;
 
                 Button[] btns = new Button[] { btnDrawTray, btnDrawTrunking, btnDrawLadder };
                 CableTrayType[] types = new CableTrayType[] { CableTrayType.Tray, CableTrayType.Trunking, CableTrayType.Ladder };
@@ -569,8 +616,18 @@ namespace TaiAiAddin.Views
                 {
                     if (btns[i] == null) continue;
                     bool isAct = (types[i] == activeType);
-                    btns[i].Background = isAct ? activeBg : defaultBg;
-                    btns[i].Foreground = isAct ? activeFg : defaultFg;
+                    if (isAct)
+                    {
+                        if (activeGlassBg != null) btns[i].Background = activeGlassBg;
+                        if (activeGlassBorder != null) btns[i].BorderBrush = activeGlassBorder;
+                        btns[i].Foreground = Brushes.White;
+                    }
+                    else
+                    {
+                        btns[i].ClearValue(Button.BackgroundProperty);
+                        btns[i].ClearValue(Button.BorderBrushProperty);
+                        btns[i].ClearValue(Button.ForegroundProperty);
+                    }
                 }
             }
             catch { }
@@ -909,25 +966,12 @@ namespace TaiAiAddin.Views
                 : (mat == ConduitMaterial.SteelEmt ? btnConduitMatEmt : btnConduitMatImc);
             if (activeMatBtn != null)
             {
-                if (mat == ConduitMaterial.Pvc)
-                {
-                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 34, 16));
-                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 145, 0));
-                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 183, 77));
-                }
-                else if (mat == ConduitMaterial.SteelEmt)
-                {
-                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 42, 54));
-                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 229, 255));
-                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 229, 255));
-                }
-                else
-                {
-                    activeMatBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 36, 62));
-                    activeMatBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
-                    activeMatBtn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252));
-                }
-                activeMatBtn.FontWeight = FontWeights.SemiBold;
+                Brush activeGlassBg = this.TryFindResource("MepBtnGlassActiveBg") as Brush;
+                Brush activeGlassBorder = this.TryFindResource("MepBtnGlassActiveBorder") as Brush;
+                if (activeGlassBg != null) activeMatBtn.Background = activeGlassBg;
+                if (activeGlassBorder != null) activeMatBtn.BorderBrush = activeGlassBorder;
+                activeMatBtn.Foreground = Brushes.White;
+                activeMatBtn.FontWeight = FontWeights.Bold;
             }
 
             // 2. Đồng bộ dải đường kính theo vật liệu
@@ -1174,17 +1218,22 @@ namespace TaiAiAddin.Views
         private void HighlightActiveConduitButton(Button activeBtn)
         {
             Button[] btns = new Button[] { btnDrawConduitRigid, btnDrawConduitFlex };
-            SolidColorBrush activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 145, 0));
+            Brush activeGlassBg = this.TryFindResource("MepBtnGlassActiveBg") as Brush;
+            Brush activeGlassBorder = this.TryFindResource("MepBtnGlassActiveBorder") as Brush;
             for (int i = 0; i < btns.Length; i++)
             {
                 if (btns[i] == null) continue;
                 if (btns[i] == activeBtn)
                 {
-                    btns[i].Background = activeBg;
+                    if (activeGlassBg != null) btns[i].Background = activeGlassBg;
+                    if (activeGlassBorder != null) btns[i].BorderBrush = activeGlassBorder;
+                    btns[i].Foreground = Brushes.White;
                 }
                 else
                 {
                     btns[i].ClearValue(Button.BackgroundProperty);
+                    btns[i].ClearValue(Button.BorderBrushProperty);
+                    btns[i].ClearValue(Button.ForegroundProperty);
                 }
             }
         }
@@ -1324,6 +1373,78 @@ namespace TaiAiAddin.Views
             catch (Exception ex)
             {
                 if (txtStatus != null) txtStatus.Text = "Lỗi mở thư mục: " + ex.Message;
+            }
+        }
+
+        // =========================================================================
+        // HỆ THỐNG THIẾT KẾ & SHOP Ổ CẮM (1P / IP55 / ÂM SÀN / 3P-5D / 3P-4D / FCU)
+        // =========================================================================
+        private void BtnOpenSocketDialog_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null)
+                {
+                    Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                    doc.SendStringToExecute("NTTSOCKET ", true, false, true);
+                }
+                else
+                {
+                    SocketDesignDialog dlg = new SocketDesignDialog();
+                    Application.ShowModalWindow(dlg);
+                }
+                if (txtStatus != null) txtStatus.Text = "Đang chạy lệnh Thiết Kế & Shop Ổ Cắm (NTTSOCKET).";
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi mở cửa sổ Ổ cắm: " + ex.Message;
+                MessageBox.Show("Lỗi mở cửa sổ Thiết Kế Ổ Cắm:\n" + ex.Message, "NTT TOOLS", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void BtnQuickWireSockets_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null) return;
+                Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                doc.SendStringToExecute("NTTSOCKETWIRE ", true, false, true);
+                if (txtStatus != null) txtStatus.Text = "Đang chạy lệnh Nối dây Ổ cắm nhanh (NTTSOCKETWIRE).";
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi nối dây Ổ cắm: " + ex.Message;
+            }
+        }
+
+        private void BtnExportSocketBoq_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc == null) return;
+                Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView();
+                doc.SendStringToExecute("NTTSOCKETBOQ ", true, false, true);
+                if (txtStatus != null) txtStatus.Text = "Đang chạy lệnh Xuất Bảng Thống Kê Ổ Cắm (NTTSOCKETBOQ).";
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi xuất bảng Ổ cắm: " + ex.Message;
+            }
+        }
+
+        private void BtnSearchSocketBlocks_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Commands.OpenQuickBlockSearchDialog("ELEC", "NTT-OCam");
+                if (txtStatus != null) txtStatus.Text = "Đang mở Tìm Kiếm & Chèn Nhanh Block Ổ Cắm / Điện Nhẹ.";
+            }
+            catch (Exception ex)
+            {
+                if (txtStatus != null) txtStatus.Text = "Lỗi mở thư viện Block Ổ cắm: " + ex.Message;
             }
         }
 

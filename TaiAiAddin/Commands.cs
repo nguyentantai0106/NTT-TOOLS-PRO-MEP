@@ -158,6 +158,12 @@ namespace TaiAiAddin
                     case "BOQOG": cmd.SmacnaBoqCommand(); return true;
                     case "TAOKHO3D": cmd.SmacnaTaoKho3DCommand(); return true;
                     case "TAOKHOSOLAR": cmd.SolarTaoKhoCommand(); return true;
+                    case "NTTLIGHT": cmd.LightingDesignCommand(); return true;
+                    case "NTTLIGHTWIRE": cmd.LightingQuickWireCommand(); return true;
+                    case "NTTLIGHTBOQ": cmd.LightingBoqTableCommand(); return true;
+                    case "NTTSOCKET": cmd.SocketDesignCommand(); return true;
+                    case "NTTSOCKETWIRE": cmd.SocketQuickWireCommand(); return true;
+                    case "NTTSOCKETBOQ": cmd.SocketBoqTableCommand(); return true;
                     case "TAOKHOCTN": cmd.PlumbingTaoKhoCtnCommand(); return true;
                     case "VCTN": cmd.PlumbingVctnCommand(); return true;
                     case "VCTNPL": cmd.PlumbingVctnPlCommand(); return true;
@@ -2742,6 +2748,78 @@ namespace TaiAiAddin
             if (TryForwardToLatest("TAOKHOSOLAR")) return;
             try { Services.SolarBlockLibraryService.ExecuteGenerateSolarLibrary(); }
             catch (System.Exception ex) { WriteSafeCadError("TAOKHOSOLAR", ex); }
+        }
+
+        [CommandMethod("NTTLIGHT")]
+        public void LightingDesignCommand()
+        {
+            if (TryForwardToLatest("NTTLIGHT")) return;
+            try
+            {
+                Views.LightingDesignDialog dlg = new Views.LightingDesignDialog();
+                Application.ShowModalWindow(dlg);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTLIGHT", ex); }
+        }
+
+        [CommandMethod("NTTLIGHTWIRE")]
+        public void LightingQuickWireCommand()
+        {
+            if (TryForwardToLatest("NTTLIGHTWIRE")) return;
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null) Services.LightingDesignService.ExecuteQuickWireLights(doc);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTLIGHTWIRE", ex); }
+        }
+
+        [CommandMethod("NTTLIGHTBOQ")]
+        public void LightingBoqTableCommand()
+        {
+            if (TryForwardToLatest("NTTLIGHTBOQ")) return;
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null) Services.LightingDesignService.ExecuteExportLightingBoqTable(doc);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTLIGHTBOQ", ex); }
+        }
+
+        [CommandMethod("NTTSOCKET")]
+        public void SocketDesignCommand()
+        {
+            if (TryForwardToLatest("NTTSOCKET")) return;
+            try
+            {
+                Views.SocketDesignDialog dlg = new Views.SocketDesignDialog();
+                Application.ShowModalWindow(dlg);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTSOCKET", ex); }
+        }
+
+        [CommandMethod("NTTSOCKETWIRE")]
+        public void SocketQuickWireCommand()
+        {
+            if (TryForwardToLatest("NTTSOCKETWIRE")) return;
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null) Services.SocketDesignService.ExecuteQuickWireSockets(doc);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTSOCKETWIRE", ex); }
+        }
+
+        [CommandMethod("NTTSOCKETBOQ")]
+        public void SocketBoqTableCommand()
+        {
+            if (TryForwardToLatest("NTTSOCKETBOQ")) return;
+            try
+            {
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null) Services.SocketDesignService.ExecuteExportSocketBoqTable(doc);
+            }
+            catch (System.Exception ex) { WriteSafeCadError("NTTSOCKETBOQ", ex); }
         }
 
         [CommandMethod("OG3D")]

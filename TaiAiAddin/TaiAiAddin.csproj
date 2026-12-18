@@ -180,6 +180,8 @@
     <Compile Include="Models\Mep3DModels.cs" />
     <Compile Include="Models\AutoDimModels.cs" />
     <Compile Include="Models\SmartTagModels.cs" />
+    <Compile Include="Models\LightingDesignModels.cs" />
+    <Compile Include="Models\SocketDesignModels.cs" />
 
     <Compile Include="Models\CadLayoutProcessorModels.cs" />
     <Compile Include="Models\RoomBoundaryModels.cs" />
@@ -254,6 +256,8 @@
     <Compile Include="Services\DuctParametricTeeService.cs" />
     <Compile Include="Services\Duct3DBuilderService.cs" />
     <Compile Include="Services\SolarBlockLibraryService.cs" />
+    <Compile Include="Services\LightingDesignService.cs" />
+    <Compile Include="Services\SocketDesignService.cs" />
     <Compile Include="Services\HvacLod300MeshBuilder.cs" />
     <Compile Include="Views\GasGuideClusterDialog.cs" />
 
@@ -355,6 +359,13 @@
 
     <Compile Include="Views\SmartTagDialog.xaml.cs">
       <DependentUpon>SmartTagDialog.xaml</DependentUpon>
+    </Compile>
+
+    <Compile Include="Views\LightingDesignDialog.xaml.cs">
+      <DependentUpon>LightingDesignDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\SocketDesignDialog.xaml.cs">
+      <DependentUpon>SocketDesignDialog.xaml</DependentUpon>
     </Compile>
 
     <Compile Include="Views\QuickBatchBlockDialog.xaml.cs">
@@ -492,6 +503,15 @@
     </Page>
 
     <Page Include="Views\SmartTagDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+
+    <Page Include="Views\LightingDesignDialog.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Views\SocketDesignDialog.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

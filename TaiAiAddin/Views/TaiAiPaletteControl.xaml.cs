@@ -955,10 +955,10 @@ namespace TaiAiAddin.Views
                     this.Resources["BtnGlassHoverBg"] = CreateFrozenVerticalGradient("#5CFFFFFF", "#782582F6", "#7A1D4ED8", 0.50);
                     SetThemeBrush("BtnGlassBorder", "#99BAE6FD");
 
-                    // Nút hành động chính kính Sapphire phát sáng nhẹ + viền pha lê + chữ trắng tương phản cao
-                    this.Resources["PrimaryBtnBg"] = CreateFrozenVerticalGradient("#66BAE6FD", "#991D6FD8", "#A60F469C", 0.44);
+                    // Nút hành động chính kính pha lê trong suốt đồng bộ + viền pha lê sáng + chữ trắng tương phản cao
+                    this.Resources["PrimaryBtnBg"] = CreateFrozenVerticalGradient("#42FFFFFF", "#5C102B54", "#72091B36", 0.42);
                     SetThemeBrush("PrimaryBtnFg", "#FFFFFF");
-                    SetThemeBrush("PrimaryBtnBorder", "#E67DD3FC");
+                    SetThemeBrush("PrimaryBtnBorder", "#CC7DD3FC");
 
                     // 6 Nút phân hệ MEP & Thanh Expander: kính pha lê trong suốt dịu mắt + phản chiếu đỉnh kính sắc nét
                     this.Resources["MepBtnGlassBg"] = CreateFrozenVerticalGradient("#26FFFFFF", "#4807162E", "#6B040E1E", 0.36);

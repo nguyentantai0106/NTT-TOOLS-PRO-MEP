@@ -636,10 +636,18 @@ namespace TaiAiAddin.Services
 
         private static void BuildLightFixtureParts(List<Lod300Part> parts, double w, double d, double h)
         {
-            double fw = Math.Max(0.18, Math.Min(1.25, w));
-            double fd = Math.Max(0.12, Math.Min(0.65, d));
-            double fh = Math.Max(0.035, Math.Min(0.09, h));
-            if (Math.Abs(fw - fd) < 0.06 && fw <= 0.28)
+            double fw = Math.Max(0.14, Math.Min(1.30, w));
+            double fd = Math.Max(0.11, Math.Min(0.70, d));
+            double fh = Math.Max(0.035, Math.Min(0.28, h));
+            if (fh >= 0.14 && Math.Abs(fw - fd) < 0.08)
+            {
+                // Đèn Highbay nhà xưởng UFO / Chóa nhôm (bộ tản nhiệt trên + chóa phản quang + mắt LED phát sáng)
+                double r = fw * 0.5;
+                AddPartCyl(parts, 0, 0, fh * 0.15, 0, 0, fh * 0.55, r * 0.42, 16, "#334155", false);
+                AddPartCyl(parts, 0, 0, -fh * 0.25, 0, 0, fh * 0.15, r, 18, "#94A3B8", false);
+                AddPartCyl(parts, 0, 0, -fh * 0.28, 0, 0, -fh * 0.24, r * 0.85, 16, "#FEF9C3", true);
+            }
+            else if (Math.Abs(fw - fd) < 0.06 && fw <= 0.28)
             {
                 // Đèn Downlight tròn âm trần
                 double r = fw * 0.5;
@@ -648,7 +656,7 @@ namespace TaiAiAddin.Services
             }
             else
             {
-                // Đèn LED Panel 600x600 / Đèn tuýp 1200x150
+                // Đèn LED Panel 600x600 / Panel 300x1200 / Đèn tuýp 1m2
                 AddPartBox(parts, 0, 0, 0, fw, fd, fh, "#E2E8F0", false);
                 AddPartBox(parts, 0, 0, -fh * 0.5 - 0.004, fw - 0.03, fd - 0.03, 0.008, "#FEF9C3", true);
             }
@@ -722,6 +730,29 @@ namespace TaiAiAddin.Services
                 AddPartBox(parts, 0, 0.018, 0, 0.086, 0.044, 0.086, "#94A3B8", false);
                 AddPartBox(parts, 0, -0.010, 0, 0.088, 0.014, 0.088, "#64748B", false); // Nắp che chống nước
                 AddPartBox(parts, 0, -0.018, -0.036, 0.028, 0.006, 0.010, "#1E293B", false); // Chốt gài dưới
+                return;
+            }
+
+            // 2B. Ổ cắm công nghiệp 3 Pha 5 dây (3P+N+PE CEE Đỏ) & 4 dây (3P+PE CEE Cam-Đỏ)
+            if (bUp.Contains("3P5") || bUp.Contains("3P4"))
+            {
+                bool is5W = bUp.Contains("3P5");
+                string capHex = is5W ? "#DC2626" : "#EA580C";
+                AddPartBox(parts, 0, 0.025, 0, 0.110, 0.070, 0.155, "#64748B", false); // Hộp đế công nghiệp IP67 xám
+                AddPartBox(parts, 0, -0.016, 0.018, 0.094, 0.016, 0.094, "#E2E8F0", false); // Mặt bích bắt vít
+                AddPartCyl(parts, 0, -0.020, 0.018, 0, -0.072, -0.008, 0.036, 16, capHex, false); // Cổ ổ cắm CEE đỏ/cam nghiêng
+                AddPartCyl(parts, 0, -0.070, -0.008, 0, -0.078, -0.011, 0.039, 16, "#991B1B", false); // Vành nắp che lò xo
+                AddPartCyl(parts, 0, 0.025, 0.078, 0, 0.025, 0.098, 0.014, 10, "#334155", false); // Ốc siết cáp PG21 đỉnh hộp
+                return;
+            }
+
+            // 2C. Ổ cắm / Công tắc cấp nguồn FCU & Điều hòa (20A/25A trên trần kỹ thuật)
+            if (bUp.Contains("FCU"))
+            {
+                AddPartBox(parts, 0, 0.020, 0, 0.090, 0.048, 0.090, "#0F766E", false); // Hộp kỹ thuật FCU xanh ngọc
+                AddPartBox(parts, 0, -0.008, 0, 0.088, 0.012, 0.088, "#F8FAFC", false); // Mặt nạ trắng
+                AddPartBox(parts, 0, -0.016, 0.004, 0.026, 0.010, 0.036, "#1E293B", false); // Nút công tắc cách ly 20A
+                AddPartBox(parts, 0.026, -0.015, 0.024, 0.010, 0.006, 0.010, "#EF4444", false); // Đèn báo nguồn đỏ
                 return;
             }
 

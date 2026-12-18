@@ -271,23 +271,25 @@ namespace TaiAiAddin.Services
                 Mep3DPoint p0 = vItem.PathPoints[0];
                 Mep3DPoint p1 = vItem.PathPoints[1];
 
-                // Nếu ống đứng cắm thẳng vào tâm đỉnh của 1 hộp gắn tường (IsWallMounted) -> căn đầu cắm khít mặt đỉnh hộp (Z_box + H/2)
+                // Nếu ống đứng cắm thẳng vào tâm hộp gắn tường (IsWallMounted) HOẶC Ổ cắm / Công tắc (SocketWall / SwitchWall)
+                // -> căn đầu cắm khít mép ĐÁY (nếu đi từ dưới lên) hoặc mép ĐỈNH (nếu đi từ trên xuống) -> 0 VA CHẠM ĐỎ!
                 for (int bIdx = 0; bIdx < items.Count; bIdx++)
                 {
                     Mep3DItem box = items[bIdx];
-                    if (box == null || !box.IsWallMounted || box.Center == null) continue;
+                    if (box == null || box.Center == null) continue;
+                    bool isSocketOrSwitch = (box.LodKind == ElectricalLod300Kind.SocketWall || box.LodKind == ElectricalLod300Kind.SwitchWall);
+                    if (!box.IsWallMounted && !isSocketOrSwitch) continue;
                     double bxy = Math.Sqrt((box.Center.X - p0.X) * (box.Center.X - p0.X) + (box.Center.Y - p0.Y) * (box.Center.Y - p0.Y));
-                    if (bxy <= Math.Max(45.0, box.WidthMm * 0.45))
+                    if (bxy <= Math.Max(55.0, box.WidthMm * 0.55))
                     {
-                        double zTopBox = box.ElevationMm + box.HeightMm * 0.5;
-                        if (Math.Abs(p1.Z - box.ElevationMm) <= Math.Abs(p0.Z - box.ElevationMm))
-                        {
-                            p1.Z = zTopBox;
-                        }
-                        else
-                        {
-                            p0.Z = zTopBox;
-                        }
+                        bool end1Closer = Math.Abs(p1.Z - box.ElevationMm) <= Math.Abs(p0.Z - box.ElevationMm);
+                        double zOther = end1Closer ? p0.Z : p1.Z;
+                        double halfH = Math.Max(30.0, box.HeightMm * 0.5);
+                        double zSnap = (zOther < box.ElevationMm)
+                            ? (box.ElevationMm - halfH - 2.0) // Đi từ dưới sàn lên -> chạm khít mép đáy ổ cắm
+                            : (box.ElevationMm + halfH + 2.0); // Đi từ trên trần xuống -> chạm khít mép đỉnh ổ cắm/công tắc
+                        if (end1Closer) p1.Z = zSnap;
+                        else p0.Z = zSnap;
                         vItem.LengthMm = Math.Abs(p1.Z - p0.Z);
                         ComputeItemBounds(vItem);
                         break;
@@ -313,6 +315,29 @@ namespace TaiAiAddin.Services
                     Mep3DPoint pEnd = (endIdx == 0) ? p0 : p1;
                     Mep3DPoint pOther = (endIdx == 0) ? p1 : p0;
                     double uvz = (pOther.Z > pEnd.Z) ? 1.0 : -1.0;
+
+                    // Nếu ngay tại đầu ống đứng (pEnd) đã có Hộp chia ngả V240 / Hộp thép tròn -> KHÔNG uốn cong bẻ cua đè qua Box!
+                    // Giữ ống đứng ĐI THẲNG TỪ TÂM NẮP/ĐÁY HỘP CHIA NGẢ (chuẩn thi công thực tế)!
+                    bool hasJunctionBoxAtEnd = false;
+                    for (int bxIdx = 0; bxIdx < items.Count; bxIdx++)
+                    {
+                        Mep3DItem bx = items[bxIdx];
+                        if (bx == null || bx.Center == null || bx.System != Mep3DSystem.ElectricalConduit) continue;
+                        string bxBlk = (bx.BlockName ?? "").ToUpperInvariant();
+                        if (!bxBlk.StartsWith("NTT_BOXCHIANGA") && !bxBlk.StartsWith("NTT_THEP_BOXTRON") && !bxBlk.StartsWith("NTT-BOX-"))
+                            continue;
+                        double dxy = Math.Sqrt((bx.Center.X - pEnd.X) * (bx.Center.X - pEnd.X) + (bx.Center.Y - pEnd.Y) * (bx.Center.Y - pEnd.Y));
+                        double dz = Math.Abs(bx.Center.Z - pEnd.Z);
+                        if (dxy <= 65.0 && dz <= 65.0)
+                        {
+                            hasJunctionBoxAtEnd = true;
+                            pEnd.Z = bx.Center.Z + uvz * 22.0; // Bắt đầu khít mặt trên/dưới hộp V240
+                            vItem.LengthMm = Math.Abs(p1.Z - p0.Z);
+                            ComputeItemBounds(vItem);
+                            break;
+                        }
+                    }
+                    if (hasJunctionBoxAtEnd) continue;
 
                     Mep3DItem bestHItem = null;
                     int bestTouchIdx = -1;
@@ -1864,7 +1889,7 @@ namespace TaiAiAddin.Services
                     StampMep3DOverride(db, tr, ent, newElevationMm);
 
                     // 2. Nếu là TMC -> đồng bộ luôn NTT_TMC_DATA
-                    CableTrayParams tmcP;
+                    CableTrayParams tmcP = null;
                     if (CableTrayService.TryReadTmcXData(ent, out tmcP) && tmcP != null)
                     {
                         tmcP.ElevationText = elevText;
@@ -1921,7 +1946,7 @@ namespace TaiAiAddin.Services
 
                     StampMep3DOverride(db, tr, ent, newElevationMm);
 
-                    CableTrayParams tmcP;
+                    CableTrayParams tmcP = null;
                     if (CableTrayService.TryReadTmcXData(ent, out tmcP) && tmcP != null)
                     {
                         tmcP.ElevationText = elevText;
@@ -2836,9 +2861,14 @@ namespace TaiAiAddin.Services
             }
 
             // --- 1. THANG MÁNG CÁP (TMC) ---
-            CableTrayParams tmcP;
-            bool hasTmcXData = CableTrayService.TryReadTmcXData(bref, out tmcP);
-            bool isTmcBlock = hasTmcXData ||
+            // Loại trừ rõ ràng các Block Đèn / Công tắc / Thiết bị chiếu sáng (tránh NTT-CONGTAC-* bị dính bUpper.StartsWith("NTT-CO")!)
+            bool isLightOrSwitchBlock = bUpper.Contains("CONGTAC") || bUpper.Contains("SWITCH") ||
+                                        bUpper.StartsWith("NTT-DEN") || bUpper.StartsWith("NTT_DEN") ||
+                                        bUpper.Contains("OCAM") || bUpper.Contains("SOCKET") ||
+                                        layerUpper.StartsWith("NTT_ELEC_LIGHT") || layerUpper.StartsWith("NTT_ELEC_SOCKET");
+            CableTrayParams tmcP = null;
+            bool hasTmcXData = !isLightOrSwitchBlock && CableTrayService.TryReadTmcXData(bref, out tmcP);
+            bool isTmcBlock = !isLightOrSwitchBlock && (hasTmcXData ||
                               bUpper.StartsWith("NTT-THANG") || bUpper.StartsWith("NTT-MANG") || bUpper.StartsWith("NTT-KHAY") ||
                               bUpper.StartsWith("NTT-CO") || bUpper.StartsWith("NTT-TE") || bUpper.StartsWith("NTT-CHUTHAP") ||
                               bUpper.StartsWith("NTT-CONTHU") || bUpper.StartsWith("NTT-GIADO") ||
@@ -2846,7 +2876,7 @@ namespace TaiAiAddin.Services
                               bUpper.StartsWith("NTT_TRUNKING") || bUpper.StartsWith("NTT_ELBOW") || bUpper.StartsWith("NTT_TEE") ||
                               bUpper.StartsWith("NTT_CROSS") || bUpper.StartsWith("NTT_REDUCER") || bUpper.StartsWith("NTT_GIADO") ||
                               bUpper.Contains("CABLE TRAY") || bUpper.Contains("CABLE_TRAY") || bUpper.Contains("LADDER") ||
-                              layerUpper.Contains("TMC") || layerUpper.Contains("THANG_MANG") || layerUpper.Contains("CABLE_TRAY");
+                              layerUpper.Contains("TMC") || layerUpper.Contains("THANG_MANG") || layerUpper.Contains("CABLE_TRAY"));
 
             if (isTmcBlock)
             {
@@ -4758,7 +4788,7 @@ namespace TaiAiAddin.Services
                                bUpper.Contains("FXMQ") || bUpper.Contains("FXAQ") || bUpper.Contains("FXVQ") ||
                                bUpper.Contains("FXUQ") || bUpper.Contains("FXA") || bUpper.Contains("VRV-IDU") ||
                                bUpper.Contains("VRV_IN") || bUpper.Contains("FBA") || bUpper.Contains("FBQ") ||
-                               (bUpper.Contains("FCU") && !bUpper.Contains("PLENUM"));
+                               (bUpper.Contains("FCU") && !bUpper.Contains("PLENUM") && !bUpper.Contains("OCAM") && !bUpper.Contains("SOCKET") && !layerUpper.StartsWith("NTT_ELEC_SOCKET"));
             if (isVrvIndoor)
             {
                 double iw = 950.0, id = 950.0, ih = 280.0;
@@ -5005,7 +5035,7 @@ namespace TaiAiAddin.Services
                 return null;
 
             // Kiểm tra XData TMC hoặc Conduit trên đường Curve
-            CableTrayParams tmcP;
+            CableTrayParams tmcP = null;
             bool hasTmc = CableTrayService.TryReadTmcXData(cv, out tmcP);
 
             int cKind, cDiam;
@@ -5718,20 +5748,63 @@ namespace TaiAiAddin.Services
                 return em;
             }
 
-            // 3. ĐÈN CHIẾU SÁNG (NTT-DEN-*)
+            // 3. ĐÈN CHIẾU SÁNG (NTT-DEN-*) — Đọc ưu tiên XDATA NTT_LIGHT_DATA (FW/FD/FH/SHAPE/EL) để 3D khớp 1:1 với 2D!
             if (bUpper.StartsWith("NTT-DEN") || bUpper.Contains("LIGHT") || bUpper.Contains("DOWNLIGHT") || bUpper.Contains("LED_PANEL"))
             {
-                double fw = 600.0, fd = 600.0;
-                Extents3d ext;
+                double fw = 600.0, fd = 600.0, fh = 60.0;
                 double cx = bref.Position.X, cy = bref.Position.Y;
-                if (TryGetExtents(bref, out ext))
+                double xdEl = -1.0;
+                string xdCode = "";
+                bool hasLightXdSize = false;
+                try
                 {
-                    fw = Math.Max(160.0, Math.Min(1300.0, ext.MaxPoint.X - ext.MinPoint.X));
-                    fd = Math.Max(120.0, Math.Min(700.0, ext.MaxPoint.Y - ext.MinPoint.Y));
-                    cx = 0.5 * (ext.MinPoint.X + ext.MaxPoint.X);
-                    cy = 0.5 * (ext.MinPoint.Y + ext.MaxPoint.Y);
+                    ResultBuffer rbL = bref.GetXDataForApplication("NTT_LIGHT_DATA");
+                    if (rbL != null)
+                    {
+                        foreach (TypedValue tv in rbL)
+                        {
+                            string s = tv.Value as string;
+                            if (string.IsNullOrEmpty(s)) continue;
+                            foreach (string part in s.Split('|'))
+                            {
+                                double pv;
+                                if (part.StartsWith("FW=") && double.TryParse(part.Substring(3), NumberStyles.Any, CultureInfo.InvariantCulture, out pv) && pv > 40) { fw = pv; hasLightXdSize = true; }
+                                else if (part.StartsWith("FD=") && double.TryParse(part.Substring(3), NumberStyles.Any, CultureInfo.InvariantCulture, out pv) && pv > 40) { fd = pv; hasLightXdSize = true; }
+                                else if (part.StartsWith("FH=") && double.TryParse(part.Substring(3), NumberStyles.Any, CultureInfo.InvariantCulture, out pv) && pv > 15) { fh = pv; }
+                                else if (part.StartsWith("CODE=")) xdCode = part.Substring(5);
+                                else if (part.StartsWith("EL=")) { double elTmp; if (TryParseElevationMm(part.Substring(3), out elTmp)) xdEl = elTmp; }
+                            }
+                        }
+                    }
+                    if (xdEl < 0)
+                    {
+                        ResultBuffer rbEl = bref.GetXDataForApplication("NTT_MEP3D_EL");
+                        if (rbEl != null)
+                        {
+                            foreach (TypedValue tv in rbEl)
+                            {
+                                if (tv.TypeCode == (int)DxfCode.ExtendedDataRegAppName) continue;
+                                string s = tv.Value as string;
+                                double elTmp;
+                                if (!string.IsNullOrEmpty(s) && TryParseElevationMm(s.Replace("EL=", ""), out elTmp)) { xdEl = elTmp; break; }
+                            }
+                        }
+                    }
                 }
-                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : lightZ;
+                catch { }
+
+                if (!hasLightXdSize)
+                {
+                    Extents3d ext;
+                    if (TryGetExtents(bref, out ext))
+                    {
+                        fw = Math.Max(160.0, Math.Min(1300.0, ext.MaxPoint.X - ext.MinPoint.X));
+                        fd = Math.Max(120.0, Math.Min(700.0, ext.MaxPoint.Y - ext.MinPoint.Y));
+                        cx = 0.5 * (ext.MinPoint.X + ext.MaxPoint.X);
+                        cy = 0.5 * (ext.MinPoint.Y + ext.MaxPoint.Y);
+                    }
+                }
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : (xdEl >= 0 ? xdEl : lightZ);
                 seq++;
                 Mep3DItem lgt = new Mep3DItem
                 {
@@ -5739,17 +5812,17 @@ namespace TaiAiAddin.Services
                     EntityHandle = bref.Handle.ToString(),
                     System = Mep3DSystem.ElectricalEquipment,
                     Shape = Mep3DShapeType.Lod300Assembly,
-                    LodKind = ElectricalLod300Kind.LightFixture,
-                    SubType = "Đèn chiếu sáng LED (LOD300)",
+                    LodKind = bUpper.Contains("DENSUCO") ? ElectricalLod300Kind.EmergencyLight : ElectricalLod300Kind.LightFixture,
+                    SubType = !string.IsNullOrEmpty(xdCode) ? ("Đèn " + xdCode + " (LOD300)") : "Đèn chiếu sáng LED (LOD300)",
                     LayerName = bref.Layer,
                     BlockName = bName,
-                    ColorHex = "#FEF08A",
+                    ColorHex = bUpper.Contains("DENSUCO") ? "#EF4444" : "#FEF08A",
                     WidthMm = fw,
                     DepthMm = fd,
-                    HeightMm = 60.0,
+                    HeightMm = fh,
                     ElevationMm = elevMm,
                     ElevationText = FormatElevationText(elevMm),
-                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    HasExplicitElevation = (ov != null && ov.HasElevation) || (xdEl >= 0),
                     Center = new Mep3DPoint(cx, cy, elevMm),
                     RotationRad = bref.Rotation
                 };
@@ -5757,10 +5830,47 @@ namespace TaiAiAddin.Services
                 return lgt;
             }
 
-            // 4. CÔNG TẮC ÂM TƯỜNG (EL +1.20m chuẩn TCVN — Panasonic Wide 70x120mm)
+            // 4. CÔNG TẮC ÂM TƯỜNG (Đọc ưu tiên Spec 3D EL từ XDATA NTT_MEP3D_EL / NTT_LIGHT_DATA, mặc định +1200mm)
             if (bUpper.Contains("CONGTAC") || bUpper.Contains("SWITCH"))
             {
-                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : 1200.0;
+                double swXdEl = -1.0;
+                try
+                {
+                    ResultBuffer rbEl = bref.GetXDataForApplication("NTT_MEP3D_EL");
+                    if (rbEl != null)
+                    {
+                        foreach (TypedValue tv in rbEl)
+                        {
+                            if (tv.TypeCode == (int)DxfCode.ExtendedDataRegAppName) continue;
+                            string s = tv.Value as string;
+                            double elTmp;
+                            if (!string.IsNullOrEmpty(s) && TryParseElevationMm(s.Replace("EL=", ""), out elTmp)) { swXdEl = elTmp; break; }
+                        }
+                    }
+                    if (swXdEl < 0)
+                    {
+                        ResultBuffer rbL = bref.GetXDataForApplication("NTT_LIGHT_DATA");
+                        if (rbL != null)
+                        {
+                            foreach (TypedValue tv in rbL)
+                            {
+                                if (tv.TypeCode == (int)DxfCode.ExtendedDataRegAppName) continue;
+                                string payload = tv.Value as string;
+                                if (string.IsNullOrEmpty(payload) || !payload.Contains("EL=")) continue;
+                                foreach (string part in payload.Split('|'))
+                                {
+                                    if (part.StartsWith("EL="))
+                                    {
+                                        double elTmp;
+                                        if (TryParseElevationMm(part.Substring(3), out elTmp)) { swXdEl = elTmp; break; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : (swXdEl >= 0 ? swXdEl : 1200.0);
                 string swSub = "Công tắc âm tường";
                 if (bUpper.Contains("1HAT")) swSub = "Công tắc 1 hạt Panasonic Wide";
                 else if (bUpper.Contains("2HAT")) swSub = "Công tắc 2 hạt Panasonic Wide";
@@ -5785,7 +5895,7 @@ namespace TaiAiAddin.Services
                     HeightMm = 120.0,
                     ElevationMm = elevMm,
                     ElevationText = FormatElevationText(elevMm),
-                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    HasExplicitElevation = (ov != null && ov.HasElevation) || (swXdEl >= 0),
                     Center = new Mep3DPoint(bref.Position.X, bref.Position.Y, elevMm),
                     RotationRad = bref.Rotation
                 };
@@ -5793,15 +5903,61 @@ namespace TaiAiAddin.Services
                 return sw;
             }
 
-            // 5. Ổ CẮM ĐIỆN & Ổ MẠNG RJ45 / TV / RJ11 (EL +0.30m / +1.20m IP55 / +0.00m Âm sàn)
+            // 5. Ổ CẮM ĐIỆN (1P / IP55 / ÂM SÀN / 3 PHA 5 DÂY / 3 PHA 4 DÂY / FCU) & Ổ MẠNG RJ45 / TV / RJ11
             if (bUpper.Contains("OCAM") || bUpper.Contains("SOCKET") || bUpper.Contains("OMANG") || bUpper.Contains("ODIEN") || bUpper.Contains("RJ45") || bUpper.Contains("RJ11"))
             {
                 bool isFloorSock = bUpper.Contains("AMSAN");
                 bool isIp55 = bUpper.Contains("IP55") || bUpper.Contains("CHONGNUOC");
-                double defElev = isFloorSock ? 0.0 : (isIp55 ? 1200.0 : 300.0);
-                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : defElev;
+                bool is3P5 = bUpper.Contains("3P5");
+                bool is3P4 = bUpper.Contains("3P4");
+                bool isFcuSock = bUpper.Contains("FCU");
+
+                double xdEl = -99999.0;
+                try
+                {
+                    ResultBuffer rbEl = bref.GetXDataForApplication("NTT_MEP3D_EL");
+                    if (rbEl != null)
+                    {
+                        foreach (TypedValue tv in rbEl)
+                        {
+                            if (tv.TypeCode == (int)DxfCode.ExtendedDataRegAppName) continue;
+                            string s = tv.Value as string;
+                            double elTmp;
+                            if (!string.IsNullOrEmpty(s) && TryParseElevationMm(s.Replace("EL=", ""), out elTmp)) { xdEl = elTmp; break; }
+                        }
+                    }
+                    if (xdEl < -90000.0)
+                    {
+                        ResultBuffer rbSk = bref.GetXDataForApplication("NTT_SOCKET_DATA");
+                        if (rbSk != null)
+                        {
+                            foreach (TypedValue tv in rbSk)
+                            {
+                                if (tv.TypeCode == (int)DxfCode.ExtendedDataRegAppName) continue;
+                                string payload = tv.Value as string;
+                                if (string.IsNullOrEmpty(payload) || !payload.Contains("EL=")) continue;
+                                foreach (string part in payload.Split('|'))
+                                {
+                                    if (part.StartsWith("EL="))
+                                    {
+                                        double elTmp;
+                                        if (TryParseElevationMm(part.Substring(3), out elTmp)) { xdEl = elTmp; break; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                double defElev = isFloorSock ? 0.0 : (isFcuSock ? 2800.0 : ((is3P5 || is3P4) ? 1200.0 : (isIp55 ? 1100.0 : 300.0)));
+                double elevMm = (ov != null && ov.HasElevation) ? ov.ElevationMm : (xdEl > -90000.0 ? xdEl : defElev);
+
                 string skSub = "Ổ cắm điện âm tường";
-                if (isFloorSock) skSub = "Ổ cắm âm sàn đôi + RJ45";
+                if (is3P5) skSub = "Ổ cắm công nghiệp 3 Pha 5 dây (3P+N+PE CEE Đỏ)";
+                else if (is3P4) skSub = "Ổ cắm công nghiệp 3 Pha 4 dây (3P+PE CEE)";
+                else if (isFcuSock) skSub = "Ổ cắm / Công tắc cấp nguồn FCU (20A)";
+                else if (isFloorSock) skSub = "Ổ cắm âm sàn đôi + RJ45";
                 else if (isIp55) skSub = "Ổ cắm chống nước IP55";
                 else if (bUpper.Contains("RJ45-DOI")) skSub = "Ổ mạng đôi 2×RJ45 Cat6";
                 else if (bUpper.Contains("RJ45") || bUpper.Contains("OMANG")) skSub = "Ổ mạng đơn RJ45 Cat6";
@@ -5822,15 +5978,16 @@ namespace TaiAiAddin.Services
                     SubType = skSub,
                     LayerName = bref.Layer,
                     BlockName = bName,
-                    ColorHex = isFloorSock ? "#CBD5E1" : (isIp55 ? "#94A3B8" : "#F8FAFC"),
-                    WidthMm = isFloorSock ? 120.0 : (isIp55 ? 86.0 : 70.0),
-                    DepthMm = isFloorSock ? 120.0 : 50.0,
-                    HeightMm = isFloorSock ? 60.0 : (isIp55 ? 86.0 : 120.0),
+                    ColorHex = is3P5 ? "#DC2626" : (is3P4 ? "#EA580C" : (isFcuSock ? "#10B981" : (isFloorSock ? "#CBD5E1" : (isIp55 ? "#94A3B8" : "#F8FAFC")))),
+                    WidthMm = (is3P5 || is3P4) ? 110.0 : (isFcuSock ? 90.0 : (isFloorSock ? 120.0 : (isIp55 ? 86.0 : 70.0))),
+                    DepthMm = (is3P5 || is3P4) ? 120.0 : (isFloorSock ? 120.0 : 55.0),
+                    HeightMm = (is3P5 || is3P4) ? 160.0 : (isFcuSock ? 90.0 : (isFloorSock ? 60.0 : (isIp55 ? 86.0 : 120.0))),
                     ElevationMm = elevMm,
                     ElevationText = FormatElevationText(elevMm),
-                    HasExplicitElevation = (ov != null && ov.HasElevation),
+                    HasExplicitElevation = (ov != null && ov.HasElevation) || (xdEl > -90000.0),
                     Center = new Mep3DPoint(bref.Position.X, bref.Position.Y, elevMm),
-                    RotationRad = bref.Rotation
+                    // Mặt nạ ổ cắm 3D trong BuildSocketParts hướng -Y cục bộ, còn Block 2D hướng chấu +Y -> cộng PI để 3D quay ĐÚNG chiều 2D!
+                    RotationRad = isFloorSock ? bref.Rotation : (bref.Rotation + Math.PI)
                 };
                 ComputeItemBounds(sk);
                 return sk;
