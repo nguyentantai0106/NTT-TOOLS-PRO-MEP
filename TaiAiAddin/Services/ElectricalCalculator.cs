@@ -892,12 +892,6 @@ namespace TaiAiAddin.Services
                 }
             }
 
-            string icu = "10kA";
-
-            if (cbRating >= 300) icu = "36kA";
-
-            else if (cbRating >= 100) icu = "25kA";
-
             string conductorSize;
 
             string groundSize;
@@ -925,21 +919,40 @@ namespace TaiAiAddin.Services
                     }
                 }
 
-                if (cbRating <= 20) { conductorSize = "2.5"; groundSize = "2.5"; }
-                else if (cbRating <= 25) { conductorSize = "4"; groundSize = "4"; }
-                else if (cbRating <= 32) { conductorSize = "6"; groundSize = "6"; }
-                else if (cbRating <= 50) { conductorSize = "10"; groundSize = "10"; }
-                else if (cbRating <= 63) { conductorSize = "16"; groundSize = "16"; }
-                else if (cbRating <= 80) { conductorSize = "25"; groundSize = "16"; }
-                else if (cbRating <= 100) { conductorSize = "35"; groundSize = "16"; }
-                else if (cbRating <= 125) { conductorSize = "50"; groundSize = "25"; }
-                else if (cbRating <= 160) { conductorSize = "70"; groundSize = "35"; }
-                else if (cbRating <= 200) { conductorSize = "95"; groundSize = "50"; }
-                else if (cbRating <= 250) { conductorSize = "120"; groundSize = "70"; }
-                else if (cbRating <= 300) { conductorSize = "150"; groundSize = "70"; }
-                else if (cbRating <= 350) { conductorSize = "185"; groundSize = "95"; }
-                else if (cbRating <= 400) { conductorSize = "240"; groundSize = "120"; }
-                else { conductorSize = "300"; groundSize = "150"; }
+                // Chọn tiết diện cáp theo IEC 60364-5-52: Iz = I0 * kt * kg * n// >= In (tối thiểu 2.5mm2 cho động lực 3P)
+                CableInsulationType ins3 = IecCableCatalogService.InferInsulationFromCableType(load.CableType);
+                double temp3 = load.AmbientTempC > 10.0 ? load.AmbientTempC : 35.0;
+                double kt3 = IecCableCatalogService.GetTemperatureFactorKt(temp3, ins3, load.InstallMethod);
+                double kg3 = IecCableCatalogService.GetGroupingFactorKg(Math.Max(1, load.GroupedCircuitsCount), load.InstallMethod);
+                int par3 = Math.Max(1, load.ParallelRuns);
+                if (load.IsCableUserDefined && !string.IsNullOrEmpty(load.ConductorSize))
+                {
+                    conductorSize = load.ConductorSize;
+                    double i0Keep = IecCableCatalogService.GetBaseAmpacityI0(conductorSize, load.InstallMethod, ins3, true);
+                    load.AllowableCurrentIz = Math.Round(i0Keep * kt3 * kg3 * par3, 1);
+                    load.CorrectionFactorTotal = Math.Round(kt3 * kg3, 3);
+                    groundSize = !string.IsNullOrEmpty(load.GroundSize)
+                        ? load.GroundSize
+                        : IecCableCatalogService.SuggestGroundSizeIec542(conductorSize);
+                }
+                else
+                {
+                    conductorSize = "300";
+                    for (int si = 1; si < IecCableCatalogService.StandardSizes.Length - 1; si++)
+                    {
+                        string sz = IecCableCatalogService.StandardSizes[si];
+                        double i0 = IecCableCatalogService.GetBaseAmpacityI0(sz, load.InstallMethod, ins3, true);
+                        double iz = i0 * kt3 * kg3 * par3;
+                        if (iz >= cbRating - 0.01)
+                        {
+                            conductorSize = sz;
+                            load.AllowableCurrentIz = Math.Round(iz, 1);
+                            load.CorrectionFactorTotal = Math.Round(kt3 * kg3, 3);
+                            break;
+                        }
+                    }
+                    groundSize = IecCableCatalogService.SuggestGroundSizeIec542(conductorSize);
+                }
 
             }
 
@@ -968,15 +981,41 @@ namespace TaiAiAddin.Services
                     }
                 }
 
-                if (cbRating <= 20) { conductorSize = "2.5"; groundSize = "2.5"; }
-
-                else if (cbRating <= 32) { conductorSize = "4"; groundSize = "4"; }
-
-                else if (cbRating <= 50) { conductorSize = "6"; groundSize = "6"; }
-
-                else if (cbRating <= 63) { conductorSize = "10"; groundSize = "10"; }
-
-                else { conductorSize = "16"; groundSize = "16"; }
+                // Chọn tiết diện cáp 1P theo IEC 60364-5-52: Iz = I0 * kt * kg * n// >= In (Chiếu sáng min 1.5mm2, khác min 2.5mm2)
+                CableInsulationType ins1 = IecCableCatalogService.InferInsulationFromCableType(load.CableType);
+                double temp1 = load.AmbientTempC > 10.0 ? load.AmbientTempC : 35.0;
+                double kt1 = IecCableCatalogService.GetTemperatureFactorKt(temp1, ins1, load.InstallMethod);
+                double kg1 = IecCableCatalogService.GetGroupingFactorKg(Math.Max(1, load.GroupedCircuitsCount), load.InstallMethod);
+                int par1 = Math.Max(1, load.ParallelRuns);
+                if (load.IsCableUserDefined && !string.IsNullOrEmpty(load.ConductorSize))
+                {
+                    conductorSize = load.ConductorSize;
+                    double i0Keep1 = IecCableCatalogService.GetBaseAmpacityI0(conductorSize, load.InstallMethod, ins1, false);
+                    load.AllowableCurrentIz = Math.Round(i0Keep1 * kt1 * kg1 * par1, 1);
+                    load.CorrectionFactorTotal = Math.Round(kt1 * kg1, 3);
+                    groundSize = !string.IsNullOrEmpty(load.GroundSize)
+                        ? load.GroundSize
+                        : IecCableCatalogService.SuggestGroundSizeIec542(conductorSize);
+                }
+                else
+                {
+                    int startIdx1 = ElectricalNetworkCalculatorService.IsLightingLoad(load) ? 0 : 1;
+                    conductorSize = "35";
+                    for (int si = startIdx1; si < IecCableCatalogService.StandardSizes.Length - 1; si++)
+                    {
+                        string sz = IecCableCatalogService.StandardSizes[si];
+                        double i0 = IecCableCatalogService.GetBaseAmpacityI0(sz, load.InstallMethod, ins1, false);
+                        double iz = i0 * kt1 * kg1 * par1;
+                        if (iz >= cbRating - 0.01)
+                        {
+                            conductorSize = sz;
+                            load.AllowableCurrentIz = Math.Round(iz, 1);
+                            load.CorrectionFactorTotal = Math.Round(kt1 * kg1, 3);
+                            break;
+                        }
+                    }
+                    groundSize = IecCableCatalogService.SuggestGroundSizeIec542(conductorSize);
+                }
 
             }
 

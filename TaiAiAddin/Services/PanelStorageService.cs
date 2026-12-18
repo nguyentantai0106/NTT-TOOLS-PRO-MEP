@@ -660,7 +660,7 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
             rb.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, panel.DefaultCableType ?? "Cu/XLPE/PVC"));
 
             string panelExt = string.Format(CultureInfo.InvariantCulture,
-                "CFG:{0}|{1}|{2}|{3:0.###}|{4}|{5:0.###}|{6:0.###}|{7}",
+                "CFG:{0}|{1}|{2}|{3:0.###}|{4}|{5:0.###}|{6:0.###}|{7}|{8:0.###}|{9}|{10}",
                 (int)panel.Incomer,
                 panel.ParentPanelName ?? "",
                 panel.HasCapacitorBank ? "1" : "0",
@@ -668,7 +668,10 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
                 panel.CapacitorSteps,
                 panel.LastOriginX,
                 panel.LastOriginY,
-                panel.HasLastOrigin ? "1" : "0"
+                panel.HasLastOrigin ? "1" : "0",
+                panel.FeederLengthM,
+                (int)panel.FeederInstallMethod,
+                panel.IsEssentialPanel ? "1" : "0"
             );
             rb.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, panelExt));
 
@@ -678,7 +681,7 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
                 {
                     if (l == null) continue;
                     string loadStr = string.Format(CultureInfo.InvariantCulture,
-                        "{0}|{1}|{2}|{3:0.###}|{4:0.###}|{5:0.###}|{6:0.###}|{7}|{8}|{9}|{10}|{11}|{12:0.###}|{13}|{14}|{15}|{16}|{17}|{18}",
+                        "{0}|{1}|{2}|{3:0.###}|{4:0.###}|{5:0.###}|{6:0.###}|{7}|{8}|{9}|{10}|{11}|{12:0.###}|{13}|{14}|{15}|{16}|{17}|{18}|{19:0.###}|{20}|{21:0.#}|{22}|{23}|{24}|{25}",
                         l.Stt,
                         (l.LoadName ?? "").Replace("|", "/"),
                         l.Phase == PhaseType.ThreePhase ? "3" : "1",
@@ -697,7 +700,14 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
                         l.IsControlGrouped ? "1" : "0",
                         (l.LoadType ?? "Động cơ").Replace("|", "/"),
                         l.IsSpare ? "1" : "0",
-                        l.DrawOutgoingWire ? "1" : "0"
+                        l.DrawOutgoingWire ? "1" : "0",
+                        l.LoadCosPhi,
+                        (int)l.InstallMethod,
+                        l.AmbientTempC,
+                        l.GroupedCircuitsCount,
+                        l.ParallelRuns,
+                        l.IsEssentialLoad ? "1" : "0",
+                        (l.TargetChildPanelName ?? "").Replace("|", "/")
                     );
                     rb.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, "LOAD:" + loadStr));
                 }
@@ -847,6 +857,14 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
                                 origin = new Point3d(panel.LastOriginX, panel.LastOriginY, 0);
                             }
                         }
+                        if (parts.Length >= 11)
+                        {
+                            double fLen;
+                            int fMeth;
+                            if (double.TryParse(parts[8], NumberStyles.Any, CultureInfo.InvariantCulture, out fLen) && fLen >= 0.0) panel.FeederLengthM = fLen;
+                            if (int.TryParse(parts[9], out fMeth)) panel.FeederInstallMethod = (CableInstallationMethod)fMeth;
+                            panel.IsEssentialPanel = (parts[10] == "1");
+                        }
                     }
                     else if (str.StartsWith("LOAD:"))
                     {
@@ -892,6 +910,18 @@ public static void AddOrUpdatePanel(ElectricalPanel panel)
                                 if (!string.IsNullOrEmpty(parts[16])) load.LoadType = parts[16];
                                 load.IsSpare = (parts[17] == "1");
                                 load.DrawOutgoingWire = (parts[18] == "1");
+                            }
+                            if (parts.Length >= 26)
+                            {
+                                double lCos, lTemp;
+                                int lMeth, lGrp, lPar;
+                                if (double.TryParse(parts[19], NumberStyles.Any, CultureInfo.InvariantCulture, out lCos) && lCos > 0.4) load.LoadCosPhi = lCos;
+                                if (int.TryParse(parts[20], out lMeth)) load.InstallMethod = (CableInstallationMethod)lMeth;
+                                if (double.TryParse(parts[21], NumberStyles.Any, CultureInfo.InvariantCulture, out lTemp) && lTemp > 10.0) load.AmbientTempC = lTemp;
+                                if (int.TryParse(parts[22], out lGrp) && lGrp >= 1) load.GroupedCircuitsCount = lGrp;
+                                if (int.TryParse(parts[23], out lPar) && lPar >= 1) load.ParallelRuns = lPar;
+                                load.IsEssentialLoad = (parts[24] == "1");
+                                load.TargetChildPanelName = parts[25] ?? "";
                             }
                             panel.Loads.Add(load);
                         }

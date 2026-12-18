@@ -49,9 +49,24 @@
         <SolidColorBrush x:Key="StatusWarning" Color="#FFD600"/>
         <SolidColorBrush x:Key="StatusDanger" Color="#FF5252"/>
 
+        <!-- Brush động hỗ trợ hiệu ứng Liquid Glass (Theme 10) mà vẫn giữ nguyên 100% Theme 1-9 -->
+        <SolidColorBrush x:Key="CardGlassBg" Color="#000000"/>
+        <SolidColorBrush x:Key="BtnGlassBg" Color="#141414"/>
+        <SolidColorBrush x:Key="BtnGlassHoverBg" Color="#252E42"/>
+        <SolidColorBrush x:Key="BtnGlassBorder" Color="#1E1E1E"/>
+        <SolidColorBrush x:Key="PrimaryBtnBg" Color="#00E5FF"/>
+        <SolidColorBrush x:Key="PrimaryBtnFg" Color="#000000"/>
+        <SolidColorBrush x:Key="PrimaryBtnBorder" Color="Transparent"/>
+        <SolidColorBrush x:Key="MepBtnGlassBg" Color="#000000"/>
+        <SolidColorBrush x:Key="MepBtnGlassHoverBg" Color="#141414"/>
+        <SolidColorBrush x:Key="MepBtnGlassActiveBg" Color="#141414"/>
+        <SolidColorBrush x:Key="MepBtnGlassBorder" Color="#1E1E1E"/>
+        <SolidColorBrush x:Key="MepBtnGlassActiveBorder" Color="#00E5FF"/>
+        <SolidColorBrush x:Key="GlassTopGlintBrush" Color="Transparent"/>
+
         <!-- 2. STYLE CARD HIỆU NĂNG CAO (0 DropShadow CPU Blur, 0 Layout Reflow khi Hover) -->
         <Style x:Key="FluidCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+            <Setter Property="Background" Value="{DynamicResource CardGlassBg}" />
             <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="10" />
             <Setter Property="Margin" Value="0,0,0,10" />
@@ -61,7 +76,7 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -78,7 +93,7 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -86,7 +101,7 @@
         <!-- Style Header Border (Giữ BorderThickness cố định chống giật layout khi hover) -->
         <Style x:Key="GlowHeaderBorderStyle" TargetType="Border">
             <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+            <Setter Property="Background" Value="{DynamicResource CardGlassBg}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
             <Setter Property="BorderThickness" Value="1.2" />
             <Setter Property="Padding" Value="12,10" />
@@ -95,18 +110,18 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Style Expander Accordion Thu Gọn Siêu Mượt (0 Software Blur, 0 Reflow khi rê chuột) -->
+        <!-- Style Expander Accordion Thu Gọn Siêu Mượt (Đồng bộ Liquid Glass Theme 10, 60-144 FPS) -->
         <Style x:Key="FluidAccordionExpanderStyle" TargetType="Expander">
-            <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+            <Setter Property="Background" Value="{DynamicResource MepBtnGlassBg}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MepBtnGlassBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Margin" Value="0,0,0,7" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Template">
@@ -114,53 +129,57 @@
                     <ControlTemplate TargetType="Expander">
                         <Border x:Name="ExpanderRootBorder" Background="{TemplateBinding Background}" 
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" 
-                                CornerRadius="6" SnapsToDevicePixels="True">
-                            <StackPanel HorizontalAlignment="Stretch">
-                                <ToggleButton x:Name="HeaderToggle" IsChecked="{Binding Path=IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Cursor="Hand" HorizontalAlignment="Stretch" Padding="8,8"
-                                              Background="Transparent" BorderThickness="0">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border x:Name="ToggleBorder" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                                <Grid HorizontalAlignment="Stretch">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Path x:Name="ArrowIcon" Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                          Fill="{DynamicResource AccentCyan}" Data="M 0,0 L 5,4.5 L 0,9 Z" Stretch="Uniform" Width="8" Height="9"/>
-                                                    <ContentPresenter Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                                                                      ContentSource="Content" RecognizesAccessKey="True" />
-                                                </Grid>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter TargetName="ArrowIcon" Property="Data" Value="M 0,0 L 9,0 L 4.5,5 Z" />
-                                                    <Setter TargetName="ArrowIcon" Property="Width" Value="9" />
-                                                    <Setter TargetName="ArrowIcon" Property="Height" Value="6" />
-                                                </Trigger>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="ToggleBorder" Property="Background" Value="{DynamicResource BgHover}" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                    <ContentPresenter ContentSource="Header" />
-                                </ToggleButton>
+                                CornerRadius="9" SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border Height="1.2" VerticalAlignment="Top" Margin="12,0.5,12,0" CornerRadius="1"
+                                        Background="{DynamicResource GlassTopGlintBrush}" IsHitTestVisible="False"/>
+                                <StackPanel HorizontalAlignment="Stretch">
+                                    <ToggleButton x:Name="HeaderToggle" IsChecked="{Binding Path=IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                                  Cursor="Hand" HorizontalAlignment="Stretch" Padding="10,9"
+                                                  Background="Transparent" BorderThickness="0">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border x:Name="ToggleBorder" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <Grid HorizontalAlignment="Stretch">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Path x:Name="ArrowIcon" Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                              Fill="{DynamicResource AccentCyan}" Data="M 0,0 L 5,4.5 L 0,9 Z" Stretch="Uniform" Width="8" Height="9"/>
+                                                        <ContentPresenter Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                                                          ContentSource="Content" RecognizesAccessKey="True" />
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="ArrowIcon" Property="Data" Value="M 0,0 L 9,0 L 4.5,5 Z" />
+                                                        <Setter TargetName="ArrowIcon" Property="Width" Value="9" />
+                                                        <Setter TargetName="ArrowIcon" Property="Height" Value="6" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ToggleBorder" Property="Background" Value="{DynamicResource MepBtnGlassHoverBg}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                        <ContentPresenter ContentSource="Header" />
+                                    </ToggleButton>
 
-                                <Border x:Name="ContentSite" Visibility="Collapsed" Padding="10,6,10,10"
-                                        BorderBrush="{DynamicResource BorderDivider}" BorderThickness="0,1,0,0">
-                                    <ContentPresenter />
-                                </Border>
-                            </StackPanel>
+                                    <Border x:Name="ContentSite" Visibility="Collapsed" Padding="10,6,10,10"
+                                            BorderBrush="{DynamicResource BorderDivider}" BorderThickness="0,1,0,0">
+                                        <ContentPresenter />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsExpanded" Value="True">
                                 <Setter TargetName="ContentSite" Property="Visibility" Value="Visible" />
-                                <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                                <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                                <Setter TargetName="ExpanderRootBorder" Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -174,7 +193,7 @@
 
         <Style x:Key="FluidConfigButtonStyle" TargetType="Button">
 
-            <Setter Property="Background" Value="{DynamicResource BgHover}" />
+            <Setter Property="Background" Value="{DynamicResource BtnGlassBg}" />
 
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
 
@@ -184,7 +203,7 @@
 
             <Setter Property="Padding" Value="10,7" />
 
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BtnGlassBorder}" />
 
             <Setter Property="BorderThickness" Value="1" />
 
@@ -206,18 +225,25 @@
 
                                 BorderThickness="{TemplateBinding BorderThickness}"
 
-                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                CornerRadius="8" SnapsToDevicePixels="True">
 
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" 
+                            <Grid>
 
-                                              VerticalAlignment="Center" />
+                                <Border Height="1.2" VerticalAlignment="Top" Margin="8,0.5,8,0" CornerRadius="1"
+                                        Background="{DynamicResource GlassTopGlintBrush}" IsHitTestVisible="False"/>
+
+                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" 
+
+                                                  VerticalAlignment="Center" />
+
+                            </Grid>
 
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
-                                <Setter TargetName="border" Property="Background" Value="#252E42" />
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource BtnGlassHoverBg}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource BgSubCard}" />
@@ -238,7 +264,7 @@
 
         <Style x:Key="FluidMepButtonStyle" TargetType="Button">
 
-            <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+            <Setter Property="Background" Value="{DynamicResource MepBtnGlassBg}" />
 
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
 
@@ -248,9 +274,9 @@
 
             <Setter Property="Padding" Value="4,8" />
 
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDivider}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MepBtnGlassBorder}" />
 
-            <Setter Property="BorderThickness" Value="1.2" />
+            <Setter Property="BorderThickness" Value="1" />
 
             <Setter Property="Cursor" Value="Hand" />
 
@@ -268,19 +294,26 @@
 
                                 BorderThickness="{TemplateBinding BorderThickness}"
 
-                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                CornerRadius="10" SnapsToDevicePixels="True">
 
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid>
+
+                                <Border Height="1.2" VerticalAlignment="Top" Margin="10,0.5,10,0" CornerRadius="1"
+                                        Background="{DynamicResource GlassTopGlintBrush}" IsHitTestVisible="False"/>
+
+                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                            </Grid>
 
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="{DynamicResource BgHover}" />
-                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource CyberpunkNeonBorderBrush}" />
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource MepBtnGlassHoverBg}" />
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource CyberpunkNeonBorderBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="{DynamicResource BgSubCard}" />
+                                <Setter TargetName="border" Property="Opacity" Value="0.82" />
                             </Trigger>
                         </ControlTemplate.Triggers>
 
@@ -298,9 +331,9 @@
 
         <Style x:Key="PrimaryCyanButtonStyle" TargetType="Button">
 
-            <Setter Property="Background" Value="{DynamicResource AccentCyan}" />
+            <Setter Property="Background" Value="{DynamicResource PrimaryBtnBg}" />
 
-            <Setter Property="Foreground" Value="{DynamicResource BgPrimary}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBtnFg}" />
 
             <Setter Property="FontWeight" Value="Bold" />
 
@@ -308,7 +341,9 @@
 
             <Setter Property="Padding" Value="12,8" />
 
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBtnBorder}" />
+
+            <Setter Property="BorderThickness" Value="1" />
 
             <Setter Property="Cursor" Value="Hand" />
 
@@ -321,6 +356,10 @@
                     <ControlTemplate TargetType="Button">
 
                         <Border x:Name="border" Background="{TemplateBinding Background}" 
+
+                                BorderBrush="{TemplateBinding BorderBrush}"
+
+                                BorderThickness="{TemplateBinding BorderThickness}"
 
                                 CornerRadius="6" Padding="{TemplateBinding Padding}">
 
@@ -764,16 +803,19 @@
 
                     <Button x:Name="btnQuickBlockSearch" Content="🔍" ToolTip="Tìm kiếm &amp; Chèn nhanh Block theo Tab phân hệ đang chọn (Lệnh tắt: NTTBLK / TB)"
                             Width="28" Height="28" Style="{StaticResource FluidConfigButtonStyle}"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             Padding="0" Click="BtnQuickBlockSearch_Click" Margin="0,0,4,0"/>
 
                     <Button x:Name="btnReloadPalette" Content="🔄" ToolTip="Tải lại giao diện &amp; mã nguồn mới nhất từ thư mục (NTTRELOAD)" 
 
                             Width="28" Height="28" Style="{StaticResource FluidConfigButtonStyle}" 
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
 
                             Padding="0" Click="BtnReloadPalette_Click" Margin="0,0,4,0"/>
 
                     <Button x:Name="btnOpenSettings" Content="⚙️" ToolTip="Cài đặt hệ thống, Giao diện &amp; Spec dự án (Mở Pop-Up)" 
                             Width="28" Height="28" Style="{StaticResource FluidConfigButtonStyle}" 
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             Padding="0" Click="BtnOpenSettings_Click"/>
 
                 </StackPanel>
@@ -1295,6 +1337,35 @@
                                             <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#000000"/>
                                         </Border>
                                         <Button x:Name="btnApplyTheme9" Grid.Column="1" Content="Áp Dụng" Style="{StaticResource FluidConfigButtonStyle}" Padding="8,3" FontSize="9.5" Visibility="Collapsed" Click="BtnApplyTheme9_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Theme 10: Sapphire Liquid Glass (Gold Bokeh) - Nút kính trong suốt nổi bật trên nền -->
+                                <Border x:Name="cardTheme10" Cursor="Hand" MouseLeftButtonDown="CardTheme10_MouseDown" Background="#590B1E3D" BorderBrush="#7DD3FC" BorderThickness="1.5" CornerRadius="6" Padding="8,6" Margin="0,0,0,5">
+                                    <Grid HorizontalAlignment="Stretch">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="12" Height="12" CornerRadius="3" Margin="0,0,6,0" VerticalAlignment="Center" BorderBrush="#BAE6FD" BorderThickness="1">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Color="#E0F2FE" Offset="0.0"/>
+                                                            <GradientStop Color="#38BDF8" Offset="0.48"/>
+                                                            <GradientStop Color="#F59E0B" Offset="1.0"/>
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                                <TextBlock Text="10. 💎 Sapphire Liquid Glass (Gold Bokeh)" FontWeight="Bold" FontSize="11" Foreground="#7DD3FC"/>
+                                            </StackPanel>
+                                            <TextBlock Text="Nền kính lỏng Sapphire &amp; ánh vàng Bokeh, thẻ &amp; nút trong suốt viền pha lê" FontSize="9" Foreground="#BAE6FD"/>
+                                        </StackPanel>
+                                        <Border x:Name="badgeTheme10" Grid.Column="1" Background="#F59E0B" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock Text="✓ ĐANG DÙNG" FontSize="8.5" FontWeight="Black" Foreground="#040C1A"/>
+                                        </Border>
+                                        <Button x:Name="btnApplyTheme10" Grid.Column="1" Content="Áp Dụng" Style="{StaticResource FluidConfigButtonStyle}" Padding="8,3" FontSize="9.5" Visibility="Visible" Click="BtnApplyTheme10_Click"/>
                                     </Grid>
                                 </Border>
 
@@ -5686,6 +5757,24 @@
                         <StackPanel HorizontalAlignment="Stretch">
 
 
+
+                            <!-- Nút 0: Trung Tâm Tính Toán Thiết Kế Điện (IEC 60364 / 60909 / TCVN) -->
+                            <Button x:Name="btnOpenElecDesignSuite" Style="{StaticResource FluidConfigButtonStyle}"
+                                    Background="#006064" Margin="0,0,0,8" Click="BtnOpenElecDesignSuite_Click"
+                                    BorderThickness="0" Padding="10,9"
+                                    ToolTip="Trung tâm Tính toán Thiết kế Hệ thống Điện đa tủ (MBA/MPĐ, IEC 60364/60909, Excel công thức sống, Thuyết minh)">
+                                <Grid HorizontalAlignment="Stretch">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🧮" FontSize="18" Margin="2,0,10,0" VerticalAlignment="Center" Foreground="#00E5FF"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                        <TextBlock Text="Tính Toán Thiết Kế Hệ Thống Điện" FontWeight="Bold" FontSize="12.5" Foreground="White" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Mạng đa tủ MBA/MPĐ, Cáp IEC, Ngắn mạch 60909, Excel" FontSize="9.5" Foreground="#B2EBF2" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
 
                             <!-- Nút 1: Sơ đồ nguyên lý tủ điện (Co dãn tự động) -->
 

@@ -102,6 +102,7 @@ namespace TaiAiAddin
                     case "AUTOGAS": cmd.RunAutoRouteRefrigerantClusters(); return true;
                     case "VG": cmd.RunRouteAllClusterGasGuides(); return true;
                     case "SLD": cmd.ShowElectricalPanelDialog(); return true;
+                    case "ELECDESIGN": cmd.ShowElectricalDesignSuiteCommand(); return true;
                     case "RISER": cmd.DrawRiserDiagramCommand(); return true;
                     case "DUCT": cmd.RouteDuctCommand(); return true;
                     case "GAS": cmd.RouteGasCommand(); return true;
@@ -1034,6 +1035,28 @@ namespace TaiAiAddin
         /// <summary>
         /// Lệnh mở trực tiếp Giao diện Thiết kế Sơ đồ nguyên lý tủ điện HVAC
         /// </summary>
+        [CommandMethod("NTTELECDESIGN")]
+        [CommandMethod("NTT_ELEC_DESIGN")]
+        [CommandMethod("NTTCALC")]
+        public void ShowElectricalDesignSuiteCommand()
+        {
+            if (TryForwardToLatest("ELECDESIGN")) return;
+            try
+            {
+                TaiAiAddin.Views.ElectricalDesignSuiteDialog dlg = new TaiAiAddin.Views.ElectricalDesignSuiteDialog();
+                Application.ShowModalWindow(dlg);
+            }
+            catch (System.Exception ex)
+            {
+                System.Exception real = ex.InnerException ?? ex;
+                Document doc = Application.DocumentManager.MdiActiveDocument;
+                if (doc != null)
+                {
+                    doc.Editor.WriteMessage(string.Format("\n[NTT TOOLS] Lỗi mở Trung tâm Tính toán Điện: {0}\n", real.Message));
+                }
+            }
+        }
+
         [CommandMethod("TaiAiSLD")]
         [CommandMethod("NTTSLD")]
         [CommandMethod("NTTSLDUPDATE")]

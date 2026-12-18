@@ -22,6 +22,27 @@ namespace TaiAiAddin.Views
     {
 
         #region Các Button Thiết Kế Tủ Điện & Bóc Tách Khối Lượng Dây Ống
+        private void BtnOpenElecDesignSuite_Click(object sender, RoutedEventArgs e)
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc != null)
+            {
+                doc.SendStringToExecute("NTTELECDESIGN ", true, false, true);
+            }
+            else
+            {
+                try
+                {
+                    ElectricalDesignSuiteDialog dlg = new ElectricalDesignSuiteDialog();
+                    dlg.ShowDialog();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(string.Format("Lỗi mở Trung tâm Tính toán Điện: {0}", ex.Message), "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
         private void BtnOpenElectricalDialog_Click(object sender, RoutedEventArgs e)
         {
             try

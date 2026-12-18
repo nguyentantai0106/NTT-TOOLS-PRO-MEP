@@ -165,6 +165,7 @@
     <Compile Include="Models\LengthStatistics.cs" />
 
     <Compile Include="Models\ElectricalLoad.cs" />
+    <Compile Include="Models\ElectricalCalculationModels.cs" />
 
     <Compile Include="Models\DrawingParameters.cs" />
 
@@ -191,6 +192,9 @@
     <Compile Include="Services\LengthCalculatorService.cs" />
 
     <Compile Include="Services\ElectricalCalculator.cs" />
+    <Compile Include="Services\IecCableCatalogService.cs" />
+    <Compile Include="Services\ElectricalNetworkCalculatorService.cs" />
+    <Compile Include="Services\ElectricalReportExportService.cs" />
 
     <Compile Include="Services\ElectricalDrawingService.cs" />
 
@@ -343,6 +347,12 @@
 
     </Compile>
 
+    <Compile Include="Views\ElectricalDesignSuiteDialog.xaml.cs">
+
+      <DependentUpon>ElectricalDesignSuiteDialog.xaml</DependentUpon>
+
+    </Compile>
+
     <Compile Include="Views\SmartTagDialog.xaml.cs">
       <DependentUpon>SmartTagDialog.xaml</DependentUpon>
     </Compile>
@@ -466,6 +476,14 @@
     </Page>
 
     <Page Include="Views\CableTrayFittingStyleDialog.xaml">
+
+      <Generator>MSBuild:Compile</Generator>
+
+      <SubType>Designer</SubType>
+
+    </Page>
+
+    <Page Include="Views\ElectricalDesignSuiteDialog.xaml">
 
       <Generator>MSBuild:Compile</Generator>
 

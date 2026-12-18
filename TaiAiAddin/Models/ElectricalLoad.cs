@@ -139,6 +139,25 @@ namespace TaiAiAddin.Models
 
         private bool _drawOutgoingWire = true;
 
+        // Mở rộng tính toán chuẩn IEC 60364-5-52 / IEC 60909
+        private double _loadCosPhi = 0.85;
+        private double _usageFactorKu = 1.0;
+        private CableInstallationMethod _installMethod = CableInstallationMethod.MethodE_TrayMultiCore;
+        private CableInsulationType _insulationType = CableInsulationType.XLPE_90C;
+        private double _ambientTempC = 35.0;
+        private int _groupedCircuitsCount = 1;
+        private int _parallelRuns = 1;
+        private bool _isEssentialLoad = false;
+        private string _targetChildPanelName = "";
+        private double _allowableCurrentIz;
+        private double _correctionFactorTotal = 1.0;
+        private double _cumulativeVoltageDropPercent;
+        private double _shortCircuit3PhaseKA;
+        private double _shortCircuit1PhaseMinA;
+        private bool _thermalCheckPassed = true;
+        private ElectricalAuditStatus _auditStatus = ElectricalAuditStatus.Pass;
+        private string _auditMessage = "";
+
         public ElectricalLoad()
 
         {
@@ -518,6 +537,7 @@ namespace TaiAiAddin.Models
 
         private string _breakerType;
         private bool _isBreakerUserDefined;
+        private bool _isCableUserDefined;
 
         public string BreakerSpec
 
@@ -571,6 +591,12 @@ namespace TaiAiAddin.Models
         {
             get { return _isBreakerUserDefined; }
             set { _isBreakerUserDefined = value; OnPropertyChanged("IsBreakerUserDefined"); }
+        }
+
+        public bool IsCableUserDefined
+        {
+            get { return _isCableUserDefined; }
+            set { _isCableUserDefined = value; OnPropertyChanged("IsCableUserDefined"); }
         }
 
         public void UpdateBreakerSpecFromType(int? forcedRating = null)
@@ -885,6 +911,11 @@ namespace TaiAiAddin.Models
                 {
                     cable = string.Format("{0} 2C-{1}mm2", cType, size);
                 }
+            }
+
+            if (_parallelRuns > 1 && _starter != StarterType.StarDelta)
+            {
+                cable = string.Format("{0}x[{1}]", _parallelRuns, cable);
             }
 
             _cableSpec = cable;
@@ -1430,6 +1461,108 @@ namespace TaiAiAddin.Models
             }
         }
 
+        public double LoadCosPhi
+        {
+            get { return _loadCosPhi; }
+            set { _loadCosPhi = Math.Max(0.4, Math.Min(1.0, value)); OnPropertyChanged("LoadCosPhi"); }
+        }
+
+        public double UsageFactorKu
+        {
+            get { return _usageFactorKu; }
+            set { _usageFactorKu = Math.Max(0.1, Math.Min(1.2, value)); OnPropertyChanged("UsageFactorKu"); }
+        }
+
+        public CableInstallationMethod InstallMethod
+        {
+            get { return _installMethod; }
+            set { _installMethod = value; OnPropertyChanged("InstallMethod"); }
+        }
+
+        public CableInsulationType InsulationType
+        {
+            get { return _insulationType; }
+            set { _insulationType = value; OnPropertyChanged("InsulationType"); }
+        }
+
+        public double AmbientTempC
+        {
+            get { return _ambientTempC; }
+            set { _ambientTempC = Math.Max(10.0, Math.Min(65.0, value)); OnPropertyChanged("AmbientTempC"); }
+        }
+
+        public int GroupedCircuitsCount
+        {
+            get { return _groupedCircuitsCount; }
+            set { _groupedCircuitsCount = Math.Max(1, Math.Min(30, value)); OnPropertyChanged("GroupedCircuitsCount"); }
+        }
+
+        public int ParallelRuns
+        {
+            get { return _parallelRuns; }
+            set { _parallelRuns = Math.Max(1, Math.Min(8, value)); OnPropertyChanged("ParallelRuns"); }
+        }
+
+        public bool IsEssentialLoad
+        {
+            get { return _isEssentialLoad; }
+            set { _isEssentialLoad = value; OnPropertyChanged("IsEssentialLoad"); }
+        }
+
+        public string TargetChildPanelName
+        {
+            get { return _targetChildPanelName; }
+            set { _targetChildPanelName = value ?? ""; OnPropertyChanged("TargetChildPanelName"); }
+        }
+
+        public double AllowableCurrentIz
+        {
+            get { return _allowableCurrentIz; }
+            set { _allowableCurrentIz = value; OnPropertyChanged("AllowableCurrentIz"); }
+        }
+
+        public double CorrectionFactorTotal
+        {
+            get { return _correctionFactorTotal; }
+            set { _correctionFactorTotal = value; OnPropertyChanged("CorrectionFactorTotal"); }
+        }
+
+        public double CumulativeVoltageDropPercent
+        {
+            get { return _cumulativeVoltageDropPercent; }
+            set { _cumulativeVoltageDropPercent = value; OnPropertyChanged("CumulativeVoltageDropPercent"); }
+        }
+
+        public double ShortCircuit3PhaseKA
+        {
+            get { return _shortCircuit3PhaseKA; }
+            set { _shortCircuit3PhaseKA = value; OnPropertyChanged("ShortCircuit3PhaseKA"); }
+        }
+
+        public double ShortCircuit1PhaseMinA
+        {
+            get { return _shortCircuit1PhaseMinA; }
+            set { _shortCircuit1PhaseMinA = value; OnPropertyChanged("ShortCircuit1PhaseMinA"); }
+        }
+
+        public bool ThermalCheckPassed
+        {
+            get { return _thermalCheckPassed; }
+            set { _thermalCheckPassed = value; OnPropertyChanged("ThermalCheckPassed"); }
+        }
+
+        public ElectricalAuditStatus AuditStatus
+        {
+            get { return _auditStatus; }
+            set { _auditStatus = value; OnPropertyChanged("AuditStatus"); }
+        }
+
+        public string AuditMessage
+        {
+            get { return _auditMessage; }
+            set { _auditMessage = value ?? ""; OnPropertyChanged("AuditMessage"); }
+        }
+
         public ElectricalLoad Clone()
 
         {
@@ -1493,7 +1626,26 @@ namespace TaiAiAddin.Models
 
                 BreakerType = this.BreakerType,
 
-                IsBreakerUserDefined = this.IsBreakerUserDefined
+                IsBreakerUserDefined = this.IsBreakerUserDefined,
+                IsCableUserDefined = this.IsCableUserDefined,
+
+                LoadCosPhi = this.LoadCosPhi,
+                UsageFactorKu = this.UsageFactorKu,
+                InstallMethod = this.InstallMethod,
+                InsulationType = this.InsulationType,
+                AmbientTempC = this.AmbientTempC,
+                GroupedCircuitsCount = this.GroupedCircuitsCount,
+                ParallelRuns = this.ParallelRuns,
+                IsEssentialLoad = this.IsEssentialLoad,
+                TargetChildPanelName = this.TargetChildPanelName,
+                AllowableCurrentIz = this.AllowableCurrentIz,
+                CorrectionFactorTotal = this.CorrectionFactorTotal,
+                CumulativeVoltageDropPercent = this.CumulativeVoltageDropPercent,
+                ShortCircuit3PhaseKA = this.ShortCircuit3PhaseKA,
+                ShortCircuit1PhaseMinA = this.ShortCircuit1PhaseMinA,
+                ThermalCheckPassed = this.ThermalCheckPassed,
+                AuditStatus = this.AuditStatus,
+                AuditMessage = this.AuditMessage
 
             };
 
@@ -1592,6 +1744,15 @@ namespace TaiAiAddin.Models
 
         public string SuggestedMainIcu { get; set; }
 
+        // Mở rộng Liên kết Cây Đa Tủ & Thanh cái (IEC 60364 / IEC 60909)
+        public double FeederLengthM { get; set; }
+        public CableInstallationMethod FeederInstallMethod { get; set; }
+        public double UpstreamVoltageDropPercent { get; set; }
+        public double BusbarShortCircuitMaxKA { get; set; }
+        public double BusbarShortCircuitMinA { get; set; }
+        public string BusbarSizeSpec { get; set; }
+        public bool IsEssentialPanel { get; set; }
+
         // Kích thước vỏ tủ dự kiến (mm)
 
         public double EstimatedHeight { get; set; }
@@ -1644,6 +1805,14 @@ namespace TaiAiAddin.Models
             ShortCircuitKA = 28.8;
 
             SuggestedMainIcu = "36kA";
+
+            FeederLengthM = 30.0;
+            FeederInstallMethod = CableInstallationMethod.MethodE_TrayMultiCore;
+            UpstreamVoltageDropPercent = 0.0;
+            BusbarShortCircuitMaxKA = 28.8;
+            BusbarShortCircuitMinA = 12000.0;
+            BusbarSizeSpec = "Cu 30×5 mm (1 thanh/pha)";
+            IsEssentialPanel = false;
 
             EstimatedHeight = 1400;
 
@@ -1709,6 +1878,14 @@ namespace TaiAiAddin.Models
             copy.ShortCircuitKA = this.ShortCircuitKA;
 
             copy.SuggestedMainIcu = this.SuggestedMainIcu;
+
+            copy.FeederLengthM = this.FeederLengthM;
+            copy.FeederInstallMethod = this.FeederInstallMethod;
+            copy.UpstreamVoltageDropPercent = this.UpstreamVoltageDropPercent;
+            copy.BusbarShortCircuitMaxKA = this.BusbarShortCircuitMaxKA;
+            copy.BusbarShortCircuitMinA = this.BusbarShortCircuitMinA;
+            copy.BusbarSizeSpec = this.BusbarSizeSpec;
+            copy.IsEssentialPanel = this.IsEssentialPanel;
 
             copy.EstimatedHeight = this.EstimatedHeight;
 

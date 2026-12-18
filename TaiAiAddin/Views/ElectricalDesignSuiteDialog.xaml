@@ -1,0 +1,339 @@
+﻿<Window x:Class="TaiAiAddin.Views.ElectricalDesignSuiteDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NTT TOOLS — Trung Tâm Tính Toán &amp; Thiết Kế Hệ Thống Điện (IEC 60364 / IEC 60909 / TCVN)"
+        Width="1280"
+        Height="780"
+        MinWidth="1040"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="#12161F"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI Variable Display, Inter, Roboto, Segoe UI, sans-serif">
+    <Window.Resources>
+        <Style x:Key="DarkTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#0F141D"/>
+            <Setter Property="Foreground" Value="#00E5FF"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,4"/>
+            <Setter Property="FontFamily" Value="JetBrains Mono, Cascadia Code, Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="DarkComboStyle" TargetType="ComboBox">
+            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="ActionBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="#1E2433"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="GridHeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#182234"/>
+            <Setter Property="Foreground" Value="#00E5FF"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Padding" Value="6,7"/>
+            <Setter Property="BorderBrush" Value="#333D54"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOP HEADER BAR -->
+        <Border Grid.Row="0" Background="#1A2130" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⚡ TRUNG TÂM TÍNH TOÁN &amp; THIẾT KẾ HỆ THỐNG ĐIỆN" FontSize="16" FontWeight="Bold" Foreground="#00E5FF"/>
+                        <Border Background="#123026" BorderBrush="#00E676" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="PHASE 1: IEC 60364 / IEC 60909" FontSize="10" FontWeight="Bold" Foreground="#00E676"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="Tính toán toàn mạng đa tủ (MBA/MPĐ → MSB → DB → Tải) • Hệ số cáp kt/kg • Ngắn mạch đa cấp • Sụt áp cộng dồn • Excel công thức sống"
+                               FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="⚡ Tính Toàn Mạng" Background="#00E5FF" Foreground="#06080D" BorderThickness="0" Padding="13,8" FontWeight="Bold" FontSize="12" Cursor="Hand" Margin="0,0,8,0" Click="BtnSolveAll_Click"/>
+                    <Button Content="✨ Tự Tối Ưu Cáp/CB" Background="#FF9100" Foreground="#06080D" BorderThickness="0" Padding="12,8" FontWeight="Bold" FontSize="12" Cursor="Hand" Margin="0,0,8,0" Click="BtnAutoOptimize_Click"/>
+                    <Button Content="📊 Excel Công Thức" Style="{StaticResource ActionBtnStyle}" BorderBrush="#00E676" Foreground="#00E676" Margin="0,0,8,0" Click="BtnExportExcel_Click"/>
+                    <Button Content="📄 Thuyết Minh PDF/Word" Style="{StaticResource ActionBtnStyle}" BorderBrush="#00E5FF" Foreground="#00E5FF" Click="BtnExportHtml_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MAIN TABS -->
+        <TabControl x:Name="mainTabs" Grid.Row="1" Background="#12161F" BorderBrush="#333D54">
+            <!-- TAB 1: CÂY HỆ THỐNG ĐA TỦ & NGUỒN MBA/MPĐ -->
+            <TabItem Header="🌳 Cây Hệ Thống &amp; Nguồn (MBA / MPĐ / Ngắn Mạch)" FontSize="12.5" FontWeight="SemiBold">
+                <Grid Margin="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- LEFT: TREE PANEL HIERARCHY -->
+                    <Border Grid.Column="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Cây Phân Phối Tủ Điện Dự Án" FontSize="13" FontWeight="Bold" Foreground="#00E5FF" Margin="0,0,0,8"/>
+
+                            <TreeView x:Name="tvPanels" Grid.Row="1" Background="#12161F" Foreground="#F8FAFC" BorderBrush="#333D54" Padding="4" SelectedItemChanged="TvPanels_SelectedItemChanged">
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <StackPanel Margin="2,3">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="⚡ " Foreground="#FFD600" FontWeight="Bold"/>
+                                                <TextBlock Text="{Binding PanelName}" FontWeight="Bold" Foreground="#F8FAFC" FontSize="12.5"/>
+                                                <Border Background="#1B2A3A" CornerRadius="4" Padding="5,1" Margin="8,0,0,0">
+                                                    <TextBlock Text="{Binding StatusBadge}" FontSize="10" FontWeight="Bold" Foreground="#00E5FF"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding SummaryLine}" FontFamily="JetBrains Mono, Consolas" FontSize="10" Foreground="#94A3B8" Margin="16,1,0,0"/>
+                                        </StackPanel>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+
+                            <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="🔄 Nạp Tủ Bản Vẽ" Style="{StaticResource ActionBtnStyle}" Padding="6,6" FontSize="11.5" Click="BtnReloadPanels_Click"/>
+                                    <Button Grid.Column="2" Content="📦 Dự Án Mẫu 3 Cấp" Style="{StaticResource ActionBtnStyle}" Padding="6,6" FontSize="11.5" Foreground="#FFD600" Click="BtnLoadSample_Click"/>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="✏ Sửa Tủ (SLD)" Style="{StaticResource ActionBtnStyle}" Padding="6,6" FontSize="11.5" Click="BtnEditSelectedPanel_Click"/>
+                                    <Button Grid.Column="2" Content="💾 Lưu Về CAD" Style="{StaticResource ActionBtnStyle}" Padding="6,6" FontSize="11.5" Foreground="#00E676" Click="BtnSaveToCad_Click"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- RIGHT: SOURCE CONFIG + KPI + BUSBAR SHORT CIRCUIT -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- KPI CARDS -->
+                        <UniformGrid Grid.Row="0" Columns="4" Margin="0,0,0,10">
+                            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="TỔNG P ĐẶT / P TÍNH TOÁN" FontSize="10" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="txtKpiPower" Text="0.0 / 0.0 kW" FontFamily="JetBrains Mono, Consolas" FontSize="16" FontWeight="Bold" Foreground="#00E5FF" Margin="0,4,0,2"/>
+                                    <TextBlock x:Name="txtKpiSva" Text="S = 0.0 kVA | cosφ = 0.85" FontSize="10.5" Foreground="#CBD5E1"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="TRẠM BIẾN ÁP (MBA)" FontSize="10" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="txtKpiTrafo" Text="1×1000 kVA" FontFamily="JetBrains Mono, Consolas" FontSize="16" FontWeight="Bold" Foreground="#FF9100" Margin="0,4,0,2"/>
+                                    <TextBlock x:Name="txtKpiTrafoLoad" Text="Mang tải: 0.0% | Tụ bù: 0 kVAR" FontSize="10.5" Foreground="#CBD5E1"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="MÁY PHÁT ĐIỆN (MPĐ)" FontSize="10" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="txtKpiGen" Text="400 kVA" FontFamily="JetBrains Mono, Consolas" FontSize="16" FontWeight="Bold" Foreground="#00E676" Margin="0,4,0,2"/>
+                                    <TextBlock x:Name="txtKpiGenLoad" Text="Tải ưu tiên: 0.0 kW (0%)" FontSize="10.5" Foreground="#CBD5E1"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                                <StackPanel>
+                                    <TextBlock Text="KIỂM TOÁN TOÀN MẠNG" FontSize="10" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="txtKpiAudit" Text="0 Đạt | 0 CB | 0 Lỗi" FontFamily="JetBrains Mono, Consolas" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,4,0,2"/>
+                                    <TextBlock x:Name="txtKpiDropRule" Text="Ngưỡng ΔU: 3% CS / 5% ĐL" FontSize="10.5" Foreground="#CBD5E1"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- SOURCE PARAMETERS CARD -->
+                        <Border Grid.Row="1" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.6*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="1*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="1*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="1*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="1*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Tên Dự Án / Công Trình:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="txtProjectName" Style="{StaticResource DarkTextBoxStyle}" Foreground="#F8FAFC" FontFamily="Segoe UI" Text="DỰ ÁN HỆ THỐNG ĐIỆN MEP"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Nhiệt độ môi trường:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="cbAmbientTemp" Style="{StaticResource DarkComboStyle}" SelectionChanged="Setting_Changed">
+                                            <ComboBoxItem Content="30°C (Chuẩn IEC)"/>
+                                            <ComboBoxItem Content="35°C (Chuẩn VN)" IsSelected="True"/>
+                                            <ComboBoxItem Content="40°C (Nhà xưởng)"/>
+                                            <ComboBoxItem Content="45°C (Tầng KT nóng)"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Sk'' Lưới (MVA):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="txtSkMva" Style="{StaticResource DarkTextBoxStyle}" Text="250"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="uk% MBA:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="txtUkPct" Style="{StaticResource DarkTextBoxStyle}" Text="5.0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="8">
+                                        <TextBlock Text="Chọn MBA (kVA):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="txtTrafoKva" Style="{StaticResource DarkTextBoxStyle}" Text="1000"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox x:Name="chkAutoTrafo" Content="Tự chọn MBA &amp; MPĐ tối ưu (mang tải ≤ 80%)" Foreground="#00E676" FontSize="11.5" IsChecked="True" Margin="0,0,20,0" Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                                    <CheckBox x:Name="chkPrivateSubstation" Content="Trạm MBA riêng (IEC 60364-5-52: cho phép ΣΔU ≤ 6% Chiếu sáng / 8% Động lực)" Foreground="#FFD600" FontSize="11.5" IsChecked="False" Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- BUSBAR IEC 60909 SHORT CIRCUIT TABLE -->
+                        <Border Grid.Row="2" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="Bảng Ngắn Mạch Đa Cấp Tại Thanh Cái Từng Tủ (IEC 60909)" FontSize="12.5" FontWeight="Bold" Foreground="#FF9100" Margin="0,0,0,8"/>
+                                <DataGrid x:Name="dgBusbarSc" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                                          Background="#12161F" Foreground="#F8FAFC" RowBackground="#151B27" AlternatingRowBackground="#1A2231"
+                                          BorderBrush="#333D54" GridLinesVisibility="All" HorizontalGridLinesBrush="#263147" VerticalGridLinesBrush="#263147"
+                                          ColumnHeaderStyle="{StaticResource GridHeaderStyle}" RowHeight="28" HeadersVisibility="Column">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Thanh Cái Tủ" Binding="{Binding NodeName}" Width="120" FontWeight="Bold"/>
+                                        <DataGridTextColumn Header="Nguồn / Tủ Cha" Binding="{Binding ParentNodeName}" Width="115"/>
+                                        <DataGridTextColumn Header="R tổng (mΩ)" Binding="{Binding ResistanceMaxMOhm, StringFormat={}{0:0.000}}" Width="85"/>
+                                        <DataGridTextColumn Header="X tổng (mΩ)" Binding="{Binding ReactanceMOhm, StringFormat={}{0:0.000}}" Width="85"/>
+                                        <DataGridTextColumn Header="Z tổng (mΩ)" Binding="{Binding ImpedanceMaxMOhm, StringFormat={}{0:0.000}}" Width="85"/>
+                                        <DataGridTextColumn Header="Isc3max (kA)" Binding="{Binding Isc3MaxKA, StringFormat={}{0:0.00}}" Width="95" FontWeight="Bold"/>
+                                        <DataGridTextColumn Header="ip Đỉnh (kA)" Binding="{Binding PeakIpKA, StringFormat={}{0:0.00}}" Width="90"/>
+                                        <DataGridTextColumn Header="Isc1min (A)" Binding="{Binding Isc1MinA, StringFormat={}{0:0}}" Width="90"/>
+                                        <DataGridTextColumn Header="Icu Chọn" Binding="{Binding RecommendedIcu}" Width="80" FontWeight="Bold"/>
+                                        <DataGridTextColumn Header="ΔU Tích Lũy (%)" Binding="{Binding UpstreamDropPercent, StringFormat={}{0:0.00}%}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: KIỂM TOÁN CÁP, CB, SỤT ÁP CỘNG DỒN & ỔN ĐỊNH NHIỆT -->
+            <TabItem Header="📋 Kiểm Toán Cáp, CB, Sụt Áp &amp; Ngắn Mạch (IEC 60364)" FontSize="12.5" FontWeight="SemiBold">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- FILTER TOOLBAR -->
+                    <Border Grid.Row="0" Background="#1E2433" BorderBrush="#333D54" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Lọc theo Tủ:" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12"/>
+                            <ComboBox x:Name="cbFilterPanel" Style="{StaticResource DarkComboStyle}" Width="160" Margin="0,0,16,0" SelectionChanged="Filter_Changed"/>
+                            <CheckBox x:Name="chkOnlyIssues" Content="Chỉ hiện lộ Cảnh báo / Không đạt" Foreground="#FFD600" VerticalAlignment="Center" Margin="0,0,20,0" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+                            <TextBlock Text="Gán nhanh PP lắp đặt (tủ đang lọc):" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12"/>
+                            <ComboBox x:Name="cbBatchMethod" Style="{StaticResource DarkComboStyle}" Width="210" Margin="0,0,8,0">
+                                <ComboBoxItem Content="E — Khay/Thang cáp (Đa lõi)" IsSelected="True"/>
+                                <ComboBoxItem Content="F — Khay/Thang cáp (1 lõi)"/>
+                                <ComboBoxItem Content="C — Kẹp trực tiếp tường/trần"/>
+                                <ComboBoxItem Content="B2 — Ống/Máng kín (Đa lõi)"/>
+                                <ComboBoxItem Content="B1 — Ống/Máng kín (Dây đơn)"/>
+                                <ComboBoxItem Content="A1 — Ống tường cách nhiệt"/>
+                                <ComboBoxItem Content="D1 — Ống chôn ngầm đất"/>
+                            </ComboBox>
+                            <Button Content="Áp dụng PP" Style="{StaticResource ActionBtnStyle}" Padding="10,4" FontSize="11.5" Click="BtnApplyBatchMethod_Click"/>
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- AUDIT DATAGRID -->
+                    <DataGrid x:Name="dgAudit" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="#12161F" Foreground="#F8FAFC" RowBackground="#151B27" AlternatingRowBackground="#1A2231"
+                              BorderBrush="#333D54" GridLinesVisibility="All" HorizontalGridLinesBrush="#263147" VerticalGridLinesBrush="#263147"
+                              ColumnHeaderStyle="{StaticResource GridHeaderStyle}" RowHeight="28" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Tủ" Binding="{Binding PanelName}" Width="82" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="Mạch" Binding="{Binding CircuitNumber}" Width="50"/>
+                            <DataGridTextColumn Header="Tên Phụ Tải" Binding="{Binding LoadName}" Width="165"/>
+                            <DataGridTextColumn Header="Pha" Binding="{Binding PhaseLabel}" Width="38"/>
+                            <DataGridTextColumn Header="P (kW)" Binding="{Binding PowerKW, StringFormat={}{0:0.##}}" Width="58"/>
+                            <DataGridTextColumn Header="Ib (A)" Binding="{Binding CurrentIbA, StringFormat={}{0:0.0}}" Width="58"/>
+                            <DataGridTextColumn Header="CB In" Binding="{Binding BreakerInA}" Width="52"/>
+                            <DataGridTextColumn Header="Quy Cách Cáp" Binding="{Binding CableSpec}" Width="165"/>
+                            <DataGridTextColumn Header="PP" Binding="{Binding InstallMethodCode}" Width="36"/>
+                            <DataGridTextColumn Header="I0 (A)" Binding="{Binding BaseAmpacityI0A, StringFormat={}{0:0.#}}" Width="52"/>
+                            <DataGridTextColumn Header="kt" Binding="{Binding KtFactor, StringFormat={}{0:0.00}}" Width="46"/>
+                            <DataGridTextColumn Header="kg" Binding="{Binding KgFactor, StringFormat={}{0:0.00}}" Width="46"/>
+                            <DataGridTextColumn Header="Iz (A)" Binding="{Binding AllowableIzA, StringFormat={}{0:0.0}}" Width="58" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="L (m)" Binding="{Binding LengthM, StringFormat={}{0:0.#}}" Width="48"/>
+                            <DataGridTextColumn Header="ΣΔU (%)" Binding="{Binding CumulativeDropPercent, StringFormat={}{0:0.00}%}" Width="66" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="Isc3 (kA)" Binding="{Binding Isc3EndKA, StringFormat={}{0:0.00}}" Width="64"/>
+                            <DataGridTextColumn Header="Đánh Giá" Binding="{Binding StatusText}" Width="82" FontWeight="Bold"/>
+                            <DataGridTextColumn Header="Ghi Chú Kiểm Toán" Binding="{Binding AuditNote}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- FOOTER STATUS BAR -->
+        <Border Grid.Row="2" Background="#161C28" BorderBrush="#263147" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,10,0,0">
+            <Grid>
+                <TextBlock x:Name="txtStatusBar" Text="Sẵn sàng tính toán chuẩn IEC 60364-5-52 / IEC 60909 / TCVN 9206-9207." Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+                <TextBlock Text="Lệnh CAD: NTTELECDESIGN | Lộ trình tiếp: Phase 2 (Lấp đầy TMC/Ống) → Phase 3 (Chiếu sáng TCVN 7114) → Phase 4 (Tiếp địa/Chống sét)"
+                           Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -345,9 +345,9 @@ namespace TaiAiAddin.Views
 
 
 
-            // 1. Nạp theme đã lưu trước đó của người dùng (Mặc định Theme 9: Gemini Dark Glow)
+            // 1. Nạp theme đã lưu trước đó của người dùng (Mặc định Theme 10: Sapphire Liquid Glass)
             int savedTheme = LoadThemeSetting();
-            if (savedTheme < 1 || (_themes != null && savedTheme > _themes.Length)) savedTheme = 9;
+            if (savedTheme < 1 || (_themes != null && savedTheme > _themes.Length)) savedTheme = 10;
             ApplyTheme(savedTheme, true);
 
             // 2. Nạp cấu hình thông số và thao tác từ lần sử dụng trước (User Settings Persistence)
@@ -642,6 +642,24 @@ namespace TaiAiAddin.Views
                     Grad1 = "#00E5FF",
                     Grad2 = "#3B82F6",
                     LogoTextBg = "#000000"
+                },
+
+                // Theme 10: Sapphire Liquid Glass (Gold Bokeh) - Nút kính trong suốt nổi bật trên nền
+                new ThemeDefinition
+                {
+                    Name = "Sapphire Liquid Glass (Gold Bokeh)",
+                    BgPrimary = "#030812",
+                    BgSurface = "#B807162E",
+                    BgSubCard = "#CC050F20",
+                    BgHover = "#7A1D4ED8",
+                    BorderDivider = "#6693C5FD",
+                    AccentCyan = "#7DD3FC",
+                    AccentAmber = "#FBBF24",
+                    TextPrimary = "#FFFFFF",
+                    TextSecondary = "#CBD5E1",
+                    Grad1 = "#38BDF8",
+                    Grad2 = "#F59E0B",
+                    LogoTextBg = "#030812"
                 }
 
             };
@@ -726,10 +744,16 @@ namespace TaiAiAddin.Views
 
             }
 
-            // 4. Kích hoạt hiệu ứng nền ảnh Galaxy (Theme 8)
+            // 4. Kích hoạt hiệu ứng nền ảnh Galaxy (Theme 8) & Sapphire Liquid Glass (Theme 10)
             UpdateGalaxyVisual(themeIndex);
 
-            // 5. Kích hoạt hiệu ứng ánh sáng hào quang phát quang (Theme 9: Gemini Dark Glow)
+            // 5. Cập nhật hệ Brush kính trong suốt Specular (Theme 10) / đặc chuẩn (Theme 1-9)
+            UpdateLiquidGlassBrushes(themeIndex, t);
+
+            // 5b. Đồng bộ màu chữ Trắng Pha Lê tương phản cao trên nền kính (Theme 10) & khôi phục màu gốc ở Theme 1-9
+            SyncLiquidGlassTextContrast(themeIndex == 10);
+
+            // 6. Kích hoạt hiệu ứng ánh sáng hào quang phát quang (Theme 9: Gemini Dark Glow)
             UpdateGlowVisual(themeIndex);
 
             if (txtLogoText != null)
@@ -745,6 +769,11 @@ namespace TaiAiAddin.Views
             // 4. Cập nhật giao diện 5 thẻ theme (Card borders & badges)
 
             UpdateThemeCardsUI(themeIndex);
+
+            if (_lastActiveMepButton != null)
+            {
+                HighlightMepButton(_lastActiveMepButton);
+            }
 
 
 
@@ -774,9 +803,9 @@ namespace TaiAiAddin.Views
 
         private void UpdateThemeCardsUI(int activeIndex)
         {
-            Border[] cards = new Border[] { cardTheme1, cardTheme2, cardTheme3, cardTheme4, cardTheme5, cardTheme6, cardTheme7, cardTheme8, cardTheme9 };
-            Border[] badges = new Border[] { badgeTheme1, badgeTheme2, badgeTheme3, badgeTheme4, badgeTheme5, badgeTheme6, badgeTheme7, badgeTheme8, badgeTheme9 };
-            Button[] buttons = new Button[] { btnApplyTheme1, btnApplyTheme2, btnApplyTheme3, btnApplyTheme4, btnApplyTheme5, btnApplyTheme6, btnApplyTheme7, btnApplyTheme8, btnApplyTheme9 };
+            Border[] cards = new Border[] { cardTheme1, cardTheme2, cardTheme3, cardTheme4, cardTheme5, cardTheme6, cardTheme7, cardTheme8, cardTheme9, cardTheme10 };
+            Border[] badges = new Border[] { badgeTheme1, badgeTheme2, badgeTheme3, badgeTheme4, badgeTheme5, badgeTheme6, badgeTheme7, badgeTheme8, badgeTheme9, badgeTheme10 };
+            Button[] buttons = new Button[] { btnApplyTheme1, btnApplyTheme2, btnApplyTheme3, btnApplyTheme4, btnApplyTheme5, btnApplyTheme6, btnApplyTheme7, btnApplyTheme8, btnApplyTheme9, btnApplyTheme10 };
 
 
 
@@ -825,57 +854,74 @@ namespace TaiAiAddin.Views
 
 
         private BitmapImage _cachedGalaxyBitmap = null;
+        private BitmapImage _cachedLiquidGlassBitmap = null;
+
+        private BitmapImage LoadResourceBackgroundImage(string fileName)
+        {
+            try
+            {
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                List<string> candidatePaths = new List<string>
+                {
+                    Path.Combine(appData, "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Resources", fileName),
+                    Path.Combine(appData, "TaiAiAddin", fileName),
+                    Path.Combine(@"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin\Resources", fileName)
+                };
+
+                try
+                {
+                    string asmLoc = Assembly.GetExecutingAssembly().Location;
+                    if (!string.IsNullOrEmpty(asmLoc))
+                    {
+                        string asmDir = Path.GetDirectoryName(asmLoc);
+                        if (!string.IsNullOrEmpty(asmDir))
+                        {
+                            candidatePaths.Add(Path.Combine(asmDir, "Resources", fileName));
+                        }
+                    }
+                }
+                catch { }
+
+                foreach (string p in candidatePaths)
+                {
+                    if (!string.IsNullOrEmpty(p) && File.Exists(p))
+                    {
+                        BitmapImage bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.UriSource = new Uri(p, UriKind.Absolute);
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.EndInit();
+                        bi.Freeze();
+                        return bi;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private void UpdateGalaxyVisual(int themeIndex)
         {
             try
             {
                 if (themeIndex == 8)
                 {
-                    if (_cachedGalaxyBitmap == null)
-                    {
-                        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                        List<string> candidatePaths = new List<string>
-                        {
-                            Path.Combine(appData, "Autodesk", "ApplicationPlugins", "TaiAiAddin.bundle", "Contents", "Resources", "galaxy_bg.png"),
-                            Path.Combine(appData, "TaiAiAddin", "galaxy_bg.png"),
-                            @"D:\01. NGUYEN TAN TAI\CODING AI\00.BAI 1_TOOLS\TaiAiAddin\Resources\galaxy_bg.png"
-                        };
-
-                        try
-                        {
-                            string asmLoc = Assembly.GetExecutingAssembly().Location;
-                            if (!string.IsNullOrEmpty(asmLoc))
-                            {
-                                string asmDir = Path.GetDirectoryName(asmLoc);
-                                if (!string.IsNullOrEmpty(asmDir))
-                                {
-                                    candidatePaths.Add(Path.Combine(asmDir, "Resources", "galaxy_bg.png"));
-                                }
-                            }
-                        }
-                        catch { }
-
-                        foreach (string p in candidatePaths)
-                        {
-                            if (!string.IsNullOrEmpty(p) && File.Exists(p))
-                            {
-                                BitmapImage bi = new BitmapImage();
-                                bi.BeginInit();
-                                bi.UriSource = new Uri(p, UriKind.Absolute);
-                                bi.CacheOption = BitmapCacheOption.OnLoad;
-                                bi.EndInit();
-                                bi.Freeze();
-                                _cachedGalaxyBitmap = bi;
-                                break;
-                            }
-                        }
-                    }
-
+                    if (_cachedGalaxyBitmap == null) _cachedGalaxyBitmap = LoadResourceBackgroundImage("galaxy_bg.png");
                     if (_cachedGalaxyBitmap != null)
                     {
-                        if (imgGalaxyBg != null) { imgGalaxyBg.Source = _cachedGalaxyBitmap; imgGalaxyBg.Visibility = System.Windows.Visibility.Visible; }
-                        if (imgGalaxyHeader != null) { imgGalaxyHeader.Source = _cachedGalaxyBitmap; imgGalaxyHeader.Visibility = System.Windows.Visibility.Visible; }
+                        if (imgGalaxyBg != null) { imgGalaxyBg.Source = _cachedGalaxyBitmap; imgGalaxyBg.Opacity = 0.30; imgGalaxyBg.Visibility = System.Windows.Visibility.Visible; }
+                        if (imgGalaxyHeader != null) { imgGalaxyHeader.Source = _cachedGalaxyBitmap; imgGalaxyHeader.Opacity = 0.35; imgGalaxyHeader.Visibility = System.Windows.Visibility.Visible; }
                     }
+                }
+                else if (themeIndex == 10)
+                {
+                    if (_cachedLiquidGlassBitmap == null) _cachedLiquidGlassBitmap = LoadResourceBackgroundImage("liquid_glass_bg.jpg");
+                    if (_cachedLiquidGlassBitmap != null)
+                    {
+                        if (imgGalaxyBg != null) { imgGalaxyBg.Source = _cachedLiquidGlassBitmap; imgGalaxyBg.Opacity = 0.36; imgGalaxyBg.Visibility = System.Windows.Visibility.Visible; }
+                    }
+                    // Ẩn imgGalaxyHeader để tuyệt đối không kéo giãn chiều cao Header (imgGalaxyBg đã phủ sẵn phía sau)
+                    if (imgGalaxyHeader != null) imgGalaxyHeader.Visibility = System.Windows.Visibility.Collapsed;
                 }
                 else
                 {
@@ -884,6 +930,205 @@ namespace TaiAiAddin.Views
                 }
             }
             catch { }
+        }
+
+        private static LinearGradientBrush CreateFrozenVerticalGradient(string topHex, string midHex, string bottomHex, double midOffset)
+        {
+            LinearGradientBrush lgb = new LinearGradientBrush();
+            lgb.StartPoint = new System.Windows.Point(0, 0);
+            lgb.EndPoint = new System.Windows.Point(0, 1);
+            lgb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(topHex), 0.0));
+            lgb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(midHex), midOffset));
+            lgb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(bottomHex), 1.0));
+            if (lgb.CanFreeze) lgb.Freeze();
+            return lgb;
+        }
+
+        private void UpdateLiquidGlassBrushes(int themeIndex, ThemeDefinition t)
+        {
+            try
+            {
+                if (themeIndex == 10)
+                {
+                    // Thẻ kính khói Sapphire bán trong suốt: chữ sắc nét 100%, vẫn lộ vân nước & Gold Bokeh phía sau
+                    this.Resources["CardGlassBg"] = CreateFrozenVerticalGradient("#24BAE6FD", "#B807162E", "#CC050E1E", 0.22);
+
+                    // Nút kính pha lê trong suốt nổi bật rõ nét trên nền
+                    this.Resources["BtnGlassBg"] = CreateFrozenVerticalGradient("#42FFFFFF", "#5C102B54", "#72091B36", 0.42);
+                    this.Resources["BtnGlassHoverBg"] = CreateFrozenVerticalGradient("#5CFFFFFF", "#782582F6", "#7A1D4ED8", 0.50);
+                    SetThemeBrush("BtnGlassBorder", "#99BAE6FD");
+
+                    // Nút hành động chính kính Sapphire phát sáng nhẹ + viền pha lê + chữ trắng tương phản cao
+                    this.Resources["PrimaryBtnBg"] = CreateFrozenVerticalGradient("#66BAE6FD", "#991D6FD8", "#A60F469C", 0.44);
+                    SetThemeBrush("PrimaryBtnFg", "#FFFFFF");
+                    SetThemeBrush("PrimaryBtnBorder", "#E67DD3FC");
+
+                    // 6 Nút phân hệ MEP & Thanh Expander: kính pha lê trong suốt dịu mắt + phản chiếu đỉnh kính sắc nét
+                    this.Resources["MepBtnGlassBg"] = CreateFrozenVerticalGradient("#26FFFFFF", "#4807162E", "#6B040E1E", 0.36);
+                    this.Resources["MepBtnGlassHoverBg"] = CreateFrozenVerticalGradient("#3DFFFFFF", "#591E56A0", "#730D2B59", 0.44);
+                    this.Resources["MepBtnGlassActiveBg"] = CreateFrozenVerticalGradient("#4AFEF3C7", "#591E63B8", "#7A0D356B", 0.40);
+                    SetThemeBrush("MepBtnGlassBorder", "#66E0F2FE");
+
+                    LinearGradientBrush activeGlassBorder = new LinearGradientBrush();
+                    activeGlassBorder.StartPoint = new System.Windows.Point(0, 0);
+                    activeGlassBorder.EndPoint = new System.Windows.Point(1, 1);
+                    activeGlassBorder.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#FCD34D"), 0.0));
+                    activeGlassBorder.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#7DD3FC"), 0.55));
+                    activeGlassBorder.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#FFFFFF"), 1.0));
+                    if (activeGlassBorder.CanFreeze) activeGlassBorder.Freeze();
+                    this.Resources["MepBtnGlassActiveBorder"] = activeGlassBorder;
+
+                    LinearGradientBrush topGlint = new LinearGradientBrush();
+                    topGlint.StartPoint = new System.Windows.Point(0, 0);
+                    topGlint.EndPoint = new System.Windows.Point(1, 0);
+                    topGlint.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"), 0.0));
+                    topGlint.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#B8FFFFFF"), 0.5));
+                    topGlint.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"), 1.0));
+                    if (topGlint.CanFreeze) topGlint.Freeze();
+                    this.Resources["GlassTopGlintBrush"] = topGlint;
+
+                    // Viền hover ánh Vàng Gold Bokeh -> Sapphire Ice
+                    LinearGradientBrush glassNeon = new LinearGradientBrush();
+                    glassNeon.StartPoint = new System.Windows.Point(0, 0);
+                    glassNeon.EndPoint = new System.Windows.Point(1, 1);
+                    glassNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#FCD34D"), 0.0));
+                    glassNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#7DD3FC"), 0.5));
+                    glassNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#E0F2FE"), 1.0));
+                    if (glassNeon.CanFreeze) glassNeon.Freeze();
+                    this.Resources["CyberpunkNeonBorderBrush"] = glassNeon;
+                }
+                else
+                {
+                    // Khôi phục 100% giao diện đặc gốc cho Theme 1 - 9
+                    SetThemeBrush("CardGlassBg", t.BgSurface);
+                    SetThemeBrush("BtnGlassBg", t.BgHover);
+                    SetThemeBrush("BtnGlassHoverBg", "#252E42");
+                    SetThemeBrush("BtnGlassBorder", t.BorderDivider);
+                    SetThemeBrush("PrimaryBtnBg", t.AccentCyan);
+                    SetThemeBrush("PrimaryBtnFg", t.BgPrimary);
+                    SetThemeBrush("PrimaryBtnBorder", "#00000000");
+                    SetThemeBrush("MepBtnGlassBg", t.BgSurface);
+                    SetThemeBrush("MepBtnGlassHoverBg", t.BgHover);
+                    SetThemeBrush("MepBtnGlassActiveBg", t.BgHover);
+                    SetThemeBrush("MepBtnGlassBorder", t.BorderDivider);
+                    SetThemeBrush("MepBtnGlassActiveBorder", t.AccentCyan);
+                    SetThemeBrush("GlassTopGlintBrush", "#00000000");
+
+                    LinearGradientBrush defaultNeon = new LinearGradientBrush();
+                    defaultNeon.StartPoint = new System.Windows.Point(0, 0);
+                    defaultNeon.EndPoint = new System.Windows.Point(1, 1);
+                    defaultNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00E5FF"), 0.0));
+                    defaultNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#3B82F6"), 0.5));
+                    defaultNeon.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#D946EF"), 1.0));
+                    if (defaultNeon.CanFreeze) defaultNeon.Freeze();
+                    this.Resources["CyberpunkNeonBorderBrush"] = defaultNeon;
+                }
+            }
+            catch { }
+        }
+
+        private readonly Dictionary<TextBlock, object> _savedGlassTextForegrounds = new Dictionary<TextBlock, object>();
+
+        private static bool IsDarkColorBrush(Brush b)
+        {
+            SolidColorBrush scb = b as SolidColorBrush;
+            if (scb == null) return false;
+            Color c = scb.Color;
+            if (c.A < 100) return false;
+            double lum = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+            return lum < 0.35;
+        }
+
+        private static bool IsInsideBrightBadge(DependencyObject obj)
+        {
+            DependencyObject cur = LogicalTreeHelper.GetParent(obj);
+            int depth = 0;
+            while (cur != null && depth < 3)
+            {
+                Border bd = cur as Border;
+                if (bd != null && bd.Background is SolidColorBrush)
+                {
+                    SolidColorBrush bg = (SolidColorBrush)bd.Background;
+                    if (bg.Color.A > 180)
+                    {
+                        double lum = (0.299 * bg.Color.R + 0.587 * bg.Color.G + 0.114 * bg.Color.B) / 255.0;
+                        if (lum > 0.48) return true;
+                    }
+                }
+                cur = LogicalTreeHelper.GetParent(cur);
+                depth++;
+            }
+            return false;
+        }
+
+        private void SyncLiquidGlassTextContrast(bool enableGlassWhite)
+        {
+            try
+            {
+                if (enableGlassWhite)
+                {
+                    SolidColorBrush crispWhite = new SolidColorBrush(Color.FromRgb(255, 255, 255));
+                    crispWhite.Freeze();
+                    SolidColorBrush crispSub = new SolidColorBrush(Color.FromRgb(226, 232, 240));
+                    crispSub.Freeze();
+
+                    ApplyGlassTextRecursive(this, crispWhite, crispSub);
+                }
+                else if (_savedGlassTextForegrounds.Count > 0)
+                {
+                    foreach (KeyValuePair<TextBlock, object> kv in _savedGlassTextForegrounds)
+                    {
+                        if (kv.Key == null) continue;
+                        if (kv.Value == DependencyProperty.UnsetValue)
+                            kv.Key.ClearValue(TextBlock.ForegroundProperty);
+                        else
+                            kv.Key.SetValue(TextBlock.ForegroundProperty, kv.Value);
+                    }
+                    _savedGlassTextForegrounds.Clear();
+                }
+            }
+            catch { }
+        }
+
+        private void ApplyGlassTextRecursive(DependencyObject parent, Brush crispWhite, Brush crispSub)
+        {
+            if (parent == null) return;
+            foreach (object child in LogicalTreeHelper.GetChildren(parent))
+            {
+                DependencyObject dep = child as DependencyObject;
+                if (dep == null) continue;
+
+                // Bỏ qua các thẻ chọn Theme (cardTheme1..10) để giữ đúng màu mẫu giới thiệu của từng Theme
+                Border bd = dep as Border;
+                if (bd != null && !string.IsNullOrEmpty(bd.Name) && bd.Name.StartsWith("cardTheme", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                TextBlock tb = dep as TextBlock;
+                if (tb != null)
+                {
+                    // Giữ nguyên chữ đen trên logo NTT hoặc bên trong các badge nền sáng (60 FPS, DAIKIN VRV, PRO MEP...)
+                    if (tb != txtLogoText && !IsDarkColorBrush(tb.Foreground) && !IsInsideBrightBadge(tb))
+                    {
+                        if (!_savedGlassTextForegrounds.ContainsKey(tb))
+                        {
+                            _savedGlassTextForegrounds[tb] = tb.ReadLocalValue(TextBlock.ForegroundProperty);
+                        }
+                        bool isHeading = (tb.FontWeight >= FontWeights.SemiBold || tb.FontSize >= 11.5);
+                        tb.Foreground = isHeading ? crispWhite : crispSub;
+                    }
+                }
+
+                // Quét luôn phần Header của Expander (WPF không liệt kê Expander.Header trong GetChildren nếu là object riêng)
+                Expander exp = dep as Expander;
+                if (exp != null && exp.Header is DependencyObject)
+                {
+                    ApplyGlassTextRecursive((DependencyObject)exp.Header, crispWhite, crispSub);
+                }
+
+                ApplyGlassTextRecursive(dep, crispWhite, crispSub);
+            }
         }
 
         private void UpdateGlowVisual(int themeIndex)
@@ -918,6 +1163,8 @@ namespace TaiAiAddin.Views
 
         private void BtnApplyTheme9_Click(object sender, RoutedEventArgs e) { ApplyTheme(9); }
 
+        private void BtnApplyTheme10_Click(object sender, RoutedEventArgs e) { ApplyTheme(10); }
+
 
 
         private void CardTheme1_MouseDown(object sender, MouseButtonEventArgs e) { ApplyTheme(1); }
@@ -937,6 +1184,8 @@ namespace TaiAiAddin.Views
         private void CardTheme8_MouseDown(object sender, MouseButtonEventArgs e) { ApplyTheme(8); }
 
         private void CardTheme9_MouseDown(object sender, MouseButtonEventArgs e) { ApplyTheme(9); }
+
+        private void CardTheme10_MouseDown(object sender, MouseButtonEventArgs e) { ApplyTheme(10); }
 
 
 
@@ -1408,19 +1657,22 @@ namespace TaiAiAddin.Views
 
 
 
+        private Button _lastActiveMepButton = null;
+
         private void HighlightMepButton(Button activeButton)
 
         {
+            _lastActiveMepButton = activeButton;
 
-            SolidColorBrush normalBg = (SolidColorBrush)this.Resources["BgSurface"];
+            Brush normalBg = (this.Resources["MepBtnGlassBg"] as Brush) ?? (Brush)this.Resources["BgSurface"];
 
-            SolidColorBrush normalBorder = (SolidColorBrush)this.Resources["BorderDivider"];
+            Brush normalBorder = (this.Resources["MepBtnGlassBorder"] as Brush) ?? (Brush)this.Resources["BorderDivider"];
 
 
 
-            SolidColorBrush activeBg = (SolidColorBrush)this.Resources["BgHover"];
+            Brush activeBg = (this.Resources["MepBtnGlassActiveBg"] as Brush) ?? (Brush)this.Resources["BgHover"];
 
-            SolidColorBrush activeBorder = (SolidColorBrush)this.Resources["AccentCyan"];
+            Brush activeBorder = (this.Resources["MepBtnGlassActiveBorder"] as Brush) ?? (Brush)this.Resources["AccentCyan"];
 
 
 
